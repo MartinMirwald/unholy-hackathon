@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.mjs",
     "evaluate": "node server.mjs --evaluate",
-    "check": "node --check server.mjs && node --check public/app.mjs && node --check public/visit.mjs"
+    "check": "node --check server.mjs && node --check public/app.mjs && node --check public/visit.mjs && node --check public/realtime.mjs"
   },
   "engines": {
     "node": ">=22"

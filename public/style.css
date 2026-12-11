@@ -131,6 +131,18 @@ main:focus { outline: none; }
 .recording-transcript b { display: block; font-size: .8rem; color: var(--muted); }
 .voice-panel { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 7px 14px; background: #ecf5ec; border-color: #cdddce; padding: 12px 15px; margin-top: 12px; }
 .voice-panel p { color: var(--muted); margin-top: 4px; font-size: .9rem; }
+.live-join { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; }
+.realtime-panel { display: block; }
+.voice-head, .voice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.voice-head { justify-content: space-between; }
+.live-body { margin-top: 9px; }
+.live-body .voice-actions { margin-top: 9px; }
+.live-question { font-weight: 700; }
+.live-caption { overflow-wrap: anywhere; }
+.live-indicator { display: flex; align-items: center; gap: 5px; min-height: 37px; padding: 4px 8px; border: 1px solid #b9d4c1; border-radius: 8px; background: #e9f5ea; color: #224f3a; font-weight: 800; font-size: .8rem; }
+.live-indicator .icon { width: 15px; height: 15px; }
+.screen-share { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
+.screen-share video { display: block; width: min(250px,100%); aspect-ratio: 16/9; object-fit: contain; border-radius: 9px; background: #162c25; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; margin: 3px 0 22px; }
 .page-head h1 { font-size: clamp(1.95rem, 4.6vw, 3rem); }
 .page-head > .btn, .page-head > .segmented { flex: 0 0 auto; }

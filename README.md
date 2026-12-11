@@ -44,7 +44,16 @@ Stop a recording to transcribe it automatically, or choose **Conversation → Im
 
 While recording, **Live copilot** displays a question for an open checklist item. **Ask at next pause** queues one question. After about 1.5 seconds of quiet, the app speaks and logs it as a Copilot line. The consultant can cancel before or during speech. Optional browser live captions let the checklist update during the visit. Without live captions, the question uses the checklist and notes already available. The final recording still gets transcribed after stopping.
 
-For a more conversational version, connect the phone’s microphone to an OpenAI voice session over WebRTC. Use voice activity and turn events to update the checklist as people speak. The app can then submit one specific outstanding question when the consultant grants a turn. [OpenAI WebRTC guide](https://developers.openai.com/api/docs/guides/realtime-webrtc) · [Voice activity detection](https://developers.openai.com/api/docs/guides/realtime-vad)
+### Join with WebRTC
+
+Add `REONIC_REALTIME_API_KEY` to the private, git-ignored `.env` in the project root, then run `npm start`. Use a project key with access to GPT-Realtime. This separate variable enables live voice while keeping the other demo features in local mode. If it is absent, the server can use `OPENAI_API_KEY` for live voice.
+
+1. Start a visit recording, select **Join with WebRTC**, then **Connect live voice** with everyone’s agreement. This is the point at which streaming and API usage begin.
+2. Tap **Ask at next pause** to ask the currently displayed checklist question. **Hands-free follow-ups** is optional and considers new questions after completed, transcribed turns. The assistant waits for a pause, and the consultant can cancel. If someone starts talking while the assistant is speaking, Realtime can cut off its playback.
+3. On a supported desktop browser, choose **Share screen**, select a window or tab and verify the preview. **Send frame and ask** sends one still image to the voice session for a spoken follow-up about the visible detail. **Send screenshot** provides the same interaction from an image file on a phone.
+4. **Leave live session** closes the voice connection and screen capture. The local audio recording continues until you stop it.
+
+Live voice uses `gpt-realtime-2.1-mini` by default and is metered separately from local transcription. The default connection limit is three minutes. Set `REONIC_REALTIME_MODEL` or `REONIC_REALTIME_SECONDS` to change the model or session limit. The time limit is not a project spending cap. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [WebRTC guide](https://developers.openai.com/api/docs/guides/realtime-webrtc) · [Voice activity detection](https://developers.openai.com/api/docs/guides/realtime-vad)
 
 ## Enable the OpenAI pipeline
 
@@ -54,6 +63,6 @@ The pipeline classifies photos into checklist slots, checks for task-specific pr
 
 **Run model simulation** generates 24 transcripts from predefined answer keys and scores the model’s extraction on them and the four hand-written transcripts separately. This uses multiple API calls. To run it in the terminal, use `npm run evaluate -- --model`. Image labels are fixed for both groups. The reports cover five fields and do not measure vision performance or establish production calibration.
 
-The sizing check is a planner review hint for the demo scenario. Its thresholds are prototype heuristics. The cost list displays quoted amounts where a cabinet quote is present and uses relative impact for gaps without a quoted price. This is a single-device prototype with consultant-queued spoken questions. Free-form voice dialogue and native app packaging are future work.
+The sizing check is a planner review hint for the demo scenario. Its thresholds are prototype heuristics. The cost list displays quoted amounts where a cabinet quote is present and uses relative impact for gaps without a quoted price. This is a single-device prototype with checklist-bound voice questions. Mobile screen capture depends on browser support. Native app packaging is future work.
 
 OpenAI setup references are available in the [quickstart](https://developers.openai.com/api/docs/quickstart), the [vision guide](https://developers.openai.com/api/docs/guides/images-vision), and the [transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).
