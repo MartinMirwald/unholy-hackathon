@@ -74,4 +74,13 @@ The transcript pipeline extracts facts and commitments and reconciles the eviden
 
 The sizing check is a planner review hint for the demo scenario. Its thresholds are prototype heuristics. The cost list displays quoted amounts where a cabinet quote is present and uses relative impact for gaps without a quoted price. This is a single-device prototype with checklist-bound voice questions. Native app packaging is future work.
 
+## Rules, real test case and tracing
+
+- **Rules** in `public/visit.mjs`: a meter cabinet with screw-in fuses or a wooden board → replacement Yes (citing the photo); rotating-disc meter → meter change; a 1.8.0 reading read aloud that differs from the photographed one → "check which meter"; half-timbered facade → heritage check; heat pump with only an instantaneous heater → plan a tank. When sources disagree the photo is shown before the conversation and a consultant correction overrides both, but the disagreement stays a conflict.
+- **Numbers** in `public/numbers.mjs`: German and English separators (48.312,7 / 48,312.7) and spoken numbers in both languages.
+- **Photo labels** in `public/photo-labels.mjs`: our hand-written labels for the 48 challenge photos. Offline, an uploaded challenge photo with its original file name uses these labels instead of the vision model.
+- **Real case**: Reonic transcript 1 with our photo picks and hand-checked answers (`reonicCases`), scored as its own suite. Offline it only shows what the local rules can do; run `npm run evaluate -- --model` for the model.
+- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST` to trace every model call (photos included).
+- **Tests**: `npm test` (all files in `tests/`).
+
 OpenAI setup references are available in the [quickstart](https://developers.openai.com/api/docs/quickstart), the [vision guide](https://developers.openai.com/api/docs/guides/images-vision), and the [transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).

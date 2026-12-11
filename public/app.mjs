@@ -1,6 +1,7 @@
 import { parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
 import { photoReviewReason, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
+import { labelByFile } from './photo-labels.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -335,7 +336,8 @@ function evaluationPage() {
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!report ? '<p class="empty">Loading the visit suite…</p>' : '<div class="handover-grid">' +
     report.suites.map(suite => '<section class="panel handover-card"><h2>' + escape(suite.label) + '</h2><p class="metric">' +
-      Math.round(100 * suite.correct / suite.fields) + '%</p><p class="muted">' + suite.correct + ' / ' + suite.fields + ' field checks across ' + suite.visits + ' visits</p><h3>Confidence calibration</h3>' +
+      Math.round(100 * suite.correct / suite.fields) + '%</p><p class="muted">' + suite.correct + ' / ' + suite.fields + (suite.real ? ' answer and flag checks' : ' field checks') + ' across ' + suite.visits + ' visit' + (suite.visits === 1 ? '' : 's') + '</p>' +
+      (suite.real && !modelEvaluation ? '<p class="muted">Local rules only. Answers stated only in conversation need the model: run the model evaluation.</p>' : '') + '<h3>Confidence calibration</h3>' +
       '<div class="chart-key"><i></i> Predicted <i></i> Observed</div>' +
       suite.calibration.map(bin => '<div class="chart-row"><span>' + Math.round(bin.min * 100) + '–' + Math.round(bin.max * 100) + '% · n=' + bin.count + '</span><div><div class="bar predicted" style="--width:' + (bin.predicted * 100) + '%">' + Math.round(bin.predicted * 100) + '%</div><div class="bar observed" style="--width:' + (bin.observed * 100) + '%">' + Math.round(bin.observed * 100) + '%</div></div></div>').join('') +
       (suite.misses.length ? '<details><summary>' + suite.misses.length + ' missed field' + (suite.misses.length === 1 ? '' : 's') + '</summary><ul>' +
@@ -866,6 +868,13 @@ async function addPhoto(file, expected) {
         ? { status: 'retake', slots: [], quality }
         : { status: 'unavailable', slots: [], quality: [unavailablePhotoReview] },
     }
+    const label = labelByFile[file.name]
+    if (!boot.visionAvailable && label) {
+      // Offline stand-in for the vision model: our hand-written labels for the Reonic challenge photos,
+      // used only when the upload keeps its original file name. Treated like the demo's labelled examples.
+      Object.assign(image, { sample: true, labelled: true, role: label.role || expected, facts: label.facts, slotTitles: label.slots, quality: [...quality, ...label.quality] })
+      delete image.review
+    }
     if (boot.visionAvailable && !quality.length) {
       try {
         image.review = await request('/api/analyze-photo', { image: url, expected: expected || null })
@@ -1008,7 +1017,7 @@ document.addEventListener('click', async event => {
     const item = result.actions.find(item => item.id === id)
     if (!item) return
     if (item.photoId) return showPhotoDetail(item.photoId)
-    modal(escape(item.title.en), '<p class="muted">' + escape(item.description.en) + '</p>' + orderTag(item) + evidence(item.evidence) +
+    modal(escape(item.title.en), '<p class="muted">' + escape(item.description.en) + '</p>' + orderTag(item) + evidence(item.evidence) + evidence(item.also) +
       '<div class="dialog-actions">' + (item.role ? action('guide','View photo guide','image','primary','data-role="' + item.role + '"') : action('confirm','Mark reviewed','check','primary','data-id="' + escape(id) + '"')) +
       (item.id === 'timeline' || item.id === 'person' ? action('transcript','Open transcript','file-text','outline') : '') + '</div>')
   }

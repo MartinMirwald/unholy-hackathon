@@ -6,8 +6,9 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { demo, guide, runSuite, simulatedVisits } from './public/visit.mjs'
+import { caseVisit, demo, guide, reonicCases, runSuite, simulatedVisits } from './public/visit.mjs'
 import { finishPhotoReview, photoMarkers, photoQualityCodes, photoRoles, planPhotoReview } from './public/photo-review.mjs'
+import { traceGeneration } from './langfuse.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 try { process.loadEnvFile(join(root, '.env')) } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -21,6 +22,7 @@ const fields = checklist.blocks.flatMap(block => block.segments.flatMap(segment 
   ...item, section: segment.name, block: block.name,
 }))))
 const activeFields = fields.filter(field => ['Checkbox','Radio','Freetext','Image'].includes(field.type))
+const realCases = () => reonicCases.map(item => caseVisit(item, archive(item.transcript).segments))
 const apiKey = process.env.OPENAI_API_KEY
 const realtimeKey = process.env.REONIC_REALTIME_API_KEY || apiKey
 const photoKey = process.env.REONIC_VISION_API_KEY || apiKey || (process.env.REONIC_VISION_USE_REALTIME_KEY === '1' ? realtimeKey : null)
@@ -149,18 +151,34 @@ async function realtimeSession(offer, signal) {
   return { sdp: await upstream.text(), seconds: realtimeSeconds, id }
 }
 
-async function structured(name, format, prompt, content, key) {
-  const response = await openAI('responses', {
-    model, store: false,
-    input: [
-      { role: 'developer', content: prompt },
-      { role: 'user', content },
-    ],
-    text: { format: { type: 'json_schema', name, schema: format, strict: true } },
-  }, key)
-  const output = response.output?.flatMap(item => item.content ?? []).find(item => item.type === 'output_text')
-  if (response.status !== 'completed' || !output) throw new Error('The model did not return a complete analysis.')
-  return JSON.parse(output.text)
+// Applies to every extraction: conversations and photos can be in any language.
+const LANGUAGE_RULES = 'The conversation or photo text may be in any language, or mix languages (for example German and English). ' +
+  'Always answer with the exact English option labels and ids given here, never translated ones. Quote nothing in translation: evidence stays in its source language. ' +
+  'Keep identifiers such as meter numbers exactly as spoken or printed, as letters and digits without spaces (one E S Y one one six one → 1ESY1161). ' +
+  'Write numbers with a dot as the decimal mark and no thousands separators (48.312,7 → 48312.7; achtundvierzigtausend → 48000).'
+
+async function structured(name, format, prompt, content, key, metadata) {
+  const startTime = new Date()
+  const input = [
+    { role: 'developer', content: prompt + ' ' + LANGUAGE_RULES },
+    { role: 'user', content },
+  ]
+  let response, result, failure
+  try {
+    response = await openAI('responses', {
+      model, store: false, input,
+      text: { format: { type: 'json_schema', name, schema: format, strict: true } },
+    }, key)
+    const output = response.output?.flatMap(item => item.content ?? []).find(item => item.type === 'output_text')
+    if (response.status !== 'completed' || !output) throw new Error('The model did not return a complete analysis.')
+    result = JSON.parse(output.text)
+    return result
+  } catch (error) {
+    failure = error
+    throw error
+  } finally {
+    traceGeneration({ name, model, input, output: result, error: failure, startTime, usage: response?.usage, metadata })
+  }
 }
 
 const fieldDescriptor = ({ id, title, type, section, block, parts }) => ({
@@ -180,7 +198,7 @@ async function transcriptFacts(segments, descriptors = activeFields) {
     'Skip image slots, photo quality, unsupported answers, and every date of birth. Do not guess or copy any birth date.',
     'Include only consultant commitments (prices, included work, conditions); use their exact segment index.',
     'Set personCheck to the index that establishes that the account holder is someone other than the person offering their birth date, or -1.',
-    'Include extra Freetext facts with ids annual, desired, wallbox, wallboxLocation, customer, house and timeline when explicitly supported. Use wallboxLocation for the stated parking or proposed charge point location.',
+    'Include extra Freetext facts with ids annual, desired, wallbox, wallboxLocation, customer, house, timeline and meterReading when explicitly supported. Use wallboxLocation for the stated parking or proposed charge point location. meterReading is the 1.8.0 value read aloud, as a number.',
     'Use numeric kWh/year for annual, numeric kWp or range for desired, and Yes/No for wallbox. Confidence is 0 to 1.',
   ].join(' '), JSON.stringify({ checklist: descriptors.map(fieldDescriptor), segments: input }))
 }
@@ -246,7 +264,9 @@ async function modelSuite() {
     }
     return extracted
   }
-  return runSuite(fields, await extractVisits(generated), 'Model-generated transcripts', extractVisits)
+  const real = []
+  for (const visit of realCases()) real.push({ ...visit, extracted: await transcriptFacts(visit.segments) })
+  return runSuite(fields, await extractVisits(generated), 'Model-generated transcripts', extractVisits, real)
 }
 
 async function readBody(request, limit = 10_000_000) {
@@ -272,6 +292,8 @@ const staticFiles = {
   '/realtime.mjs': ['public/realtime.mjs','text/javascript; charset=utf-8'],
   '/photo-review.mjs': ['public/photo-review.mjs','text/javascript; charset=utf-8'],
   '/style.css': ['public/style.css','text/css; charset=utf-8'],
+  '/numbers.mjs': ['public/numbers.mjs','text/javascript; charset=utf-8'],
+  '/photo-labels.mjs': ['public/photo-labels.mjs','text/javascript; charset=utf-8'],
 }
 
 const server = createServer(async (request, response) => {
@@ -298,7 +320,7 @@ const server = createServer(async (request, response) => {
     if (request.method === 'GET' && /^\/api\/transcript\/[123]$/.test(path)) {
       return send(response, archive('transcript-' + path.at(-1) + '.json'))
     }
-    if (request.method === 'GET' && path === '/api/evaluation') return send(response, await runSuite(fields))
+    if (request.method === 'GET' && path === '/api/evaluation') return send(response, await runSuite(fields, undefined, undefined, undefined, realCases()))
     if (request.method === 'POST') {
       if (path === '/api/realtime/session') {
         const offer = JSON.parse((await readBody(request, 65_536)).toString('utf8'))
@@ -343,7 +365,7 @@ const server = createServer(async (request, response) => {
 })
 
 if (process.argv.includes('--evaluate')) {
-  console.log(JSON.stringify(await (process.argv.includes('--model') ? modelSuite() : runSuite(fields)), null, 2))
+  console.log(JSON.stringify(await (process.argv.includes('--model') ? modelSuite() : runSuite(fields, undefined, undefined, undefined, realCases())), null, 2))
 } else {
   const port = Number(process.env.PORT || 4173)
   server.listen(port, process.env.BIND_HOST || '127.0.0.1', () => console.log('Site Visit Copilot at http://localhost:' + port))
