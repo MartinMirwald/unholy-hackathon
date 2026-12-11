@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "test": "node --test",
     "evaluate": "node server.mjs --evaluate",
     "check": "node --check server.mjs && node --check public/app.mjs && node --check public/visit.mjs && node --check public/realtime.mjs"
   },

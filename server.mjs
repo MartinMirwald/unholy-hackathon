@@ -174,7 +174,7 @@ async function transcriptFacts(segments, descriptors = activeFields) {
     'Skip image slots, photo quality, unsupported answers, and every date of birth. Do not guess or copy any birth date.',
     'Include only consultant commitments (prices, included work, conditions); use their exact segment index.',
     'Set personCheck to the index that establishes that the account holder is someone other than the person offering their birth date, or -1.',
-    'Include extra Freetext facts with ids annual, desired, wallbox, customer, house and timeline when explicitly supported.',
+    'Include extra Freetext facts with ids annual, desired, wallbox, wallboxLocation, customer, house and timeline when explicitly supported. Use wallboxLocation for the stated parking or proposed charge point location.',
     'Use numeric kWh/year for annual, numeric kWp or range for desired, and Yes/No for wallbox. Confidence is 0 to 1.',
   ].join(' '), JSON.stringify({ checklist: descriptors.map(fieldDescriptor), segments: input }))
 }

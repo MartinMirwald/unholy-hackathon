@@ -49,8 +49,9 @@ const titleToKey = {
   'Tile type': 'tile', 'Roof pitch': 'pitch', 'Meter cabinet replacement': 'cabinet',
   'How is hot water supplied?': 'hotWater', 'When should the project be carried out?': 'timeline',
   'Desired system size in kWp': 'desired', 'Other customer wishes': 'customer',
+  'Existing PV system (incl. balcony solar)': 'existingPV',
 }
-const virtual = new Set(['annual','desired','wallbox','customer','house','timeline','roofRisk','material','tile'])
+const virtual = new Set(['annual','desired','wallbox','wallboxLocation','customer','house','timeline','roofRisk','material','tile'])
 const normalized = value => String(value).toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim()
 const same = (a, b) => normalized(a) === normalized(b)
 const time = seconds => String(Math.floor((seconds || 0) / 60)).padStart(2, '0') + ':' + String(Math.floor((seconds || 0) % 60)).padStart(2, '0')
@@ -85,6 +86,12 @@ function offlineTranscript(segments) {
     if (/\b(?:want|would like|interested in|looking at|thinking about)\b/.test(t) && /\b(solar|pv|battery|heat pump|wall\s?box)\b/.test(t)) add('customer', segment.text, .8)
     if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
     if (/\b(?:no wall\s?box|without (?:a )?wall\s?box|skip (?:the )?wall\s?box)\b/.test(t)) add('wallbox', 'No', .85)
+    if (/\b(?:park (?:(?:the car|our car|it) )?(?:in|on|by)|(?:wall\s?box|charger)\b[^.!?]*\b(?:in|on|by))\s+(?:the |our |a )?(?:garage|driveway|carport|street)\b/.test(t) ||
+      /\b(?:wir parken|wallbox soll)\b[^.!?]*\b(?:garage|einfahrt|carport|straße)\b/.test(t)) {
+      add('wallboxLocation', segment.text, .9)
+    }
+    if (/\b(?:no|not have any|never had)\s+(?:existing\s+)?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'No', .9)
+    else if (/\b(?:already have|there (?:are|is) (?:some |an? )?existing)\s+(?:some |an? )?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'Yes', .9)
     const annual = t.match(/([0-9][0-9,. ]{2,7})\s*kwh\b/)
     if (annual && /last year|annual|per year|a year/.test(t)) add('annual', annual[1].replace(/\D/g, ''), .95)
     if (/twenty-seven hundred kilowatt hours/.test(t)) add('annual', '2700', .85)
@@ -98,6 +105,7 @@ function offlineTranscript(segments) {
     if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
     const timeline = t.match(/\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/)
     if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
+    else if (/^(?:ideally[,]? )?(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
     if (/\bfrankfurt pan tiles?\b/.test(t)) add('tile', 'Frankfurt pan tile', .9)
     else if (/\bbeaver tails?\b/.test(t) && !/aren.t|\bnot\b/.test(t)) add('tile', 'Beaver tail', /\bthink\b|\bmaybe\b/.test(t) ? .65 : .85)
     const consultant = /^(consultant|speaker 1)$/i.test(segment.speaker)
@@ -215,7 +223,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     items, promises,
     actions: actions.filter(action => !confirmed.includes(action.id)).sort((a,b) => (b.cost || 0) - (a.cost || 0) || a.order - b.order),
     facts: {
-      house: value('house'), customer: value('customer'), roof: value('material'),
+      house: value('house'), customer: value('customer'), roof: value('material'), wallboxLocation: value('wallboxLocation'),
       ...Object.fromEntries(['cabinet','tile','pitch','hotWater','desired','wallbox','timeline'].map(key => {
         const field = items.find(item => titleToKey[item.title] === key)
         return [key, field?.status === 'conflict' ? { value: null, confidence: field.confidence } : {
@@ -224,6 +232,31 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       })),
     },
   }
+}
+
+export function visitQuestions(result, { photos, segments, language, asked, includeAsked = false }) {
+  const spoken = segments.filter(segment => segment.speaker !== 'Copilot').map(segment => segment.text).join(' ')
+  const scope = (result.facts.customer || '') + ' ' + spoken
+  const hasPhoto = (...roles) => photos.some(photo => roles.includes(photo.role))
+  const heatPump = hasPhoto('heating') || /\b(?:heat pump|wärmepumpe)\b/i.test(scope)
+  const solar = hasPhoto('roof', 'tile') || /\b(?:solar|pv|photovoltaik)\b/i.test(scope)
+  const electricCar = result.facts.wallbox.value !== 'No' &&
+    (result.facts.wallbox.value === 'Yes' || /\b(?:electric car|wall\s?box|e-auto|elektroauto)\b/i.test(scope))
+  const missing = title => result.items.some(item => item.title === title && item.status === 'missing')
+  const questions = [
+    ['timeline', result.actions.some(item => item.id === 'timeline'),
+      'When would you like the installation completed?', 'Wann soll die Anlage fertig installiert sein?'],
+    ['wallbox-location', electricCar && !result.facts.wallboxLocation,
+      'Where do you usually park the car you would charge?', 'Wo parken Sie normalerweise das Auto, das Sie laden möchten?'],
+    ['hot-water', heatPump && !result.facts.hotWater.value,
+      'How do you currently heat your hot water?', 'Wie wird Ihr Warmwasser aktuell erzeugt?'],
+    ['pitch', solar && !result.facts.pitch.value,
+      'Do you have a building plan or measurement that shows the roof pitch?', 'Steht die Dachneigung in einem Bauplan oder haben Sie einen Messwert?'],
+    ['existing-pv', solar && missing('Existing PV system (incl. balcony solar)'),
+      'Do you already have solar panels, including a plug-in balcony system?', 'Haben Sie bereits Solarmodule, auch ein Balkonkraftwerk?'],
+  ]
+  return questions.filter(([id, eligible]) => eligible && (includeAsked || !asked.has(id)))
+    .map(([id, , en, de]) => ({ id, text: language === 'de' ? de : en }))
 }
 
 const handWritten = [
