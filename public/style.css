@@ -141,8 +141,6 @@ main:focus { outline: none; }
 .live-caption { overflow-wrap: anywhere; }
 .live-indicator { display: flex; align-items: center; gap: 5px; min-height: 37px; padding: 4px 8px; border: 1px solid #b9d4c1; border-radius: 8px; background: #e9f5ea; color: #224f3a; font-weight: 800; font-size: .8rem; }
 .live-indicator .icon { width: 15px; height: 15px; }
-.screen-share { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
-.screen-share video { display: block; width: min(250px,100%); aspect-ratio: 16/9; object-fit: contain; border-radius: 9px; background: #162c25; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; margin: 3px 0 22px; }
 .page-head h1 { font-size: clamp(1.95rem, 4.6vw, 3rem); }
 .page-head > .btn, .page-head > .segmented { flex: 0 0 auto; }

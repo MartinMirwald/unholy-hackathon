@@ -87,26 +87,3 @@ export function realtimeVoice({ stream, language, onEvent, onClose, onSpeakerBlo
   }
   return { connect, close, send, play }
 }
-
-// Bound a single image so it fits normal WebRTC data channel message limits.
-export function screenFrame(source) {
-  const width = source.videoWidth || source.naturalWidth
-  const height = source.videoHeight || source.naturalHeight
-  if (!width || !height) return null
-  const canvas = document.createElement('canvas')
-  const scale = Math.min(1, 960 / Math.max(width, height))
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
-  const context = canvas.getContext('2d')
-  if (!context) return null
-  context.drawImage(source, 0, 0, canvas.width, canvas.height)
-  for (const quality of [.72, .53, .34]) {
-    const image = canvas.toDataURL('image/jpeg', quality)
-    if (image.length < 58_000) return image
-  }
-  canvas.width = Math.max(1, Math.round(canvas.width * .65))
-  canvas.height = Math.max(1, Math.round(canvas.height * .65))
-  context.drawImage(source, 0, 0, canvas.width, canvas.height)
-  const image = canvas.toDataURL('image/jpeg', .40)
-  return image.length < 58_000 ? image : null
-}
