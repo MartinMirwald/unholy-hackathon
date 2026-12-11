@@ -16,7 +16,7 @@ Open http://localhost:4173. To preview the phone layout on a computer, switch on
 ## Try the demo
 
 1. Expand **Planner summary** in the example visit. Open the **Before you leave** reminders to inspect the quoted cabinet cost, unreadable meter photo and PV sizing review.
-2. Open **Retake the meter photo**, then **View photo guide** and **Use sample retake**. The second example has a readable 1.8.0 reading and still needs a serial number. For a completed capture, use **Photograph the service connection box** and its sample retake.
+2. Open **Retake the meter photo**, then **View photo guide** and **Use sample retake**. The second example has a readable 1.8.0 reading and still needs a serial number. The service connection box sample is a labelled demo fixture.
 3. Open **Checklist**, expand **Roof pitch**, and save a correction. The evidence becomes the consultant correction. Assign photos in **Photos** when needed.
 4. Open **Handover** and switch to **Deutsch**. Original transcript quotes remain in their source language. The demo cabinet quote comes from Reonic example transcript 1.
 5. Open **Evaluation** to see separate results for 24 scripted visits and four independently written visits, with a confidence chart for each. Run the same evaluation with `npm run evaluate`.
@@ -58,7 +58,17 @@ Live voice uses `gpt-realtime-2.1-mini` by default and is metered separately fro
 
 Set `OPENAI_API_KEY` in the server environment before running `npm start`. The default text and vision model is `gpt-6.3-astra` and the transcription model is `gpt-transcribe`. Override them with `OPENAI_MODEL` and `OPENAI_TRANSCRIPTION_MODEL` for the models available in your project. With a key configured, submitted photos and transcripts go to OpenAI for analysis. When the local engine is unavailable, the app uses OpenAI for the full audio transcription.
 
-The pipeline classifies photos into checklist slots, checks for task-specific problems, extracts transcript facts and commitments, and reconciles the evidence against the actual Reonic checklist. It leaves unsupported fields open and marks signatures as awaiting a person. The local demo uses a small set of text rules, labelled challenge photos, and basic brightness/detail checks on new uploads. A consultant can assign uploaded photos or correct fields in either mode.
+### Photo evidence
+
+Photo analysis can use its own project key via `REONIC_VISION_API_KEY`. If a project key is already configured for live voice, `REONIC_VISION_USE_REALTIME_KEY=1` enables it for photo analysis too. Restart the server after changing the setup. Adding a real photo with vision enabled makes one API call, followed by a second check only when the first finds enough evidence for automatic assignment.
+
+Automatic photo assignment requires two checks to agree on the subject and the visibility criteria for the same checklist slot. A meter close-up needs the serial number and the 1.8.0 register with its reading in the same frame. An electrical enclosure with a printed amperage still needs a label or human confirmation to establish its purpose. The photo model provides no technical field values. Numeric readings, roof material, fuse ratings, and replacement decisions stay open for human entry or separate evidence.
+
+The photo card and visit reminders explain why a photo needs a retake or confirmation. A consultant can confirm an appropriate slot after checking it, and that decision replaces any automatic assignment. Photos from previous versions remain in the visit and can be re-confirmed under the current rules. Here, two checks are deliberately conservative, and ambiguous room, yard, and wall photos can be assigned by the consultant.
+
+Run `npm run evaluate:photos` against a running server with vision enabled. This sends the 48 fictional Gemini photos and records the automatic decision for each. For a smaller run, use `npm run evaluate:photos -- --ids 2,11,19,20,35`.
+
+The transcript pipeline extracts facts and commitments and reconciles the evidence against the actual Reonic checklist. It leaves unsupported fields open and marks signatures as awaiting a person. The local demo uses a small set of text rules, labelled challenge photos, and basic brightness/detail checks on new uploads.
 
 **Run model simulation** generates 24 transcripts from predefined answer keys and scores the model’s extraction on them and the four hand-written transcripts separately. This uses multiple API calls. To run it in the terminal, use `npm run evaluate -- --model`. Image labels are fixed for both groups. The reports cover five fields and do not measure vision performance or establish production calibration.
 

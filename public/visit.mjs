@@ -1,3 +1,5 @@
+import { photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
+
 const line = (timeSeconds, speaker, text) => ({ timeSeconds, speaker, text })
 const bilingual = (en, de) => ({ en, de })
 const source = (kind, label, extra = {}) => ({ kind, label, ...extra })
@@ -136,22 +138,15 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     if (field && titleToKey[field.title]) add(titleToKey[field.title], observation)
   }
   for (const image of photos) {
-    if (image.quality?.length) continue
-    const evidence = source('photo', image.name, { url: image.url })
-    const matching = image.slots ?? fields.filter(field => field.type === 'Image' && field.title === guide[image.role]?.field).map(field => field.id)
+    const labeledExample = image.sample && !image.quality?.length
+    const evidence = source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : ''), { url: image.url })
+    const matching = labeledExample && !image.confirmedSlots?.length
+      ? fields.filter(field => field.type === 'Image' && field.title === guide[image.role]?.field).map(field => field.id)
+      : reviewedPhotoSlots(image)
     for (const id of matching) {
       if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], evidence, .95))
     }
-    for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
-    for (const fact of image.observations || []) {
-      const field = byId.get(fact.id)
-      if (field && (!['Radio','Checkbox','Freetext'].includes(field.type) || /date of birth|roof pitch/i.test(field.title))) continue
-      if (!field && !['tile','material','roofRisk','fuseRating'].includes(fact.id)) continue
-      if (!fact.values?.length) continue
-      const observation = candidate(fact.values, evidence, fact.confidence)
-      add(fact.id, observation)
-      if (field && titleToKey[field.title]) add(titleToKey[field.title], observation)
-    }
+    if (labeledExample) for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
   }
 
   const promiseIndices = extracted ? extracted.promises.map(promise => promise.segment) : offline.promises
@@ -202,11 +197,33 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   ]
   for (const [role, order, en, de, hint, hintDe] of photoActions) {
     if (items.some(item => item.title === guide[role].field && item.status === 'filled')) continue
-    const bad = photos.find(image => image.role === role && image.quality?.length)
+    const bad = photos.find(image => image.role === role && !image.confirmedSlots?.length && photoReviewReason(image))
     const title = role === 'meter' && bad?.id === demoMeter.id
       ? bilingual('Capture the meter serial number','Zählernummer fotografieren')
       : role === 'meter' && !bad ? bilingual('Photograph the electricity meter','Stromzähler fotografieren') : bilingual(en,de)
-    addAction('photo-' + role, order, title, bad?.quality[0] || bilingual(hint,hintDe), { when: 'now', role, icon: 'camera', evidence: bad && source('photo', bad.name, { url: bad.url }) })
+    const needsConfirmation = bad?.review?.status === 'confirm' || bad?.review?.status === 'unavailable'
+    addAction('photo-' + role, order, needsConfirmation ? bilingual('Review the ' + guide[role].title.toLowerCase() + ' photo', 'Foto prüfen') : title,
+      (bad && photoReviewReason(bad)) || bilingual(hint,hintDe), { when: 'now', role, photoId: needsConfirmation ? bad.id : undefined, icon: 'camera', evidence: bad && source('photo', bad.name, { url: bad.url }) })
+  }
+  const commonPhotoRoles = new Set(photoActions.map(([role]) => role))
+  for (const image of photos) {
+    if (commonPhotoRoles.has(image.role) || image.confirmedSlots?.length || !photoReviewReason(image)) continue
+    if (guide[image.role] && items.some(item => item.title === guide[image.role].field && item.status === 'filled')) continue
+    addAction('review-photo-' + image.id, 4, bilingual('Review ' + (guide[image.role]?.title || 'photo'), 'Foto prüfen'), photoReviewReason(image),
+      { when: 'now', photoId: image.id, icon: 'camera', evidence: source('photo', image.name, { url: image.url }) })
+  }
+  if (items.some(item => item.title === guide.tile.field && item.status === 'filled') &&
+      items.some(item => item.title === 'Tile type' && item.status === 'missing')) {
+    addAction('confirm-tile-type', 4, bilingual('Confirm the roof tile type','Dachziegeltyp bestätigen'),
+      bilingual('Can you identify the tile type from a spare tile, a matching product label, or the roofing documents?',
+        'Können Sie den Ziegeltyp anhand eines Ersatzziegels, eines passenden Produktetiketts oder der Dachunterlagen bestätigen?'),
+      { when: 'planner', icon: 'house' })
+  } else if (!value('material') && items.some(item => item.title === guide.roof.field && item.status === 'filled') &&
+      items.some(item => item.title === 'Tile type' && item.status === 'missing')) {
+    addAction('confirm-roof-covering', 4, bilingual('Confirm the roof covering','Dacheindeckung bestätigen'),
+      bilingual('Can you confirm the roof covering from a product label or roofing documents?',
+        'Können Sie die Dacheindeckung anhand eines Produktetiketts oder der Dachunterlagen bestätigen?'),
+      { when: 'planner', icon: 'house' })
   }
   if (!value('fuseRating') && items.some(item => item.title === guide.fuse.field && item.status === 'filled')) {
     addAction('fuse-rating', 2, bilingual('Confirm the main fuse rating','Hauptsicherung bestätigen'), bilingual('The enclosure is documented. Confirm the rating from an accessible label or with the planner.', 'Der Kasten ist dokumentiert. Den Sicherungswert anhand eines zugänglichen Schilds oder mit der Planung klären.'), { when: 'planner', icon: 'zap' })

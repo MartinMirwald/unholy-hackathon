@@ -1,0 +1,46 @@
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import AdmZip from 'adm-zip'
+
+const { values } = parseArgs({ options: { url: { type: 'string', default: 'http://localhost:4173' }, ids: { type: 'string' } } })
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const zip = new AdmZip(join(root, '2026_12_11_munich_csse_Hackathon', 'Hackathon Images (1).zip'))
+const images = zip.getEntries().filter(entry => entry.entryName.startsWith('Hackathon Images/') && entry.name.endsWith('.jpeg'))
+const ids = values.ids ? values.ids.split(',').map(Number) : images.map((_, index) => index)
+const endpoint = new URL('/api/analyze-photo', values.url)
+
+// Manually inspected examples. The rest are an exploratory pass without a presumed label.
+const expectedRoles = new Map([[0,'tile'], [7,'tile'], [15,'roof'], [17,'tile'], [19,'cabinet'], [23,'roof'], [34,'cabinet'], [41,'tile']])
+const shouldHold = new Set([2, 6, 11, 12, 20, 21, 24, 29, 31, 35, 36, 42])
+const results = []
+for (let start = 0; start < ids.length; start += 6) {
+  const batch = await Promise.all(ids.slice(start, start + 6).map(async id => {
+    const entry = images[id]
+    if (!entry) return { id, status: 'error', error: 'Unknown image index' }
+    try {
+      const image = 'data:image/jpeg;base64,' + zip.readFile(entry).toString('base64')
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image, expected: null }),
+        signal: AbortSignal.timeout(240_000),
+      })
+      const review = await response.json()
+      if (!response.ok) throw new Error(review.error || 'HTTP ' + response.status)
+      const expected = expectedRoles.get(id) || (shouldHold.has(id) ? 'hold' : null)
+      const correct = expected === 'hold' ? !review.slots.length : expected ? review.role === expected && review.status === 'accepted' : null
+      return { id, status: review.status, role: review.role, assigned: review.slots.length, reason: review.quality[0]?.en, expected, correct }
+    } catch (error) {
+      return { id, status: 'error', error: error.message }
+    }
+  }))
+  for (const item of batch) {
+    results.push(item)
+    console.log(JSON.stringify(item))
+  }
+}
+console.log(JSON.stringify({ total: results.length, byStatus: results.reduce((counts, item) => {
+  counts[item.status] = (counts[item.status] || 0) + 1
+  return counts
+}, {}), labeled: results.filter(item => item.expected).length, matching: results.filter(item => item.correct).length }))
+if (results.some(item => item.status === 'error')) process.exitCode = 1

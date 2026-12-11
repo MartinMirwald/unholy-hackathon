@@ -1,5 +1,6 @@
 import { parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
+import { photoReviewReason, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -264,14 +265,38 @@ function checklist() {
 }
 
 function photos() {
-  return pageHead('Photos','Check image quality and capture the evidence the planner needs.', action('photo','Add photo','camera','primary')) +
+  return pageHead('Photos', boot.visionAvailable ? 'Photo review uses API credit and asks for confirmation when evidence is unclear.' : 'Add photos and confirm the checklist slots they support.', action('photo','Add photo','camera','primary')) +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     '<section class="photo-grid">' + (state.photos.length ? state.photos.map(image => '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"><div><h2>' + escape(image.name) + '</h2>' +
-      '<p class="muted">' + (image.quality?.length ? escape(image.quality[0].en) : image.unverified ? 'Awaiting a photo-slot assignment.' : 'Available as checklist evidence.') + '</p>' +
-      action('photo-detail', image.quality?.length ? 'Review photo' : 'Photo details', 'arrow-up-right', 'outline', 'data-id="' + escape(image.id) + '"') + '</div></article>').join('') : '<p class="empty">Add your first site photo to start the evidence library.</p>') +
+      '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
+      (photoReviewReason(image) ? '<p class="muted">' + escape(photoReviewReason(image).en) + '</p>' : '') +
+      action('photo-detail', photoReviewReason(image) && !image.confirmedSlots?.length ? 'Review photo' : 'Photo details', 'arrow-up-right', 'outline', 'data-id="' + escape(image.id) + '"') + '</div></article>').join('') : '<p class="empty">Add your first site photo to start the evidence library.</p>') +
     '</section><section class="panel guide-panel">' + cardHead('Capture examples','Choose a subject to see a reference photo.') + '<div class="guide-grid">' +
     Object.entries(boot.guide).map(([id, entry]) => '<button type="button" data-action="guide" data-role="' + id + '">' + icon('camera') + '<span>' + escape(entry.title) + '</span>' + icon('chevron-right') + '</button>').join('') +
     '</div></section>'
+}
+
+function photoReviewLabel(image) {
+  if (image.confirmedSlots?.length) return 'Consultant confirmed'
+  if (image.review?.status === 'retake' || (image.sample && image.quality?.length)) return 'Retake requested'
+  if (image.review?.status === 'accepted' || image.sample) return 'Checklist evidence'
+  return 'Confirmation needed'
+}
+
+function showPhotoDetail(id) {
+  const image = state.photos.find(photo => photo.id === id)
+  if (!image) return
+  const slots = boot.fields.filter(field => field.type === 'Image')
+  const suggestions = reviewedPhotoSlots(image)
+  const reason = photoReviewReason(image)
+  modal(escape(image.name), '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
+    '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
+    (reason ? '<p class="muted">' + escape(reason.en) + '</p>' : '') +
+    '<form id="photo-form" data-id="' + escape(id) + '"><label class="field">Checklist slot<select name="slot" required><option value="">Choose a slot</option>' +
+    slots.map(field => '<option value="' + field.id + '"' + (field.id === (suggestions[0] || image.slots?.[0]) ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') + '</select></label>' +
+    '<label class="field inline"><input type="checkbox" name="confirmed" required>I can see the requested subject and read the details required by this slot.</label>' +
+    '<div class="dialog-actions"><button class="btn primary" type="submit">Confirm and assign</button>' +
+    action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>')
 }
 
 function handover() {
@@ -803,7 +828,7 @@ async function photoData(file) {
     image.src = url
     await image.decode()
     const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 1440 / Math.max(image.width,image.height))
+    const scale = Math.min(1, 1920 / Math.max(image.width,image.height))
     canvas.width = Math.max(1, Math.round(image.width * scale))
     canvas.height = Math.max(1, Math.round(image.height * scale))
     const context = canvas.getContext('2d', { willReadFrequently: true })
@@ -823,7 +848,7 @@ async function photoData(file) {
     const issues = []
     if (mean < 35) issues.push({ en:'The image is very dark. Add light and retake the photo.', de:'Das Bild ist sehr dunkel. Mit mehr Licht erneut fotografieren.' })
     else if (edges / luminance.length < 16) issues.push({ en:'The image has very little detail. Focus on the subject and retake.', de:'Das Bild zeigt wenige Details. Motiv scharfstellen und erneut fotografieren.' })
-    return { url: canvas.toDataURL('image/jpeg',.78), quality: issues }
+    return { url: canvas.toDataURL('image/jpeg',.88), quality: issues }
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -834,27 +859,24 @@ async function addPhoto(file, expected) {
   busy = 'Checking photo…'
   render()
   try {
-    const image = { ...(await photoData(file)), id: uuid(), name: file.name, role: expected, slots: [], unverified: !boot.connected }
-    if (boot.connected) {
+    const { url, quality } = await photoData(file)
+    const image = {
+      url, id: uuid(), name: file.name, role: expected,
+      review: quality.length
+        ? { status: 'retake', slots: [], quality }
+        : { status: 'unavailable', slots: [], quality: [unavailablePhotoReview] },
+    }
+    if (boot.visionAvailable && !quality.length) {
       try {
-        const vision = await request('/api/analyze-photo', { image: image.url, expected: boot.guide[expected]?.field || null })
-        image.role = vision.role || expected
-        image.slots = vision.slots
-        image.observations = vision.facts
-        image.quality.push(...vision.quality)
-        image.unverified = !vision.slots.length && !vision.quality.length
-      } catch (error) {
-        image.unverified = true
-        image.slots = []
-        notify(error.message + ' You can assign the photo manually.')
-      }
+        image.review = await request('/api/analyze-photo', { image: url, expected: expected || null })
+        image.role = image.review.role || expected
+      } catch {}
     }
     if (visitId !== state.id) return
     state.photos = [image, ...state.photos]
     save()
-    if (image.quality.length) notify(image.quality[0].en)
-    else if (!image.unverified) notify('Photo added to the visit.')
-    else notify('Photo added. Open Photos to assign its checklist slot.')
+    const reason = photoReviewReason(image)
+    notify(reason?.en || 'Photo added as checklist evidence.')
   } catch {
     notify('This image could not be opened. Try a JPEG, PNG or WebP file.')
   } finally {
@@ -975,17 +997,7 @@ document.addEventListener('click', async event => {
     render()
     notify(image.quality.length ? image.quality[0].en : 'Sample retake added. Checklist updated.')
   }
-  if (kind === 'photo-detail') {
-    const image = state.photos.find(photo => photo.id === id)
-    if (!image) return
-    const slots = boot.fields.filter(field => field.type === 'Image')
-    modal(escape(image.name), '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
-      (image.quality?.length ? image.quality.map(issue => '<p class="muted">' + escape(issue.en) + '</p>').join('') : '') +
-      '<form id="photo-form" data-id="' + escape(id) + '"><label class="field">Assign to checklist slot<select name="slot" required><option value="">Choose a slot</option>' +
-      slots.map(field => '<option value="' + field.id + '">' + escape(field.title + ' · ' + field.segment) + '</option>').join('') + '</select></label>' +
-      '<div class="dialog-actions"><button class="btn primary" type="submit">' + (image.quality?.length ? 'Confirm usable and assign' : 'Assign photo') + '</button>' +
-      action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>')
-  }
+  if (kind === 'photo-detail') showPhotoDetail(id)
   if (kind === 'remove-photo') {
     state.photos = state.photos.filter(image => image.id !== id)
     save()
@@ -995,6 +1007,7 @@ document.addEventListener('click', async event => {
   if (kind === 'reminder') {
     const item = result.actions.find(item => item.id === id)
     if (!item) return
+    if (item.photoId) return showPhotoDetail(item.photoId)
     modal(escape(item.title.en), '<p class="muted">' + escape(item.description.en) + '</p>' + orderTag(item) + evidence(item.evidence) +
       '<div class="dialog-actions">' + (item.role ? action('guide','View photo guide','image','primary','data-role="' + item.role + '"') : action('confirm','Mark reviewed','check','primary','data-id="' + escape(id) + '"')) +
       (item.id === 'timeline' || item.id === 'person' ? action('transcript','Open transcript','file-text','outline') : '') + '</div>')
@@ -1073,9 +1086,9 @@ document.addEventListener('submit', async event => {
   }
   if (form.id === 'photo-form') {
     const image = state.photos.find(photo => photo.id === form.dataset.id)
-    image.slots = [...new Set([...(image.slots || []), data.get('slot')])]
-    image.quality = []
-    image.unverified = false
+    const slot = data.get('slot')
+    if (!image || !data.has('confirmed') || !boot.fields.some(field => field.id === slot && field.type === 'Image')) return
+    image.confirmedSlots = [slot]
     save()
     dialog.close()
     render()
