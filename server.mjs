@@ -1,4 +1,6 @@
 import { createServer } from 'node:http'
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +20,32 @@ const fields = checklist.blocks.flatMap(block => block.segments.flatMap(segment 
 const activeFields = fields.filter(field => ['Checkbox','Radio','Freetext','Image'].includes(field.type))
 const apiKey = process.env.OPENAI_API_KEY
 const model = process.env.OPENAI_MODEL || 'gpt-6.3-astra'
+const venvPython = process.platform === 'win32' ? join(root, '.venv', 'Scripts', 'python.exe') : join(root, '.venv', 'bin', 'python')
+const localPython = process.env.REONIC_WHISPER_PYTHON || (existsSync(venvPython) ? venvPython : null)
+const transcription = localPython ? 'local' : apiKey ? 'openai' : null
+const audioTypes = {
+  'audio/webm': 'webm', 'video/webm': 'webm', 'audio/mp4': 'mp4', 'video/mp4': 'mp4',
+  'audio/x-m4a': 'm4a', 'audio/ogg': 'ogg', 'application/ogg': 'ogg',
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3',
+  'audio/flac': 'flac', 'audio/x-flac': 'flac',
+}
+
+function transcribeLocally(audio, language) {
+  return new Promise((resolve, reject) => {
+    const args = [join(root, 'scripts', 'transcribe.py')]
+    if (language) args.push('--language', language)
+    const child = execFile(localPython, args, { timeout: 600_000, maxBuffer: 4_000_000, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) {
+        if (stderr) console.error('Local transcription:', stderr.trim().split('\n').slice(-6).join('\n'))
+        reject(new Error(error.killed ? 'Local transcription timed out. Try a shorter recording.' : 'Local transcription failed. Check the terminal and the README transcription setup, then retry.'))
+        return
+      }
+      try { resolve(JSON.parse(stdout)) } catch { reject(new Error('Local transcription returned an unreadable result.')) }
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(audio)
+  })
+}
 
 const string = { type: 'string' }
 const number = { type: 'number' }
@@ -62,6 +90,7 @@ const fieldDescriptor = ({ id, title, type, section, block, parts }) => ({
 
 async function transcriptFacts(segments, descriptors = activeFields) {
   const input = segments.map(({ timeSeconds, speaker, text }, index) => ({ index, timeSeconds, speaker, text }))
+    .filter(segment => segment.speaker !== 'Copilot')
   return structured('visit_transcript', schema({
     facts: array(fact),
     promises: array(schema({ segment: { type: 'integer' } })),
@@ -168,7 +197,7 @@ const server = createServer(async (request, response) => {
       if (entry) return send(response, images.readFile(entry), 'image/jpeg')
     }
     if (request.method === 'GET' && path === '/api/bootstrap') {
-      return send(response, { checklist, fields, demo, guide, connected: Boolean(apiKey) })
+      return send(response, { checklist, fields, demo, guide, connected: Boolean(apiKey), transcription })
     }
     if (request.method === 'GET' && /^\/api\/transcript\/[123]$/.test(path)) {
       return send(response, archive('transcript-' + path.at(-1) + '.json'))
@@ -177,12 +206,18 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST') {
       if (path === '/api/transcribe') {
         const contentType = request.headers['content-type']?.split(';')[0]
-        const extensions = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' }
-        if (!extensions[contentType]) return send(response, { error: 'Unsupported recording format.' }, 'application/json', 400)
+        if (!Object.hasOwn(audioTypes, contentType)) return send(response, { error: 'Choose a WebM, M4A, MP3, WAV, Ogg or FLAC recording.' }, 'application/json', 400)
+        if (!transcription) return send(response, { error: 'Transcription is not configured. Follow the local transcription setup in the README and retry this saved recording.' }, 'application/json', 503)
+        const language = ['en', 'de'].includes(url.searchParams.get('language')) ? url.searchParams.get('language') : ''
+        const audio = await readBody(request, transcription === 'local' ? 80_000_000 : 25_000_000)
+        if (!audio.length) return send(response, { error: 'The recording is empty.' }, 'application/json', 400)
+        if (transcription === 'local') return send(response, await transcribeLocally(audio, language))
         const form = new FormData()
         form.append('model', process.env.OPENAI_TRANSCRIPTION_MODEL || 'gpt-transcribe')
-        form.append('file', new Blob([await readBody(request, 25_000_000)], { type: contentType }), 'visit.' + extensions[contentType])
-        return send(response, await openAI('audio/transcriptions', form))
+        if (language) form.append('language', language)
+        form.append('file', new Blob([audio], { type: contentType }), 'visit.' + audioTypes[contentType])
+        const output = await openAI('audio/transcriptions', form)
+        return send(response, { segments: output.text?.trim() ? [{ timeSeconds: null, speaker: 'Unidentified speaker', text: output.text.trim() }] : [] })
       }
       if (path === '/api/model-evaluation') return send(response, await modelSuite())
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')

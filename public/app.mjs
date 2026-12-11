@@ -22,7 +22,10 @@ let busy = ''
 let recording = false
 let startedAt = 0
 let timer
-let recorder, recordingUrl, recognition
+let recorder, recognition
+let voiceMonitor, queuedQuestion, speakingQuestion
+const audioUrls = new Map()
+const askedQuestions = new Set()
 let toastTimer
 let database
 
@@ -31,7 +34,7 @@ function blank(sample = false) {
     id: uuid(), sample, name: sample ? boot.demo.name : 'New site visit',
     place: sample ? boot.demo.place : 'Add visit details', hero: sample ? boot.demo.hero : '',
     segments: sample ? boot.demo.segments : [], photos: sample ? boot.demo.photos : [],
-    edits: {}, confirmed: [], extracted: null,
+    edits: {}, confirmed: [], extracted: null, recordings: [],
   }
 }
 
@@ -125,6 +128,7 @@ function overview() {
   const count = result.items.filter(item => item.type !== 'Signature').length
   const onsite = result.actions.filter(item => item.when === 'now').length
   const selected = result.actions.find(item => item.role)
+  const latest = state.recordings[0]
   const stats = [
     ['list-checks', resolved + '<span> / ' + count + '</span>', 'Checklist fields filled', 'checklist'],
     ['camera', state.photos.length, 'Photos captured', 'photos'],
@@ -135,7 +139,10 @@ function overview() {
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
     '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + '</div></div></section>' +
+    (recording ? voiceControls() : '') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
+    (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
+      action('recording-transcript', 'Read transcript', 'file-text', 'outline', 'data-id="' + latest.id + '"') + '</div>' : '') +
     '<section class="stats" aria-label="Visit progress">' + stats.map(([glyph,value,label,target]) => '<a class="stat" href="#' + target + '">' + icon(glyph) + '<div><b>' + value + '</b><small>' + label + '</small></div>' + icon('arrow-up-right','stat-arrow') + '</a>').join('') + '</section>' +
     '<details class="panel visit-brief"><summary>' + icon('clipboard-list') + '<strong>Planner summary</strong><span>' + result.actions.filter(item => item.when === 'planner').length + ' planning follow-ups</span>' + icon('chevron-down') + '</summary>' +
     '<div><p>' + escape([result.facts.house, result.facts.customer].filter(Boolean).join(' · ') || 'Property and customer goals are awaiting confirmation.') + '</p>' +
@@ -146,9 +153,60 @@ function overview() {
     '<div class="side-stack"><section class="panel quick-guide">' + cardHead('Photo guide','See what the planner needs to read.') +
     (selected ? '<button class="guide-link" type="button" data-action="guide" data-role="' + selected.role + '"><img src="/photo/' + boot.guide[selected.role].image + '" alt=""><div><strong>' + escape(boot.guide[selected.role].title) + '</strong><small>View example</small></div>' + icon('arrow-up-right') + '</button>' : '<p class="empty">You can find capture examples in Photos.</p>') + '</section>' +
     '<section class="panel conversation">' + cardHead('Conversation', state.segments.length + ' transcript entries') +
-    (recordingUrl ? '<audio controls src="' + escape(recordingUrl) + '"></audio>' : '') +
+    state.recordings.map(recordingCard).join('') +
     action('transcript', 'Open transcript', 'file-text', 'outline full') +
-    (recording && result.actions.some(item => item.when === 'now') ? action('next-question', 'Read next follow-up', 'volume-2', 'outline full') : '') + '</section></div></div>'
+    action('import-audio', 'Import recording', 'upload', 'outline full', busy || recording ? 'disabled' : '') + '</section></div></div>'
+}
+
+function recordingCard(capture) {
+  if (!audioUrls.has(capture.id)) audioUrls.set(capture.id, URL.createObjectURL(capture.audio))
+  const url = audioUrls.get(capture.id)
+  const duration = capture.duration ? ' · ' + Math.floor(capture.duration / 60) + 'm ' + capture.duration % 60 + 's' : ''
+  const status = capture.status === 'ready'
+    ? 'Transcript ready'
+    : capture.status === 'working' && busy ? 'Transcribing…' : capture.error || 'Saved · awaiting transcript'
+  return '<div class="recording-card"><div class="recording-label"><b>' + escape(capture.name + duration) + '</b>' +
+    '<a href="' + escape(url) + '" download="' + escape(capture.filename) + '" aria-label="Download ' + escape(capture.name) + '">' + icon('download') + '</a></div>' +
+    '<audio controls preload="none" aria-label="' + escape(capture.name) + '" src="' + escape(url) + '"></audio>' +
+    '<p class="muted" role="status">' + escape(status) + '</p><div class="recording-actions">' +
+    (capture.status === 'ready' ? action('recording-transcript', 'Read transcript', 'file-text', 'outline', 'data-id="' + capture.id + '"') :
+      action('retry-audio', 'Transcribe recording', 'audio-lines', 'outline', 'data-id="' + capture.id + '"' + (busy || recording ? ' disabled' : ''))) + '</div>' +
+    '</div>'
+}
+
+function showRecordingTranscript(id) {
+  const capture = state.recordings.find(item => item.id === id)
+  if (!capture) return
+  const segments = capture.transcript || state.segments.filter(segment => segment.recordingId === id)
+  const timestamp = seconds => seconds == null ? '' : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
+  modal(escape(capture.name) + ' transcript', segments.length ? '<div class="recording-transcript">' +
+    segments.map(segment => '<p><b>' + escape([timestamp(segment.timeSeconds), segment.speaker].filter(Boolean).join(' · ')) + '</b>' + escape(segment.text) + '</p>').join('') +
+    '</div>' : '<p class="muted">The transcript was edited in Conversation. Open the visit transcript to review the current text.</p>')
+}
+
+function nextQuestion() {
+  const german = voiceMonitor?.language === 'de'
+  const eligible = id => !askedQuestions.has(id) && result.actions.some(item => item.id === id)
+  if (eligible('timeline')) return { id: 'timeline', text: german ? 'Wann soll die Anlage fertig installiert sein?' : 'When would you like the installation completed?' }
+  const heatingInScope = state.photos.some(photo => photo.role === 'heating') || /\b(?:heat pump|wärmepumpe)\b/i.test(result.facts.customer || '')
+  if (heatingInScope && !askedQuestions.has('hot-water') && !result.facts.hotWater.value) return {
+    id: 'hot-water', text: german ? 'Wie wird Ihr Warmwasser aktuell erzeugt?' : 'How do you currently heat your hot water?',
+  }
+  const roofInScope = state.photos.some(photo => ['roof', 'tile'].includes(photo.role)) || /\b(?:solar|pv|photovoltaik)\b/i.test(result.facts.customer || '')
+  if (roofInScope && !askedQuestions.has('pitch') && !result.facts.pitch.value) return {
+    id: 'pitch', text: german ? 'Steht die Dachneigung in einem Bauplan oder haben Sie einen Messwert?' : 'Do you have a building plan or measurement that gives the roof pitch?',
+  }
+  return null
+}
+
+function voiceControls() {
+  const question = queuedQuestion || speakingQuestion || nextQuestion()
+  const canWait = voiceMonitor?.analyser && voiceMonitor.context.state === 'running'
+  return '<section class="panel voice-panel" aria-label="Live copilot"><div><h2>Live copilot</h2><p role="status">' +
+    escape(queuedQuestion ? 'Waiting for a pause… ' + question.text : speakingQuestion ? 'Speaking… ' + question.text : question?.text || 'No open questions to ask.') +
+    '</p></div>' + (queuedQuestion || speakingQuestion
+    ? action('cancel-question', 'Cancel question', 'x', 'outline')
+    : question ? action('next-question', canWait ? 'Ask at next pause' : 'Ask question', 'volume-2', 'outline') : '') + '</section>'
 }
 
 function evidence(item) {
@@ -244,7 +302,8 @@ function showGuide(id) {
 }
 
 function showTranscript() {
-  const options = '<div class="dialog-actions">' + action('upload-transcript','Import file','upload','outline') +
+  const options = '<div class="dialog-actions">' + action('upload-transcript','Import transcript','file-text','outline') +
+    action('import-audio','Import recording','upload','outline', busy || recording ? 'disabled' : '') +
     [1,2,3].map(id => action('sample-transcript','Sample ' + id,null,'outline','data-id="' + id + '"')).join('') + '</div>'
   const text = state.segments.map(segment => segment.speaker + ': ' + segment.text).join('\n')
   modal('Conversation transcript', '<p class="muted">Import a Reonic transcript or paste notes with one speaker per line.</p>' + options +
@@ -291,37 +350,26 @@ async function startRecording() {
   }
   const visitId = state.id
   const live = $('#live-captions')?.checked
+  const language = $('#record-language')?.value || ''
+  const id = uuid()
   let stream
   busy = 'Waiting for microphone permission…'
   render()
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    const media = new MediaRecorder(stream)
+    const media = new MediaRecorder(stream, { audioBitsPerSecond: 32000 })
     recorder = media
     const chunks = []
-    const visitSegments = state.segments.length
+    askedQuestions.clear()
+    setupVoiceMonitor(stream, id, language)
     media.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data) })
     media.addEventListener('stop', async () => {
       stream.getTracks().forEach(track => track.stop())
       const audio = new Blob(chunks, { type: media.mimeType || chunks[0]?.type || 'audio/webm' })
-      if (recordingUrl) URL.revokeObjectURL(recordingUrl)
-      recordingUrl = URL.createObjectURL(audio)
       if (state.id !== visitId) return
-      let segments = state.segments
-      try {
-        if (boot.connected && segments.length === visitSegments && audio.size) {
-          busy = 'Transcribing recording…'
-          render()
-          const { text } = await request('/api/transcribe', audio)
-          segments = [...segments, ...parseTranscript(text)]
-        }
-        if (state.id === visitId) await analyzeTranscript(segments)
-      } catch (error) {
-        notify(error.message + ' The recording is still available for playback.')
-      } finally {
-        busy = ''
-        render()
-      }
+      busy = ''
+      if (audio.size) await addRecording(audio, { id, language, duration: Math.round((Date.now() - startedAt) / 1000) })
+      else { render(); notify('The microphone did not produce an audio recording.') }
     })
     startedAt = Date.now()
     media.start()
@@ -331,12 +379,12 @@ async function startRecording() {
       recognition = new Recognition()
       recognition.continuous = true
       recognition.interimResults = false
-      recognition.lang = $('#record-language')?.value || 'en-GB'
+      recognition.lang = language === 'de' ? 'de-DE' : 'en-GB'
       recognition.onresult = event => {
-        if (!recording || state.id !== visitId) return
+        if (!recording || state.id !== visitId || speakingQuestion) return
         const newLines = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal)
         if (!newLines.length) return
-        state.segments = [...state.segments, ...newLines.map(result => ({ speaker:'Unidentified speaker', timeSeconds:(Date.now()-startedAt)/1000, text:result[0].transcript }))]
+        state.segments = [...state.segments, ...newLines.map(result => ({ recordingId: id, provisional: true, speaker:'Unidentified speaker', timeSeconds:(Date.now()-startedAt)/1000, text:result[0].transcript }))]
         state.extracted = null
         save()
         render()
@@ -348,6 +396,7 @@ async function startRecording() {
     timer = setInterval(updateTimer, 1000)
   } catch (error) {
     stream?.getTracks().forEach(track => track.stop())
+    closeVoiceMonitor()
     notify(error.message || 'Unable to start the microphone.')
   } finally {
     busy = ''
@@ -358,12 +407,174 @@ async function startRecording() {
 function stopRecording() {
   if (!recording) return
   recording = false
-  recognition?.stop()
+  try { recognition?.stop() } catch {}
   recognition = null
   clearInterval(timer)
+  closeVoiceMonitor()
   busy = 'Saving recording…'
   recorder.stop()
   render()
+}
+
+async function addRecording(audio, options = {}) {
+  const extension = audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm'
+  const capture = {
+    id: options.id || uuid(),
+    name: options.name || 'Visit recording ' + (state.recordings.length + 1),
+    filename: options.name || 'reonic-visit-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension,
+    language: options.language || '',
+    duration: options.duration,
+    audio, status: 'pending',
+  }
+  state.recordings = [capture, ...state.recordings]
+  save()
+  if (boot.transcription) await transcribeRecording(capture.id)
+  else {
+    capture.error = 'Audio saved. Configure local transcription or an OpenAI key, then use Transcribe recording.'
+    save()
+    render()
+  }
+}
+
+const speechWords = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
+
+function removePromptAudio(segments, prompts, recordingId) {
+  return segments.flatMap(segment => {
+    let text = segment.text
+    for (const prompt of prompts) {
+      // Remove a recalled question from a recognition segment while retaining the reply.
+      const words = speechWords(prompt.text)
+      if (!words.length) continue
+      const pattern = new RegExp('(?<![\\p{L}\\p{N}])' + words.join('[^\\p{L}\\p{N}]+') + '(?![\\p{L}\\p{N}])[?!.]?', 'iu')
+      text = text.replace(pattern, '').trim()
+    }
+    return text ? [{ ...segment, text, recordingId }] : []
+  })
+}
+
+async function transcribeRecording(id) {
+  const capture = state.recordings.find(item => item.id === id)
+  if (!capture || busy || recording) return
+  const visitId = state.id
+  capture.status = 'working'
+  capture.error = ''
+  busy = 'Transcribing ' + capture.name + '…'
+  save()
+  render()
+  try {
+    const maxSize = boot.transcription === 'openai' ? 25_000_000 : 80_000_000
+    if (capture.audio.size > maxSize) throw new Error('This recording is too large to transcribe in one request. Keep the saved audio and import shorter clips.')
+    const output = await request('/api/transcribe?language=' + encodeURIComponent(capture.language), capture.audio)
+    if (state.id !== visitId) return
+    const prompts = state.segments.filter(segment => segment.recordingId === id && segment.speaker === 'Copilot')
+    const extracted = removePromptAudio(output.segments || [], prompts, id)
+    if (!extracted.length) throw new Error('No clear speech was detected. The saved audio and any live captions are still available.')
+    const replacements = [...extracted, ...prompts].sort((a,b) => (a.timeSeconds ?? 0) - (b.timeSeconds ?? 0))
+    const first = state.segments.findIndex(segment => segment.recordingId === id)
+    const earlier = first < 0 ? state.segments : state.segments.slice(0, first)
+    const later = first < 0 ? [] : state.segments.slice(first).filter(segment => segment.recordingId !== id)
+    capture.transcript = replacements
+    capture.status = 'ready'
+    busy = ''
+    await analyzeTranscript([...earlier, ...replacements, ...later])
+    notify('Transcript ready. Open Conversation to review it.')
+  } catch (error) {
+    if (state.id !== visitId) return
+    capture.status = 'error'
+    capture.error = error.message
+    notify(error.message)
+  } finally {
+    if (state.id === visitId) {
+      busy = ''
+      save()
+      render()
+    }
+  }
+}
+
+function setupVoiceMonitor(stream, recordingId, language) {
+  voiceMonitor = { recordingId, language, quietSince: 0, context: null, analyser: null }
+  const Audio = window.AudioContext || window.webkitAudioContext
+  if (!Audio) return
+  try {
+    const context = new Audio()
+    voiceMonitor.context = context
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 512
+    context.createMediaStreamSource(stream).connect(analyser)
+    voiceMonitor.analyser = analyser
+    voiceMonitor.samples = new Float32Array(analyser.fftSize)
+    context.resume().then(() => {
+      if (recording && voiceMonitor?.context === context && view === 'visit') render()
+    }).catch(() => {})
+    voiceMonitor.timer = setInterval(checkForPause, 100)
+  } catch {
+    voiceMonitor.context?.close().catch(() => {})
+    voiceMonitor.analyser = null
+  }
+}
+
+function closeVoiceMonitor() {
+  cancelQuestion()
+  if (!voiceMonitor) return
+  clearInterval(voiceMonitor.timer)
+  voiceMonitor.context?.close().catch(() => {})
+  voiceMonitor = null
+}
+
+function checkForPause() {
+  if (!queuedQuestion || !voiceMonitor?.analyser) return
+  if (Date.now() > queuedQuestion.expires) {
+    queuedQuestion = null
+    render()
+    return notify('No pause detected. Tap again when you want the copilot to ask.')
+  }
+  if (voiceMonitor.context.state !== 'running') return
+  const { analyser, samples } = voiceMonitor
+  analyser.getFloatTimeDomainData(samples)
+  const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length)
+  if (rms >= .012) voiceMonitor.quietSince = 0
+  else if (!voiceMonitor.quietSince) voiceMonitor.quietSince = Date.now()
+  else if (Date.now() - voiceMonitor.quietSince >= 1500) {
+    const question = queuedQuestion
+    queuedQuestion = null
+    const current = nextQuestion()
+    if (current?.id === question.id) speakQuestion(question)
+    else { render(); notify('The checklist was updated while the copilot waited.') }
+  }
+}
+
+function speakQuestion(question) {
+  if (!recording || !voiceMonitor || !window.speechSynthesis) return
+  const { recordingId, language } = voiceMonitor
+  const utterance = new SpeechSynthesisUtterance(question.text)
+  utterance.lang = language === 'de' ? 'de-DE' : 'en-GB'
+  speakingQuestion = question
+  utterance.onstart = () => {
+    if (speakingQuestion !== question) return
+    askedQuestions.add(question.id)
+    state.segments.push({ recordingId, speaker: 'Copilot', text: question.text, timeSeconds: (Date.now() - startedAt) / 1000 })
+    save()
+  }
+  const finish = () => {
+    if (speakingQuestion !== question) return
+    speakingQuestion = null
+    render()
+  }
+  utterance.onend = finish
+  utterance.onerror = () => {
+    if (speakingQuestion === question) notify('The browser could not speak. You can read the question on screen.')
+    finish()
+  }
+  speechSynthesis.speak(utterance)
+  render()
+}
+
+function cancelQuestion() {
+  queuedQuestion = null
+  if (!speakingQuestion) return
+  speakingQuestion = null
+  window.speechSynthesis?.cancel()
 }
 
 async function photoData(file) {
@@ -468,8 +679,11 @@ document.addEventListener('click', async event => {
   if (kind === 'record') {
     const supportsLive = window.SpeechRecognition || window.webkitSpeechRecognition
     modal('Start visit recording', '<p class="muted">Confirm everyone present has agreed to the recording before continuing.</p>' +
-      (supportsLive ? '<label class="field inline"><input id="live-captions" type="checkbox"> Enable live captions through your browser’s speech service</label><label class="field">Spoken language<select id="record-language"><option value="en-GB">English</option><option value="de-DE">Deutsch</option></select></label>' : '') +
-      (boot.connected ? '<p class="muted">If live captions are unavailable, the recording is sent to OpenAI for transcription when you stop.</p>' : '<p class="muted">The recording is available for playback on this page.</p>') +
+      '<label class="field">Spoken language<select id="record-language"><option value="en">English</option><option value="de">Deutsch</option><option value="">Detect from recording</option></select></label>' +
+      (supportsLive ? '<label class="field inline"><input id="live-captions" type="checkbox"> Enable optional live captions through the browser’s speech service</label>' : '') +
+      '<p class="muted">' + (boot.transcription === 'local' ? 'The app transcribes the saved audio on this computer when you stop.'
+        : boot.transcription === 'openai' ? 'The app sends the saved audio to OpenAI for transcription when you stop.'
+          : 'Audio will be saved for playback. Connect a transcription engine to create the transcript, or enable browser live captions if offered.') + '</p>' +
       action('start-mic','Everyone agrees. Start recording','mic','primary'))
   }
   if (kind === 'start-mic') {
@@ -479,13 +693,23 @@ document.addEventListener('click', async event => {
   }
   if (kind === 'stop') stopRecording()
   if (kind === 'next-question') {
-    const next = result.actions.find(item => item.when === 'now' && !item.role) || result.actions.find(item => item.when === 'now')
-    if (next && window.speechSynthesis) {
-      speechSynthesis.cancel()
-      speechSynthesis.speak(new SpeechSynthesisUtterance(next.description.en))
-      notify(next.description.en)
+    const next = nextQuestion()
+    if (next && !window.speechSynthesis) notify('Speech is unavailable in this browser. You can read the question on screen.')
+    else if (next && voiceMonitor?.analyser && voiceMonitor.context.state === 'running') {
+      voiceMonitor.quietSince = 0
+      queuedQuestion = { ...next, expires: Date.now() + 15000 }
+      render()
+    } else if (next) {
+      speakQuestion(next)
     }
   }
+  if (kind === 'cancel-question') { cancelQuestion(); render() }
+  if (kind === 'import-audio') {
+    if (busy || recording) return notify('Finish the current capture first.')
+    $('#audio-input').click()
+  }
+  if (kind === 'retry-audio') await transcribeRecording(id)
+  if (kind === 'recording-transcript') showRecordingTranscript(id)
   if (kind === 'photo') {
     if (busy) return notify('Finish the current analysis first.')
     focusRole(photoRole)
@@ -572,8 +796,8 @@ document.addEventListener('click', async event => {
 })
 
 function clearAudio() {
-  if (recordingUrl) URL.revokeObjectURL(recordingUrl)
-  recordingUrl = null
+  for (const url of audioUrls.values()) URL.revokeObjectURL(url)
+  audioUrls.clear()
 }
 
 document.addEventListener('submit', async event => {
@@ -632,6 +856,19 @@ $('#transcript-input').addEventListener('change', async event => {
   } catch (error) { notify(error.message) }
 })
 
+$('#audio-input').addEventListener('change', async event => {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file || busy || recording) return
+  if (file.size === 0) return notify('This audio file is empty.')
+  const extension = file.name.split('.').at(-1)?.toLowerCase()
+  const types = { webm: 'audio/webm', mp4: 'audio/mp4', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac' }
+  const type = types[extension]
+  if (!type) return notify('Choose a WebM, MP4, M4A, MP3, WAV, Ogg or FLAC recording.')
+  if (dialog.open) dialog.close()
+  await addRecording(new Blob([file], { type }), { name: file.name })
+})
+
 window.addEventListener('hashchange', () => {
   const target = location.hash.slice(1)
   if (target === 'priorities') {
@@ -645,6 +882,7 @@ window.addEventListener('hashchange', () => {
 try {
   boot = await request('/api/bootstrap')
   state = await loadSaved() || blank(true)
+  state.recordings ||= []
   render()
   if (view === 'evaluation') loadEvaluation()
 } catch (error) {

@@ -118,7 +118,19 @@ main:focus { outline: none; }
 .guide-link small { color: var(--muted); }
 .guide-link .icon { width: 15px; height: 15px; }
 .conversation > .btn { display: flex; width: calc(100% - 32px); margin: 0 16px 14px; }
-.conversation audio { width: calc(100% - 32px); margin: 0 16px 10px; }
+.recording-card { margin: 0 13px 13px; padding: 9px; border-radius: 10px; background: #f0f5f0; }
+.recording-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.recording-label a { display: grid; min-width: 40px; min-height: 40px; place-items: center; color: var(--green); }
+.recording-card audio { display: block; width: 100%; margin-bottom: 6px; }
+.recording-card p { margin-bottom: 7px; font-size: .82rem; }
+.recording-ready { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: #edf6ed; }
+.recording-ready .icon { color: var(--green); }
+.recording-ready .btn { margin-left: auto; }
+.recording-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+.recording-transcript p { padding: 9px 0; border-top: 1px solid var(--line); }
+.recording-transcript b { display: block; font-size: .8rem; color: var(--muted); }
+.voice-panel { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 7px 14px; background: #ecf5ec; border-color: #cdddce; padding: 12px 15px; margin-top: 12px; }
+.voice-panel p { color: var(--muted); margin-top: 4px; font-size: .9rem; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; margin: 3px 0 22px; }
 .page-head h1 { font-size: clamp(1.95rem, 4.6vw, 3rem); }
 .page-head > .btn, .page-head > .segmented { flex: 0 0 auto; }

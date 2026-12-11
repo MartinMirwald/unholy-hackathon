@@ -21,16 +21,39 @@ Open http://localhost:4173. To preview the phone layout on a computer, switch on
 4. Open **Handover** and switch to **Deutsch**. Original transcript quotes remain in their source language. The demo cabinet quote comes from Reonic example transcript 1.
 5. Open **Evaluation** to see separate results for 24 scripted visits and four independently written visits, with a confidence chart for each. Run the same evaluation with `npm run evaluate`.
 
-Use **New visit** for a blank visit, or import a Reonic JSON transcript or a plain-text transcript in **Conversation**. Microphone recording and playback work locally on a supported browser. Optional browser live captions can feed the checklist during a recording. The consultant can read the next question aloud using the app. Recorded audio is held for playback in the current page. The active visit, typed or transcribed notes and photos are saved in this browser.
+Use **New visit** for a blank visit, or import a Reonic JSON transcript or a plain-text transcript in **Conversation**. The active visit, recorded audio, transcripts and photos are stored in this browser once capture finishes.
+
+## Transcribe without an API key
+
+Set up the local Faster Whisper engine once. It runs on the computer hosting the app. The warm-up downloads the multilingual base model. Subsequent transcription reads the cached model and keeps the audio local.
+
+On Windows with Python 3.13:
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-transcription.txt
+.venv\Scripts\python.exe scripts\transcribe.py --warmup
+npm start
+```
+
+On macOS or Linux, use `python3 -m venv .venv` and `.venv/bin/python` for the equivalent commands. You can set `REONIC_WHISPER_PYTHON` to use a different Python environment or `REONIC_WHISPER_MODEL` to use a different cached model. Restart the server after setup.
+
+Stop a recording to transcribe it automatically, or choose **Conversation → Import recording** for an existing audio file. Each recording has a playback and download control, and a **Read transcript** button when ready. On failure, use **Transcribe recording** to retry. Local transcripts have timestamps and leave speaker identity unspecified. The [Faster Whisper project](https://github.com/SYSTRAN/faster-whisper) documents the underlying engine.
+
+## Let the copilot ask a question
+
+While recording, **Live copilot** displays a question for an open checklist item. **Ask at next pause** queues one question. After about 1.5 seconds of quiet, the app speaks and logs it as a Copilot line. The consultant can cancel before or during speech. Optional browser live captions let the checklist update during the visit. Without live captions, the question uses the checklist and notes already available. The final recording still gets transcribed after stopping.
+
+For a more conversational version, connect the phone’s microphone to an OpenAI voice session over WebRTC. Use voice activity and turn events to update the checklist as people speak. The app can then submit one specific outstanding question when the consultant grants a turn. [OpenAI WebRTC guide](https://developers.openai.com/api/docs/guides/realtime-webrtc) · [Voice activity detection](https://developers.openai.com/api/docs/guides/realtime-vad)
 
 ## Enable the OpenAI pipeline
 
-Set `OPENAI_API_KEY` in the server environment before running `npm start`. The default text and vision model is `gpt-6.3-astra` and the transcription model is `gpt-transcribe`. Override them with `OPENAI_MODEL` and `OPENAI_TRANSCRIPTION_MODEL` for the models available in your project. With a key configured, submitted photos and transcripts go to OpenAI for analysis, and a recording without usable live caption entries is uploaded after capture for transcription.
+Set `OPENAI_API_KEY` in the server environment before running `npm start`. The default text and vision model is `gpt-6.3-astra` and the transcription model is `gpt-transcribe`. Override them with `OPENAI_MODEL` and `OPENAI_TRANSCRIPTION_MODEL` for the models available in your project. With a key configured, submitted photos and transcripts go to OpenAI for analysis. When the local engine is unavailable, the app uses OpenAI for the full audio transcription.
 
 The pipeline classifies photos into checklist slots, checks for task-specific problems, extracts transcript facts and commitments, and reconciles the evidence against the actual Reonic checklist. It leaves unsupported fields open and marks signatures as awaiting a person. The local demo uses a small set of text rules, labelled challenge photos, and basic brightness/detail checks on new uploads. A consultant can assign uploaded photos or correct fields in either mode.
 
 **Run model simulation** generates 24 transcripts from predefined answer keys and scores the model’s extraction on them and the four hand-written transcripts separately. This uses multiple API calls. To run it in the terminal, use `npm run evaluate -- --model`. Image labels are fixed for both groups. The reports cover five fields and do not measure vision performance or establish production calibration.
 
-The sizing check is a planner review hint for the demo scenario. Its thresholds are prototype heuristics. The cost list displays quoted amounts where a cabinet quote is present and uses relative impact for gaps without a quoted price. This is a single-device prototype with review prompts and consultant-triggered speech. Speaker identity and live captions depend on the input. Autonomous spoken interruptions and native app packaging are future work.
+The sizing check is a planner review hint for the demo scenario. Its thresholds are prototype heuristics. The cost list displays quoted amounts where a cabinet quote is present and uses relative impact for gaps without a quoted price. This is a single-device prototype with consultant-queued spoken questions. Free-form voice dialogue and native app packaging are future work.
 
 OpenAI setup references are available in the [quickstart](https://developers.openai.com/api/docs/quickstart), the [vision guide](https://developers.openai.com/api/docs/guides/images-vision), and the [transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).

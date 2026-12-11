@@ -78,23 +78,26 @@ function offlineTranscript(segments) {
   const promises = []
   let personCheck = -1
   for (const [index, segment] of segments.entries()) {
+    if (segment.speaker === 'Copilot') continue
     const t = normalized(segment.text)
     const add = (key, value, confidence = .85) => cues.push({ key, values: [value], index, confidence })
     if (/detached house|terraced house|semi-detached/.test(t)) add('house', t.match(/semi-detached(?: house)?|detached house|terraced house/)[0])
-    if (/\b(?:want|would like|interested in|looking at|thinking about)\b/.test(t) && /\b(solar|pv|battery|heat pump|wallbox)\b/.test(t)) add('customer', segment.text, .8)
-    if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwallbox\b/.test(t)) add('wallbox', /\b(?:no|not)\b[^.]*wallbox/.test(t) ? 'No' : 'Yes', .85)
-    if (/\b(?:no wallbox|without (?:a )?wallbox|skip (?:the )?wallbox)\b/.test(t)) add('wallbox', 'No', .85)
+    if (/\b(?:want|would like|interested in|looking at|thinking about)\b/.test(t) && /\b(solar|pv|battery|heat pump|wall\s?box)\b/.test(t)) add('customer', segment.text, .8)
+    if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
+    if (/\b(?:no wall\s?box|without (?:a )?wall\s?box|skip (?:the )?wall\s?box)\b/.test(t)) add('wallbox', 'No', .85)
     const annual = t.match(/([0-9][0-9,. ]{2,7})\s*kwh\b/)
     if (annual && /last year|annual|per year|a year/.test(t)) add('annual', annual[1].replace(/\D/g, ''), .95)
     if (/twenty-seven hundred kilowatt hours/.test(t)) add('annual', '2700', .85)
     const desired = t.match(/\b(\d+\s*-\s*\d+)\s*kwp\b/)
     if (desired) add('desired', desired[1].replace(/\s/g, ''), .95)
-    const pitch = t.match(/\b(?:roof )?pitch\s*(?:of|is|at|:)?\s*(\d{1,2})\s*(?:degrees?|°)/)
+    const pitch = t.match(/\b(?:roof )?pitch\s*(?:of|is|at|:)?\s*(\d{1,2})\s*(?:degrees?|°)/) ||
+      t.match(/\bdachneigung\s*(?:beträgt|ist|von|:)?\s*(\d{1,2})\s*(?:grad|°)/)
     if (pitch) add('pitch', pitch[1] + '°', .95)
     if (/instantaneous (?:water )?heater|on-demand water heater/.test(t)) add('hotWater', 'Instantaneous water heater')
     if (/\bhot water (?:storage )?tank\b/.test(t) && !/\b(?:no|without|need|new)\b[^.]*hot water (?:storage )?tank/.test(t)) add('hotWater', 'Hot water storage tank')
-    if (/\b(?:as soon as possible|asap)\b/.test(t)) add('timeline', 'As soon as possible', .9)
-    if (/\bin (2-3|4-6|6-12) months\b/.test(t)) add('timeline', 'In ' + t.match(/\bin (2-3|4-6|6-12) months\b/)[1] + ' months', .95)
+    if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
+    const timeline = t.match(/\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/)
+    if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
     if (/\bfrankfurt pan tiles?\b/.test(t)) add('tile', 'Frankfurt pan tile', .9)
     else if (/\bbeaver tails?\b/.test(t) && !/aren.t|\bnot\b/.test(t)) add('tile', 'Beaver tail', /\bthink\b|\bmaybe\b/.test(t) ? .65 : .85)
     const consultant = /^(consultant|speaker 1)$/i.test(segment.speaker)
