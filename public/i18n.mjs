@@ -71,6 +71,7 @@ export const DICTIONARY = {
     // The on-site list of a finished homeowner check-in (onsite-notice.mjs).
     'customers.onSite': ({ n }) => 'Needs on-site check: ' + n + (n === 1 ? ' item' : ' items'),
     'onsite.title': ({ n }) => 'Needs on-site check: ' + n + (n === 1 ? ' item' : ' items'), 'onsite.lead': 'The homeowner could not answer these in the check-in. Highest cost if missed first.',
+    'customers.try': 'Try it', 'customers.samples': 'Sample visits', 'customers.samplesSub': 'Real Reonic conversations, not saved to your customers',
     'customers.empty': 'No customers yet', 'customers.emptyText': 'Start a visit from Home. It appears here.', 'customers.goHome': 'Go to Home',
     // Record frame
     'tab.visit': 'Overview', 'tab.conversation': 'Talk', 'tab.checklist': 'Checklist', 'tab.photos': 'Photos', 'tab.handover': 'Handover', 'record.nav': 'Record',
@@ -377,6 +378,7 @@ export const DICTIONARY = {
     'customers.answered': '{filled} von {total} beantwortet', 'customers.toCheck': '{n} zu prüfen',
     'customers.onSite': ({ n }) => 'Vor Ort prüfen: ' + n + (n === 1 ? ' Punkt' : ' Punkte'),
     'onsite.title': ({ n }) => 'Vor Ort prüfen: ' + n + (n === 1 ? ' Punkt' : ' Punkte'), 'onsite.lead': 'Diese Punkte konnte der Eigentümer in der Selbstauskunft nicht beantworten. Was am teuersten wäre, steht oben.',
+    'customers.try': 'Ausprobieren', 'customers.samples': 'Beispieltermine', 'customers.samplesSub': 'Echte Reonic-Gespräche, nicht bei Ihren Kunden gespeichert',
     'customers.empty': 'Noch keine Kunden', 'customers.emptyText': 'Starten Sie einen Termin auf der Startseite. Er erscheint dann hier.', 'customers.goHome': 'Zur Startseite',
     'tab.visit': 'Übersicht', 'tab.conversation': 'Gespräch', 'tab.checklist': 'Checkliste', 'tab.photos': 'Fotos', 'tab.handover': 'Übergabe', 'record.nav': 'Kundenakte',
     'demo.banner': '<b>Demo.</b> Beispieldaten, nicht bei Ihren Kunden gespeichert.', 'demo.exit': 'Demo beenden',
