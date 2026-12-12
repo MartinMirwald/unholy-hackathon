@@ -58,11 +58,13 @@ function answer(name, body) {
   if (name === 'photo_findings') {
     const { slots } = JSON.parse(user.find(part => part.type === 'input_text').text)
     return {
-      slot: slots.find(slot => slot.title === 'Photos of the meter cabinet').code, caption: 'Old meter cabinet', confidence: .8,
+      slot: slots.find(slot => slot.title === 'Photos of the meter cabinet').code, caption: 'Old meter cabinet', confidence: .8, visible_text: [],
       fuses: 'screw_in', meter_board: 'wooden', meter: 'ferraris', register: 'not_visible', reading: '', serial: '', fuse_rating: '',
       roof_covering: 'not_visible', roof_features: [], building: 'not_visible', heating: 'not_visible', hot_water: 'not_visible', wallbox: false, issues: [],
     }
   }
+  if (name === 'photo_assessment') return { topic: 'cabinet', observations: ['Wooden meter board visible'],
+    concerns: [{ possibility: 'Cabinet adaptation may be needed', visibleBasis: 'The meter is on a wooden board.', nextStep: 'Ask the installer to assess retention and adaptation.' }] }
   if (name === 'visit_transcript') {
     const { checklist } = JSON.parse(user)
     const id = title => checklist.find(field => field.title === title).id
@@ -88,6 +90,23 @@ const standIn = createServer(async (request, response) => {
   let raw = ''
   for await (const chunk of request) raw += chunk
   const body = JSON.parse(raw)
+  if (body.tools?.some(tool => tool.type === 'web_search')) {
+    const query = body.input.find(message => message.role === 'user').content
+    calls.push({ name: 'web_search', query })
+    const guidance = 'The installer should assess the cabinet.'
+    const supportedPrice = 'The guide lists an inspection at €120.'
+    const inventedPrice = 'The guide lists replacement at €999.'
+    const text = [guidance, supportedPrice, inventedPrice].join('\n')
+    const url = 'https://www.vde.com/example'
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ status: 'completed', output: [
+      { type: 'web_search_call', results: [{ type: 'text', url, snippet: 'An inspection costs €120.' }] },
+      { content: [{ type: 'output_text', text, annotations: [guidance, supportedPrice, inventedPrice].map(paragraph => ({
+        type: 'url_citation', start_index: text.indexOf(paragraph), end_index: text.indexOf(paragraph) + paragraph.length, url, title: 'Example guidance',
+      })) }] },
+    ] }))
+    return
+  }
   const { name, schema, strict } = body.text.format
   calls.push({ name, authorization: request.headers.authorization, model: body.model, reasoning: body.reasoning })
   problems.push(...strictProblems(schema, name), ...(strict === true ? [] : [name + ': strict must be true']))
@@ -144,6 +163,15 @@ test('photo step: two strict checks attach the photo, the reading step reports w
   assert.ok(calls.every(call => call.authorization === 'Bearer test-key'))
 })
 
+test('photo research sends a generic topic and excludes unsupported price text', async () => {
+  const result = await post('/api/investigate-photo', { image: photoUrl, language: 'en' })
+  assert.equal(result.searchStatus, 'sourced')
+  assert.equal(result.concerns.length, 1)
+  assert.deepEqual(result.research, ['The installer should assess the cabinet.', 'The guide lists an inspection at €120.'].map(text =>
+    ({ text, sources: [{ url: 'https://www.vde.com/example', title: 'Example guidance' }] })))
+  assert.equal(calls.find(call => call.name === 'web_search').query, 'existing meter cabinet adaptation for a German PV installation')
+})
+
 test('the whole pipeline: model facts and photo reading are cross-checked into a filled checklist', async () => {
   const photoReview = await post('/api/analyze-photo', { image: photoUrl, expected: null })
   const extracted = await post('/api/analyze-transcript', { segments, visit: 'visit-1' })
@@ -195,7 +223,7 @@ test('a visit can bring its own checklist: the server extracts for that checklis
 test('production extraction uses Luna at low reasoning effort and preserves strict output', () => {
   assert.deepEqual(problems, [])
   assert.ok(calls.length >= 8)
-  for (const { model, reasoning } of calls) {
+  for (const { model, reasoning } of calls.filter(call => call.name !== 'web_search')) {
     assert.equal(model, 'gpt-6-luna')
     assert.deepEqual(reasoning, { effort: 'low' })
   }

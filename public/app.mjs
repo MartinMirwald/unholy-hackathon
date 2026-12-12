@@ -4,6 +4,7 @@ import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, p
 import { labelByFile } from './photo-labels.mjs'
 import { homeAction, homePage, homeSubmit, refreshRecords, saveRecord, stepsStrip } from './home.mjs'
 import { bindCustomer, customerAction, customerPage, customerShown, customerSubmit } from './customer.mjs'
+import { languageButton, setupLanguage, uiLanguage } from './ui-language.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -25,7 +26,7 @@ let view = knownView(location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
 let filter = 'all'
 let role = ''
 let targetSlot = ''
-let language = 'en'
+let language = uiLanguage()
 let busy = ''
 let recording = false
 let startedAt = 0
@@ -35,6 +36,8 @@ let voiceMonitor, queuedQuestion, speakingQuestion
 let liveVoice
 const audioUrls = new Map()
 const askedQuestions = new Set()
+const photoInvestigations = new Set()
+const photoChecks = new Set()
 let toastTimer
 let database
 // Pipeline progress shown on the visit page while photos and the transcript are processed.
@@ -145,12 +148,16 @@ async function loadSaved() {
 }
 
 function save() {
-  if (!database) return
+  if (!database) return Promise.resolve(false)
   const tx = database.transaction('visit', 'readwrite')
   tx.objectStore('visit').put(state, embeddedVisit || 'active')
-  tx.onerror = () => notify('This browser could not save your changes.')
+  const committed = new Promise(resolve => {
+    tx.oncomplete = () => resolve(true)
+    tx.onabort = () => { notify('This browser could not save your changes.'); resolve(false) }
+  })
   saveRecord(ctx)
   publishConversation().catch(() => notify('Audio backup could not be prepared. Keep this visit open and download the recording.'))
+  return committed
 }
 
 async function request(path, data) {
@@ -176,8 +183,11 @@ function reportPhotoFeedback(image, signals) {
 }
 
 function notify(message) {
-  $('#toast').textContent = message
-  $('#toast').classList.add('shown')
+  const toast = $('#toast')
+  toast.removeAttribute('data-ui-de')
+  if (message?.de) toast.dataset.uiDe = message.de
+  toast.textContent = message?.en ?? message
+  toast.classList.add('shown')
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => $('#toast').classList.remove('shown'), 4800)
 }
@@ -205,7 +215,7 @@ function top() {
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
   $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (tabs.find(tab => tab[0] === view)?.[1] || (view === 'home' ? 'Customers' : 'Customer self-check')) + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
-    (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
+    (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + (embeddedVisit ? '' : languageButton()) + '</div>'
 }
 
 function signatures() {
@@ -247,7 +257,7 @@ function orderTag(item, lang = 'en') {
 }
 
 function reminder(item) {
-  return '<article class="reminder"><span class="reminder-icon ' + (item.when === 'planner' ? 'warm' : '') + '">' + icon(item.icon) + '</span><div class="reminder-copy"><div class="row-title"><h3>' + escape(item.title.en) + '</h3>' + orderTag(item) + '</div><p>' + escape(item.description.en) + '</p></div>' +
+  return '<article class="reminder"><span class="reminder-icon ' + (item.when === 'planner' ? 'warm' : '') + '">' + icon(item.icon) + '</span><div class="reminder-copy"><div class="row-title"><h3' + localized(item.title) + '</h3>' + orderTag(item) + '</div><p' + localized(item.description) + '</p></div>' +
     '<button class="icon-button" type="button" aria-label="Open ' + escape(item.title.en) + '" data-action="reminder" data-id="' + escape(item.id) + '">' + icon('chevron-right') + '</button></article>'
 }
 
@@ -265,7 +275,7 @@ function overview() {
   return '<section class="hero ' + (state.hero ? 'has-image' : '') + '">' +
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample || state.caseId ? 'Demo visit' : state.done ? 'Saved' : 'In progress') + '</div>' +
-    '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
+    '<h1 data-original-text>' + escape(state.name) + '</h1><p data-original-text>' + icon('map-pin') + escape(state.place) + '</p>' +
     '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '') + '</div></div></section>' +
     (recording ? voiceControls() : '') +
     stepsStrip(ctx) +
@@ -276,7 +286,7 @@ function overview() {
     '<section class="stats" aria-label="Visit progress">' + stats.map(([glyph,value,label,target]) => '<a class="stat" href="#' + target + '">' + icon(glyph) + '<div><b>' + value + '</b><small>' + label + '</small></div>' + icon('arrow-up-right','stat-arrow') + '</a>').join('') + '</section>' +
     '<details class="panel visit-brief"><summary>' + icon('clipboard-list') + '<strong>Planner summary</strong><span>' + result.actions.filter(item => item.when === 'planner').length + ' planning follow-ups</span>' + icon('chevron-down') + '</summary>' +
     '<div><p>' + escape([result.facts.house, result.facts.customer].filter(Boolean).join(' · ') || 'Property and customer goals are awaiting confirmation.') + '</p>' +
-    '<ul>' + result.actions.slice(0,3).map(item => '<li>' + escape(item.title.en) + '</li>').join('') + '</ul>' +
+    '<ul>' + result.actions.slice(0,3).map(item => '<li' + localized(item.title) + '</li>').join('') + '</ul>' +
     '<a href="#handover">Open full handover ' + icon('arrow-up-right') + '</a></div></details>' +
     '<div class="overview-grid"><section class="panel" id="priorities">' + cardHead('Before you leave','Follow-ups ordered by quoted cost and on-site impact.', '<span class="pill dark">' + result.actions.length + ' open</span>') +
     (result.actions.length ? '<div class="list">' + result.actions.map(reminder).join('') + '</div>' : '<p class="empty">All visit follow-ups are resolved.</p>') + '</section>' +
@@ -407,7 +417,7 @@ function realtimeControls(live) {
 function evidence(item) {
   if (!item) return ''
   return '<div class="evidence' + (item.superseded ? ' superseded' : '') + '">' + icon(item.kind === 'photo' ? 'image' : item.kind === 'manual' ? 'pencil' : item.kind === 'rule' ? 'scan-search' : 'quote') +
-    '<div><b>' + escape(item.label) + (item.superseded ? ' · superseded' : '') + '</b>' + (item.quote ? '<p>“' + escape(item.quote) + '”</p>' : '') +
+    '<div><b>' + escape(item.label) + (item.superseded ? ' · superseded' : '') + '</b>' + (item.quote ? '<p data-original-text>“' + escape(item.quote) + '”</p>' : '') +
     (item.url ? '<img src="' + escape(item.url) + '" alt="' + escape(item.label) + '">' : '') + '</div></div>'
 }
 
@@ -436,14 +446,21 @@ function checklist() {
   }
   const body = item => {
     const openConflict = item.status === 'conflict' && item.options?.length > 1
+    const photo = item.type === 'Image' && item.status === 'needs human' && state.photos.find(image =>
+      item.evidence.some(source => source.kind === 'photo' && source.url === image.url))
+    const meterNumberPhoto = item.title === 'Meter number' && item.status !== 'filled' && state.photos.find(image =>
+      image.review?.meterText?.meterNumber?.status === 'review' && !image.meterTextReview?.meterNumber)
     return '<div class="check-body">' +
       (item.note ? '<p class="note">' + icon(item.status === 'conflict' ? 'triangle-alert' : 'info') + '<span>' + escape(item.note) + '</span></p>' : '') +
       (openConflict ? '<div class="resolve"><b>Which one is right?</b>' + item.options.map((option, index) => '<button type="button" class="btn outline" data-action="resolve" data-id="' + item.id + '" data-option="' + index + '">' + icon('check') + '<span>' + escape(option.values.join(', ')) + '<small>' + escape(option.evidence.label) + '</small></span></button>').join('') + '</div>' : '') +
       (item.suggestion ? '<div class="resolve"><b>The evidence says “' + escape(item.suggestion.values.join(', ')) + '”</b><small>' + escape(item.suggestion.evidence?.label || '') + '. Your correction stays until you change it.</small>' +
         action('reset-edit', 'Use the evidence', 'rotate-ccw', 'outline', 'data-id="' + item.id + '"') + '</div>' : '') +
       item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? '<p class="muted">Confidence: ' + Math.round(item.confidence * 100) + '%</p>' : '') +
-      (item.type === 'Signature' ? '' : item.type === 'Image' ? action('photo', 'Add photo', 'camera', 'outline', 'data-slot="' + item.id + '"') + action('import-photos', 'Import from library', 'images', 'outline', 'data-slot="' + item.id + '"')
-        : '<div class="dialog-actions">' + action('edit', 'Correct answer', 'pencil', 'outline', 'data-id="' + item.id + '"') +
+      (item.type === 'Signature' ? '' : item.type === 'Image' ?
+        (photo ? photoReason(photoReviewReason(photo)) + action('photo-detail', 'Review photo', 'arrow-up-right', 'outline', 'data-id="' + escape(photo.id) + '"') : '') +
+        action('photo', 'Add photo', 'camera', 'outline', 'data-slot="' + item.id + '"') + action('import-photos', 'Import from library', 'images', 'outline', 'data-slot="' + item.id + '"')
+        : '<div class="dialog-actions">' + (meterNumberPhoto ? action('photo-detail', 'Review proposed meter number', 'arrow-up-right', 'outline', 'data-id="' + escape(meterNumberPhoto.id) + '"') : '') +
+          action('edit', 'Correct answer', 'pencil', 'outline', 'data-id="' + item.id + '"') +
           (item.status === 'needs human' && item.values.length && !state.edits[item.id] ? action('accept', 'Confirm answer', 'check', 'primary', 'data-id="' + item.id + '"') : '') + '</div>') + '</div>'
   }
   return pageHead('Checklist', escape(state.checklist?.name || 'Example checklist') + ' · every answer shows its evidence. Correct a field or add a photo and the checklist updates.',
@@ -469,26 +486,137 @@ function slotBoard() {
 }
 
 function photos() {
-  const chips = image => Object.values(image.review?.findings?.facts || (image.labelled ? image.facts : {}) || {}).slice(0, 4)
-  return pageHead('Photos', boot.visionAvailable ? 'Each photo is sorted into its slot, read for details and checked for quality. Unclear ones ask for one confirmation.' : 'Add photos and confirm the checklist slots they support.',
+  const chips = image => photoFacts(imageFacts(image)).slice(0, 4)
+  return pageHead('Photos', 'Photos stay with this visit even when more evidence is needed for a checklist slot.',
     '<div class="head-actions">' + action('import-photos','Import photos','images','outline') + action('photo','Take photo','camera','primary') + '</div>') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     slotBoard() +
-    '<section class="photo-grid">' + (state.photos.length ? state.photos.map(image => '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"><div><h2>' + escape(image.name) + '</h2>' +
+    '<section class="photo-grid">' + (state.photos.length ? state.photos.map(image => '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"><div><h2 data-original-text>' + escape(image.name) + '</h2>' +
       '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
-      (chips(image).length ? '<p class="chips">' + chips(image).map(value => '<span class="pill neutral">' + escape(value) + '</span>').join('') + '</p>' : '') +
-      (photoReviewReason(image) ? '<p class="muted">' + escape(photoReviewReason(image).en) + '</p>' : '') +
+      (contextPhoto(image) ? '<p class="muted">Saved as visit context</p>' : '') +
+      (chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') +
+      Object.entries(image.review?.meterText || {}).filter(([key, item]) => Object.hasOwn(meterTextLabels, key) && (item.status === 'verified' || image.meterTextReview?.[key] === 'yes')).map(([key, item]) =>
+        '<p><b>' + meterTextLabels[key] + '</b> <span data-original-text>' + escape(item.value) + '</span></p>').join('') +
+      photoReason(photoReviewReason(image)) +
       action('photo-detail', photoReviewReason(image) && !image.confirmedSlots?.length ? 'Review photo' : 'Photo details', 'arrow-up-right', 'outline', 'data-id="' + escape(image.id) + '"') + '</div></article>').join('') : '<p class="empty">Add your first site photo to start the evidence library.</p>') +
     '</section><section class="panel guide-panel">' + cardHead('Capture examples','Choose a subject to see a reference photo.') + '<div class="guide-grid">' +
     Object.entries(boot.guide).map(([id, entry]) => '<button type="button" data-action="guide" data-role="' + id + '">' + icon('camera') + '<span>' + escape(entry.title) + '</span>' + icon('chevron-right') + '</button>').join('') +
     '</div></section>'
 }
 
+function imageFacts(image) {
+  const facts = image.review?.findings?.facts || (image.labelled ? image.facts : {}) || {}
+  if (!image.review?.meterText) return facts
+  const { meterReading, meterNumber, ...context } = facts
+  return context
+}
+
+function photoReason(reason) {
+  return reason ? '<p class="muted"' + localized(reason) + '</p>' : ''
+}
+
+function localized(copy) {
+  return ' data-ui-de="' + escape(copy.de || copy.en) + '">' + escape(copy.en)
+}
+
+function photoFacts(facts) {
+  return Object.entries(facts || {}).map(([key, value]) => '<span class="pill neutral">' +
+    (key === 'obstacles' ? value.split(', ').map(part => '<span>' + escape(part) + '</span>').join(', ') : escape(value)) + '</span>')
+}
+
 function photoReviewLabel(image) {
+  if (image.review?.status === 'pending') return photoChecks.has(image.id) ? 'Checking photo…' : 'Photo check pending'
   if (image.confirmedSlots?.length) return 'Consultant confirmed'
   if (image.review?.status === 'retake' || (image.sample && image.quality?.length)) return 'Retake requested'
   if (image.review?.status === 'accepted' || image.sample) return 'Checklist evidence'
   return 'Confirmation needed'
+}
+
+function contextPhoto(image) {
+  return !image.atlasDeviceId && !image.sample && !reviewedPhotoSlots(image).length
+}
+
+const meterTextLabels = { meterReading: 'Meter reading 1.8.0 (kWh)', meterNumber: 'Meter number' }
+
+function meterTextPanel(image) {
+  const readings = Object.entries(image.review?.meterText || {}).filter(([key]) => Object.hasOwn(meterTextLabels, key))
+  if (!readings.length) return ''
+  return '<section class="panel handover-card"><h3>Meter text</h3>' + readings.map(([key, item]) => {
+    const decision = image.meterTextReview?.[key]
+    const status = item.status === 'verified' ? 'Filled · vision and OCR agree' : decision === 'yes' ? 'Confirmed' : decision === 'no' ? 'Rejected' : 'Is this value correct?'
+    const buttons = item.status === 'verified' ? '' : '<div class="dialog-actions">' + ['yes', 'no'].map(choice =>
+      action('meter-text-review', choice === 'yes' ? 'Yes' : 'No', null, 'outline',
+        'data-id="' + escape(image.id) + '" data-key="' + key + '" data-choice="' + choice + '" aria-pressed="' + (decision === choice) + '"')).join('') + '</div>'
+    return '<div class="summary-row"><b>' + meterTextLabels[key] + '</b> <strong data-original-text>' + escape(item.value) + '</strong><p class="muted">' + status + '</p>' +
+      (item.alternative ? '<p><span>OCR read:</span> <span data-original-text>' + escape(item.alternative) + '</span></p>' : '') + buttons + '</div>'
+  }).join('') + '</section>'
+}
+
+function photoInvestigation(image) {
+  if (photoInvestigations.has(image.id)) return '<p role="status">Reviewing infrastructure…</p>'
+  const data = image.infrastructureReview
+  if (!data) return boot.visionAvailable && image.url.startsWith('data:')
+    ? action('investigate-photo', 'Investigate infrastructure', 'search', 'outline', 'data-id="' + escape(image.id) + '"') : ''
+  return '<section class="panel handover-card"><h3>Infrastructure review</h3>' +
+    data.observations.map(text => '<p data-original-text>' + escape(text) + '</p>').join('') +
+    data.concerns.map((item, index) => {
+      const decision = image.infrastructureDecisions?.[planningDecisionKey(item)]
+      return '<div class="summary-row"><b data-original-text>' + escape(item.possibility) + '</b><p data-original-text>' + escape(item.visibleBasis) + '</p><p data-original-text>' + escape(item.nextStep) + '</p>' +
+        '<p class="muted">Include in the planner handover?</p><div class="dialog-actions">' + ['yes', 'no'].map(choice =>
+          action('photo-planning-review', choice === 'yes' ? 'Yes' : 'No', null, 'outline',
+            'data-id="' + escape(image.id) + '" data-index="' + index + '" data-choice="' + choice + '" aria-pressed="' + (decision === choice) + '"')).join('') + '</div></div>'
+    }).join('') +
+    (data.concerns.length ? '<p class="muted">Planning suggestions for a qualified professional to verify.</p>' : '<p class="muted">No specific concern could be supported from this photo.</p>') +
+    (data.research.length ? '<h4>Sources and published pricing</h4>' + data.research.map(item => '<p><span data-original-text>' + escape(item.text) + '</span> ' + item.sources.filter(source => /^https:\/\//.test(source.url)).map(source =>
+      '<a href="' + escape(source.url) + '" target="_blank" rel="noopener noreferrer" data-original-text>' + escape(source.title) + '</a>').join(' · ') + '</p>').join('') : '') +
+    (data.searchStatus === 'unavailable' ? '<p class="muted">Web sources unavailable. No price was added.</p>' : '') +
+    (data.searchStatus === 'sourced' && data.priceAvailable === false ? '<p class="muted">No verifiable published price was available.</p>' : '') +
+    action('investigate-photo', 'Refresh research', 'refresh-cw', 'outline', 'data-id="' + escape(image.id) + '"') + '</section>'
+}
+
+const planningDecisionKey = item => JSON.stringify([item.possibility, item.visibleBasis, item.nextStep])
+
+function photoPlanningHandover() {
+  const approved = state.photos.flatMap(image => (image.infrastructureReview?.concerns || []).filter(item =>
+    image.infrastructureDecisions?.[planningDecisionKey(item)] === 'yes').map(item => ({ item, image })))
+  if (!approved.length) return ''
+  return '<section class="panel handover-card"><h2>Photo follow-ups for planning</h2>' + approved.map(({ item, image }) =>
+    '<div class="summary-row"><b data-original-text>' + escape(item.possibility) + '</b><p data-original-text>' + escape(item.visibleBasis) + '</p><p data-original-text>' + escape(item.nextStep) + '</p>' +
+    action('photo-detail', 'Photo details', 'image', 'outline', 'data-id="' + escape(image.id) + '"') + '</div>').join('') + '</section>'
+}
+
+function photoContextHandover() {
+  const images = state.photos.filter(image => contextPhoto(image) || image.contextNote)
+  if (!images.length) return ''
+  return '<section class="panel handover-card"><h2>Visit photo context</h2>' + images.map(image =>
+    '<div class="summary-row"><b data-original-text>' + escape(image.name) + '</b>' +
+    (image.contextNote ? '<p data-original-text>' + escape(image.contextNote) + '</p>' : '') +
+    (image.infrastructureReview?.observations || []).map(text => '<p data-original-text>' + escape(text) + '</p>').join('') +
+    '<div class="slot-thumbs"><button type="button" data-action="photo-detail" data-id="' + escape(image.id) + '" aria-label="Photo details"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"></button></div></div>').join('') + '</section>'
+}
+
+async function investigatePhoto(image) {
+  if (photoInvestigations.has(image.id)) return
+  const visitId = state.id
+  const updateDetail = () => {
+    const node = dialog.querySelector('[data-photo-research]')
+    if (node?.dataset.photoResearch === image.id) node.innerHTML = photoInvestigation(image)
+  }
+  photoInvestigations.add(image.id)
+  updateDetail()
+  try {
+    const result = await request('/api/investigate-photo', { image: image.url, language })
+    if (state.id === visitId && state.photos.includes(image)) {
+      image.infrastructureReview = result
+      save()
+      if (view === 'handover') render()
+    }
+  } catch (error) {
+    if (dialog.open && dialog.querySelector('[data-photo-research]')?.dataset.photoResearch === image.id) notify(error.message)
+  } finally {
+    photoInvestigations.delete(image.id)
+    updateDetail()
+  }
 }
 
 function showPhotoDetail(id) {
@@ -496,12 +624,19 @@ function showPhotoDetail(id) {
   if (!image) return
   const slots = activeFields().filter(field => field.type === 'Image')
   const suggestions = reviewedPhotoSlots(image).length ? reviewedPhotoSlots(image) : image.review?.findings?.suggested || []
-  const read = Object.values(image.review?.findings?.facts || {})
+  const read = photoFacts(imageFacts(image))
+  const visibleText = image.review?.findings?.visibleText || []
   const reason = photoReviewReason(image)
-  modal(escape(image.name), '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
+  modal('<span data-original-text>' + escape(image.name) + '</span>', '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
     '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
-    (reason ? '<p class="muted">' + escape(reason.en) + '</p>' : '') +
-    (read.length ? '<p class="chips"><b>Read from the photo:</b> ' + read.map(value => '<span class="pill neutral">' + escape(value) + '</span>').join('') + '</p>' : '') +
+    (contextPhoto(image) ? '<p class="muted">Saved as visit context</p>' : '') +
+    photoReason(reason) +
+    (boot.visionAvailable && ['pending', 'unavailable'].includes(image.review?.status) ?
+      action('retry-photo-check', 'Retry photo check', 'refresh-cw', 'outline', 'data-id="' + escape(image.id) + '" ' + (photoChecks.has(image.id) ? 'disabled' : '')) : '') +
+    '<form id="photo-context-form" data-id="' + escape(id) + '"><label class="field">Context note<textarea name="note" rows="2" maxlength="1000">' + escape(image.contextNote || '') + '</textarea></label><div class="dialog-actions"><button class="btn outline" type="submit">Save note</button></div></form>' +
+    (read.length ? '<p class="chips"><b>Read from the photo:</b> ' + read.join('') + '</p>' : '') +
+    (visibleText.length ? '<p><b>Visible technical text</b></p><ul>' + visibleText.map(line => '<li data-original-text>' + escape(line) + '</li>').join('') + '</ul>' : '') +
+    meterTextPanel(image) + '<div data-photo-research="' + escape(image.id) + '">' + photoInvestigation(image) + '</div>' +
     '<form id="photo-form" data-id="' + escape(id) + '"><label class="field">Checklist slot<select name="slot" required><option value="">Choose a slot</option>' +
     slots.map(field => '<option value="' + field.id + '"' + (field.id === (suggestions[0] || image.slots?.[0]) ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') + '</select></label>' +
     '<label class="field inline"><input type="checkbox" name="confirmed" required>I can see the requested subject and read the details required by this slot.</label>' +
@@ -513,7 +648,7 @@ function showPhotoDetail(id) {
 // Fuse type, board material and the 1.8.0 reading suggested by the photo model. They stay out of the
 // checklist rules until the consultant confirms them here; uncertain values are not pre-filled.
 function photoReadingsForm(image) {
-  const suggestions = photoReadingSuggestions(image)
+  const suggestions = photoReadingSuggestions(image).filter(item => !(image.review?.meterText && item.key === 'meterReading'))
   if (!suggestions.length) return ''
   const confirmed = confirmedPhotoReadings(image)
   const control = item => photoReadingChoices[item.key]
@@ -577,10 +712,9 @@ function handover() {
     ['Distance to neighbours', 'Abstand zum Nachbarn', "How far is the heat pump's location from neighbouring buildings?"],
     ['Grid fees (§ 14a)', 'Netzentgelte (§ 14a)', 'Option for reduced grid fees (§ 14a EnWG)'], ['Meter number', 'Zählernummer', 'Meter number'],
   ].map(([en, deLabel, title]) => [en, deLabel, result.items.find(item => item.title === title && item.values.length)]).filter(([, , item]) => item)
-  return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="head-actions"><div class="segmented" aria-label="Handover language">' +
-    action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>' +
+  return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="head-actions">' +
     action('print', de ? 'Drucken / PDF' : 'Print / PDF', 'printer', 'outline') + '</div>') +
-    '<div lang="' + language + '">' + spatialHandover() + '<section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
+    '<div lang="' + language + '">' + spatialHandover() + photoPlanningHandover() + photoContextHandover() + '<section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
     '<dl class="brief">' + brief.map((value,i) => '<div><dt>' + labels[i] + '</dt><dd>' + escape(value || fallback) + '</dd></div>').join('') +
     (f.wallboxLocation ? '<div><dt>' + (de ? 'Stellplatz zum Laden' : 'Parking for charging') + '</dt><dd>' + escape(f.wallboxLocation) + '</dd></div>' : '') +
     keyFacts.map(([en, deLabel, item]) => '<div><dt>' + (de ? deLabel : en) + '</dt><dd>' + escape(item.values.join(', ')) + (item.status === 'filled' ? '' : ' <span class="pill ' + (item.status === 'conflict' ? 'red' : 'amber') + '">' + (de ? { conflict: 'Widerspruch', 'needs human': 'bestätigen' }[item.status] : item.status) + '</span>') + '</dd></div>').join('') + '</dl></section>' +
@@ -1221,12 +1355,34 @@ async function photoData(file) {
   }
 }
 
+async function analyzeCapturedPhoto(image, expected) {
+  if (photoChecks.has(image.id)) return
+  photoChecks.add(image.id)
+  try {
+    image.review = await request('/api/analyze-photo', { image: image.url, expected: expected || null, ...visitContext() })
+    image.role = image.review.role || expected
+    if (image.review.findings?.caption) image.name = image.review.findings.caption
+  } catch (error) {
+    image.review = { status: 'unavailable', slots: [], quality: [unavailablePhotoReview] }
+    console.warn('Photo analysis failed:', error.message)
+  } finally {
+    photoChecks.delete(image.id)
+  }
+}
+
+function investigateContextPhoto(image) {
+  const findings = image.review?.findings
+  if (Array.isArray(findings?.visibleText) && image.role !== 'meter' && (contextPhoto(image) || !findings.visibleText.length)) void investigatePhoto(image)
+}
+
 async function addPhoto(file, expected, slot = '', quiet = false) {
   const visitId = state.id
-  if (!quiet) { busy = 'Checking photo…'; render() }
+  if (!quiet) { busy = 'Saving photo…'; render() }
+  let image
   try {
     const { url, quality } = await photoData(file)
-    const image = {
+    if (visitId !== state.id) return
+    image = {
       url, id: uuid(), name: file.name, file: file.name, role: expected,
       review: quality.length
         ? { status: 'retake', slots: [], quality }
@@ -1239,22 +1395,26 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
       Object.assign(image, { sample: true, labelled: true, name: boot.guide[label.role]?.title || label.slots[0] || 'Site photo', role: label.role || expected, facts: label.facts, slotTitles: label.slots, quality: [...quality, ...label.quality] })
       delete image.review
     }
-    if (boot.visionAvailable && !quality.length) {
-      try {
-        image.review = await request('/api/analyze-photo', { image: url, expected: expected || null, ...visitContext() })
-        image.role = image.review.role || expected
-        if (image.review.findings?.caption) image.name = image.review.findings.caption
-      } catch (error) { console.warn('Photo analysis failed:', error.message); notify(error.message) }
-    }
-    // Added from a checklist item: the consultant chose the slot, unless the photo has to be retaken.
-    if (slot && !reviewedPhotoSlots(image).length && image.review?.status !== 'retake' && !(image.sample && image.quality?.length)) image.confirmedSlots = [slot]
-    if (visitId !== state.id) return
+    if (boot.visionAvailable && !quality.length) image.review = { status: 'pending', slots: [] }
     state.photos = [image, ...state.photos]
-    save()
+    const saved = await save()
+    if (visitId !== state.id || !state.photos.includes(image)) return
+    if (!quiet && saved) notify('Photo saved on this device.')
+    const analysis = boot.visionAvailable && !quality.length ? analyzeCapturedPhoto(image, expected) : null
+    render()
+    await analysis
+    // In offline mode the selected slot is the consultant's assignment. A live result that asks for review remains unassigned.
+    if (slot && !boot.visionAvailable && !reviewedPhotoSlots(image).length && image.review?.status !== 'retake' && !(image.sample && image.quality?.length)) image.confirmedSlots = [slot]
+    if (visitId !== state.id || !state.photos.includes(image)) return
+    const reviewed = await save()
+    investigateContextPhoto(image)
     const reason = photoReviewReason(image)
-    if (!quiet) notify(reason?.en || 'Photo added as checklist evidence.')
+    if (!quiet && reviewed) notify(reason ? {
+      en: 'Photo saved. ' + reason.en,
+      de: 'Foto gespeichert. ' + (reason.de || reason.en),
+    } : 'Photo saved on this device.')
   } catch {
-    notify('“' + file.name + '” could not be opened. Try a JPEG, PNG or WebP file.')
+    notify(image ? 'Could not finish saving this photo.' : '“' + file.name + '” could not be opened. Try a JPEG, PNG or WebP file.')
   } finally {
     if (!quiet) { busy = ''; render() }
   }
@@ -1285,7 +1445,7 @@ async function addPhotos(files, expected = '', slot = '', partOfVisit = false) {
   if (!partOfVisit) {
     pipeline.running = false
     const open = state.photos.filter(image => photoReviewReason(image) && !image.confirmedSlots?.length).length
-    notify(files.length + ' photos sorted. ' + (open ? open + ' need a retake or confirmation.' : 'All attached to their slots.'))
+    notify(open ? 'Photo review finished. Open Photos to see saved images and follow-ups.' : 'Photo review finished. Open Photos to see saved images.')
   }
   save()
   render()
@@ -1436,9 +1596,45 @@ document.addEventListener('click', async event => {
     save()
     dialog.close()
     render()
-    notify(image.quality.length ? image.quality[0].en : 'Sample retake added. Checklist updated.')
+    notify(image.quality[0] || 'Sample retake added. Checklist updated.')
   }
   if (kind === 'photo-detail') showPhotoDetail(id)
+  if (kind === 'retry-photo-check') {
+    const visitId = state.id
+    const image = state.photos.find(photo => photo.id === id)
+    if (!image || photoChecks.has(id)) return
+    const analysis = analyzeCapturedPhoto(image, image.role)
+    button.disabled = true
+    await analysis
+    if (state.id !== visitId || !state.photos.includes(image)) return
+    save()
+    render()
+    investigateContextPhoto(image)
+    if (dialog.open && dialog.querySelector('[data-photo-research]')?.dataset.photoResearch === id) showPhotoDetail(id)
+  }
+  if (kind === 'investigate-photo') {
+    const image = state.photos.find(photo => photo.id === id)
+    if (image) await investigatePhoto(image)
+  }
+  if (kind === 'meter-text-review') {
+    const image = state.photos.find(photo => photo.id === id)
+    const { key, choice } = button.dataset
+    if (image?.review?.meterText?.[key]?.status !== 'review' || !['yes', 'no'].includes(choice)) return
+    image.meterTextReview = { ...image.meterTextReview, [key]: choice }
+    save()
+    render()
+    showPhotoDetail(id)
+  }
+  if (kind === 'photo-planning-review') {
+    const image = state.photos.find(photo => photo.id === id)
+    const { index, choice } = button.dataset
+    const concern = image?.infrastructureReview?.concerns?.[Number(index)]
+    if (!concern || !['yes', 'no'].includes(choice)) return
+    image.infrastructureDecisions = { ...image.infrastructureDecisions, [planningDecisionKey(concern)]: choice }
+    save()
+    render()
+    showPhotoDetail(id)
+  }
   if (kind === 'remove-photo') {
     state.photos = state.photos.filter(image => image.id !== id)
     save()
@@ -1449,7 +1645,7 @@ document.addEventListener('click', async event => {
     const item = result.actions.find(item => item.id === id)
     if (!item) return
     if (item.photoId) return showPhotoDetail(item.photoId)
-    modal(escape(item.title.en), '<p class="muted">' + escape(item.description.en) + '</p>' + orderTag(item) + evidence(item.evidence) + evidence(item.also) +
+    modal('<span' + localized(item.title) + '</span>', '<p class="muted"' + localized(item.description) + '</p>' + orderTag(item) + evidence(item.evidence) + evidence(item.also) +
       '<div class="dialog-actions">' + (item.role ? action('guide','View photo guide','image','primary','data-role="' + item.role + '"') : action('confirm','Mark reviewed','check','primary','data-id="' + escape(id) + '"')) +
       (item.id === 'timeline' || item.id === 'person' ? action('transcript','Open transcript','file-text','outline') : '') + '</div>')
   }
@@ -1485,11 +1681,6 @@ document.addEventListener('click', async event => {
       draft.select()
       notify(language === 'de' ? 'Text markiert: mit Strg/Cmd+C kopieren.' : 'Text selected: copy it with Ctrl/Cmd+C.')
     }
-  }
-  if (kind === 'en' || kind === 'de') {
-    language = kind
-    render()
-    document.querySelector('[data-action="' + kind + '"]')?.focus()
   }
   if (kind === 'edit') {
     const field = result.items.find(item => item.id === id)
@@ -1558,18 +1749,26 @@ document.addEventListener('submit', async event => {
     const image = state.photos.find(photo => photo.id === form.dataset.id)
     if (!image || !data.has('confirmed')) return
     const readings = {}
-    for (const { key } of photoReadingSuggestions(image)) {
+    const suggestions = photoReadingSuggestions(image).filter(item => !(image.review?.meterText && item.key === 'meterReading'))
+    for (const { key } of suggestions) {
       const value = readingValue(key, data.get(key))
       if (value) readings[key] = value
     }
     image.confirmedReadings = readings
-    reportPhotoFeedback(image, photoReadingSuggestions(image).map(({ key, value }) => ({
+    reportPhotoFeedback(image, suggestions.map(({ key, value }) => ({
       name: 'photo_reading_corrected', value: readings[key] !== value, key,
       comment: key + ': suggested ' + value + ', consultant ' + (readings[key] ? 'entered ' + readings[key] : 'left it empty'),
     })))
     save()
     dialog.close()
     render()
+  }
+  if (form.id === 'photo-context-form') {
+    const image = state.photos.find(photo => photo.id === form.dataset.id)
+    if (!image) return
+    image.contextNote = String(data.get('note') || '').trim().slice(0, 1000)
+    if (await save()) notify('Context note saved.')
+    if (view === 'handover') render()
   }
   if (form.id === 'transcript-form') {
     if (busy || recording) return notify('Finish the current capture first.')
@@ -1664,6 +1863,15 @@ window.addEventListener('hashchange', () => {
     return
   }
   if (knownView(target)) showView(target)
+})
+
+setupLanguage(next => {
+  language = next
+  if (state && view === 'handover') {
+    const focused = document.activeElement?.matches('[data-ui-language]')
+    render()
+    if (focused) document.querySelector('[data-ui-language]')?.focus()
+  }
 })
 
 try {

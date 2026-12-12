@@ -1,5 +1,5 @@
-const CACHE = 'field-atlas-v9'
-const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs']
+const CACHE = 'field-atlas-v12'
+const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs', '/ui-language.mjs', '/ui-language.css']
 SHELL.push('/survey-assets.mjs')
 // The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
 SHELL.push('/transcript-rules.mjs', '/home.mjs', '/customer.mjs')
@@ -23,7 +23,7 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE)
     try {
-      const response = await fetch(event.request)
+      const response = await fetch(event.request, { cache: 'no-cache' })
       if (response.ok) await cache.put(url.pathname, response.clone())
       return response
     } catch { return await cache.match(url.pathname) || Response.error() }

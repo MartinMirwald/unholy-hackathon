@@ -96,6 +96,10 @@ const missingQuestions = {
 
 const unknownSubject = message('What does this photo document? Choose its checklist slot, or take a clearer photo of the intended subject.', 'Was dokumentiert dieses Foto? Wählen Sie das passende Checklistenfeld oder fotografieren Sie das gewünschte Motiv deutlicher.')
 const differingChecks = message('The photo checks disagree. Can you confirm what it shows or take another photo from a clearer angle?', 'Die Fotoprüfungen kommen zu unterschiedlichen Ergebnissen. Können Sie das Motiv bestätigen oder es aus einem deutlicheren Winkel fotografieren?')
+const meterNumberMissing = message(
+  'The 1.8.0 reading is visible. Keep this close-up and add a photo of the same meter with its serial number and 1.8.0 reading both visible.',
+  'Der Zählerstand 1.8.0 ist sichtbar. Behalten Sie die Nahaufnahme und ergänzen Sie ein Foto desselben Zählers, auf dem Zählernummer und Zählerstand 1.8.0 lesbar sind.',
+)
 const expectedMismatch = message('The photo may show a different subject than requested. Can you confirm the checklist slot or retake the requested photo?', 'Das Foto zeigt möglicherweise ein anderes Motiv als angefragt. Können Sie das Checklistenfeld bestätigen oder das gewünschte Foto wiederholen?')
 
 export const unavailablePhotoReview = message('Can you confirm which checklist slot this photo supports? Automatic photo review is unavailable.', 'Können Sie das passende Checklistenfeld bestätigen? Die automatische Fotoprüfung ist nicht verfügbar.')
@@ -119,7 +123,8 @@ export function planPhotoReview(first, expected = '') {
   if (!detected) return decision(role ? 'retake' : 'confirm', role, missingQuestions[role] || unknownSubject)
   const visible = new Set(first.markers)
   if (photoRequirements[role].some(marker => !visible.has(marker))) {
-    return decision(role === 'fuse' ? 'confirm' : 'retake', role, missingQuestions[role])
+    const displayOnly = role === 'meter' && first.clarity === 'clear' && visible.has('electricity_meter') && visible.has('consumption_180_and_value')
+    return decision(role === 'fuse' ? 'confirm' : 'retake', role, displayOnly ? meterNumberMissing : missingQuestions[role])
   }
   if (first.clarity !== 'clear') return decision('confirm', role, unknownSubject)
   return decision('verify', role)
