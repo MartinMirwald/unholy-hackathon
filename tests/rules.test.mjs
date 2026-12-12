@@ -187,3 +187,29 @@ test('export follows the output format from the challenge brief', () => {
   assert.ok([...statuses].every(status => ['filled', 'missing', 'conflict', 'needs human'].includes(status)))
   assert.ok(output.flags.some(flag => flag.level === 'high' && /meter cabinet/i.test(flag.text) && flag.quoted_cost_eur === 3500))
 })
+
+test('open data: the monument register prefills the heritage question as a hint a person confirms', async () => {
+  const { lookupAddress, parseMonumentInfo } = await import('../opendata.mjs')
+  // Shape of the real answer of the Bavarian monument service for Maximilianstraße 46, Augsburg (descriptions shortened).
+  const answer = "GetFeatureInfo results:\n\nLayer 'bauensembleO'\nFeature 148000:\naktennummer = 'E-7-61-000-1'\nbeschreibung = 'Das Ensemble bezeichnet den historischen Stadtraum.\nZweite Zeile der Beschreibung.'\nbezeichnung = 'Altstadt Augsburg'\nverfahrensstand = 'Benehmen hergestellt.'\n\nLayer 'einzeldenkmalO'\nFeature 110331:\naktennummer = 'D-7-61-000-649'\ntradobjbez = 'Schaezler-Palais'\nfunktion = 'Adelspalast'\nadresse = 'Maximilianstraße 46'\nbeschreibung = 'Schaezler-Palais, jetzt Deutsche Barockgalerie.'\n"
+  assert.deepEqual(parseMonumentInfo(answer), [
+    { kind: 'ensemble', id: 'E-7-61-000-1', name: 'Altstadt Augsburg', address: null },
+    { kind: 'listed', id: 'D-7-61-000-649', name: 'Schaezler-Palais', address: 'Maximilianstraße 46' },
+  ])
+  assert.deepEqual(parseMonumentInfo('GetFeatureInfo results:\n'), [])
+  const place = state => ({ features: [{ properties: { street: 'Maximilianstraße', housenumber: '46', postcode: '86150', city: 'Augsburg', state }, geometry: { coordinates: [10.899, 48.365] } }] })
+  const found = await lookupAddress('Maximilianstraße 46, Augsburg', { get: async (url, type) => type === 'json' ? place('Bayern') : answer })
+  assert.equal(found.status, 'listed')
+  assert.equal(found.label, 'Maximilianstraße 46, 86150 Augsburg')
+  assert.equal((await lookupAddress('Unter den Linden 1, Berlin', { get: async () => place('Berlin') })).status, 'outside')
+
+  const result = review(fields, { openData: found })
+  const listed = item(result, 'Is the building listed (heritage protection)?')
+  assert.deepEqual(listed.values, ['Yes'])
+  assert.equal(listed.status, 'needs human')
+  assert.match(listed.evidence[0].label, /Bavarian monument register · Schaezler-Palais, D-7-61-000-649/)
+  assert.ok(ids(result).includes('heritage-register'))
+  // The homeowner says "not listed", the register says listed: a conflict for a person to settle.
+  const disputed = review(fields, { openData: found, segments: talk([C, 'Is the house listed?'], [H, 'No, no. Not listed.']) })
+  assert.equal(item(disputed, 'Is the building listed (heritage protection)?').status, 'conflict')
+})

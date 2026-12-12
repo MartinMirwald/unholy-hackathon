@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { caseVisit, demo, flattenChecklist, guide, reonicCases, runSuite, simulatedVisits } from './public/visit.mjs'
 import { findingCodes, finishPhotoReview, photoFindings, photoMarkers, photoQualityCodes, photoRoles, planPhotoReview } from './public/photo-review.mjs'
-import { traceGeneration } from './langfuse.mjs'
+import { traceEvaluation, traceGeneration } from './langfuse.mjs'
+import { lookupAddress } from './opendata.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 try { process.loadEnvFile(join(root, '.env')) } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -339,7 +340,10 @@ async function modelSuite() {
   }
   const real = []
   for (const visit of realCases()) real.push({ ...visit, extracted: await transcriptFacts(visit.segments) })
-  return runSuite(fields, await extractVisits(generated), 'Model-generated transcripts', extractVisits, real)
+  const report = await runSuite(fields, await extractVisits(generated), 'Model-generated transcripts', extractVisits, real)
+  // Langfuse bonus: every evaluation run is a trace with one accuracy score per suite.
+  await traceEvaluation(report, { model, label: 'evaluation (model)' })
+  return report
 }
 
 async function readBody(request, limit = 10_000_000) {
@@ -393,6 +397,15 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && /^\/api\/transcript\/[123]$/.test(path)) {
       return send(response, archive('transcript-' + path.at(-1) + '.json'))
+    }
+    if (request.method === 'GET' && path === '/api/open-data') {
+      // Public data about the address (Bavarian monument register). A hint for the checklist, confirmed by a person.
+      try {
+        return send(response, await lookupAddress(url.searchParams.get('address')))
+      } catch (error) {
+        console.warn('Open data lookup failed:', error.message)
+        return send(response, { error: 'The open data services did not answer. Try again, or ask the homeowner.' }, 'application/json', 502)
+      }
     }
     if (request.method === 'GET' && path === '/api/checklist/electrical') {
       // A second checklist built from the same blocks, with conditional items, to show the pipeline is not tied to the example.

@@ -48,3 +48,34 @@ export async function traceGeneration({ name, model, input, output, error, start
     console.warn('Langfuse trace not sent: ' + failure.message)
   }
 }
+
+/**
+ * Record one evaluation run: a trace with one score per test suite (share of correct answers and flags)
+ * and the missed checks as the trace output, so a failing case can be opened next to its model calls.
+ */
+export async function traceEvaluation(report, { model, label = 'evaluation' } = {}) {
+  if (!tracing) return
+  const traceId = randomUUID()
+  const now = new Date().toISOString()
+  const batch = [
+    { id: randomUUID(), type: 'trace-create', timestamp: now, body: {
+      id: traceId, name: label, tags: ['site-visit-copilot', 'evaluation'], metadata: { model },
+      output: report.suites.map(suite => ({ suite: suite.label, correct: suite.correct, checks: suite.fields, misses: suite.misses.map(miss => miss.visit + ' · ' + miss.field + ': expected ' + miss.expected + ', got ' + miss.actual) })),
+    } },
+    ...report.suites.map(suite => ({ id: randomUUID(), type: 'score-create', timestamp: now, body: {
+      id: randomUUID(), traceId, name: 'accuracy: ' + suite.label.replace(/ \(.*$/, ''), value: suite.fields ? suite.correct / suite.fields : 0, dataType: 'NUMERIC',
+      comment: suite.correct + ' of ' + suite.fields + ' checks correct across ' + suite.visits + ' visits',
+    } })),
+  ]
+  try {
+    const response = await fetch(host + '/api/public/ingestion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + Buffer.from(publicKey + ':' + secretKey).toString('base64') },
+      body: JSON.stringify({ batch }),
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok && response.status !== 207) console.warn('Langfuse rejected the evaluation scores: HTTP ' + response.status)
+  } catch (failure) {
+    console.warn('Langfuse evaluation scores not sent: ' + failure.message)
+  }
+}

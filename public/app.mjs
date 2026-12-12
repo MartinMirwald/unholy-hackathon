@@ -182,7 +182,7 @@ function overview() {
     '<a href="#handover">Open full handover ' + icon('arrow-up-right') + '</a></div></details>' +
     '<div class="overview-grid"><section class="panel" id="priorities">' + cardHead('Before you leave','Follow-ups ordered by quoted cost and on-site impact.', '<span class="pill dark">' + result.actions.length + ' open</span>') +
     (result.actions.length ? '<div class="list">' + result.actions.map(reminder).join('') + '</div>' : '<p class="empty">All visit follow-ups are resolved.</p>') + '</section>' +
-    '<div class="side-stack"><section class="panel quick-guide">' + cardHead('Photo guide','See what the planner needs to read.') +
+    '<div class="side-stack">' + openDataPanel() + '<section class="panel quick-guide">' + cardHead('Photo guide','See what the planner needs to read.') +
     (selected ? '<button class="guide-link" type="button" data-action="guide" data-role="' + selected.role + '"><img src="/photo/' + boot.guide[selected.role].image + '" alt=""><div><strong>' + escape(boot.guide[selected.role].title) + '</strong><small>View example</small></div>' + icon('arrow-up-right') + '</button>' : '<p class="empty">You can find capture examples in Photos.</p>') + '</section>' +
     '<section class="panel conversation">' + cardHead('Conversation', state.segments.length + ' transcript entries') +
     state.recordings.map(recordingCard).join('') +
@@ -215,6 +215,17 @@ function changeBanner() {
   return '<div class="change-banner" role="status">' + icon('refresh-cw') + '<span><b>' + titles.length + ' checklist field' + (titles.length === 1 ? '' : 's') + ' updated</b> ' +
     escape(titles.slice(0, 3).join(' · ') + (titles.length > 3 ? ' and ' + (titles.length - 3) + ' more' : '')) + '</span>' +
     (view === 'checklist' ? '' : '<a href="#checklist">Show</a>') + action('dismiss-changes', 'Dismiss', null, 'link') + '</div>'
+}
+
+// More sources: what public registers say about the address, without asking the homeowner.
+function openDataPanel() {
+  const found = state.openData
+  const text = { listed: 'Listed building', ensemble: 'Inside a protected ensemble', none: 'No entry in the monument register', outside: 'Outside Bavaria', unknown: 'Address not found' }
+  return '<section class="panel open-data">' + cardHead('Address check', 'Open data: Bavarian monument register.') +
+    '<form id="open-data-form"><label class="field"><span class="sr-only">Street address</span><input name="address" placeholder="Street, number, town" value="' + escape(found?.address || '') + '" required></label>' +
+    '<button class="btn outline full" type="submit"' + (busy ? ' disabled' : '') + '>' + icon('landmark') + '<span>Check address</span></button></form>' +
+    (found ? '<div class="open-data-result ' + (['listed', 'ensemble'].includes(found.status) ? 'warn' : '') + '"><b>' + text[found.status] + '</b><small>' + escape([found.label, ...(found.hits || []).slice(0, 2).map(hit => [hit.name, hit.id].filter(Boolean).join(' · ')), found.note].filter(Boolean).join(' — ')) + '</small>' +
+      (['listed', 'ensemble', 'none'].includes(found.status) ? '<small>Prefilled in the checklist as a hint. A person confirms it.</small>' : '') + '</div>' : '') + '</section>'
 }
 
 function recordingCard(capture) {
@@ -427,12 +438,22 @@ function handover() {
     [de ? tileLabels[f.tile.value] || f.tile.value : f.tile.value, f.pitch.value, de ? roofMaterial[f.roof] || f.roof : f.roof].filter(Boolean).join(' · '),
   ]
   const email = followUpEmail(de)
+  // The answers a planner looks for first, straight from the checklist, with their status.
+  const keyFacts = [
+    ['Timeline', 'Zeitplan', 'When should the project be carried out?'], ['System size', 'Anlagengröße', 'Desired system size in kWp'],
+    ['Meter cabinet replacement', 'Zählerschranktausch', 'Meter cabinet replacement'], ['Hot water', 'Warmwasser', 'How is hot water supplied?'],
+    ['Existing PV', 'Bestehende PV', 'Existing PV system (incl. balcony solar)'], ['Solar thermal', 'Solarthermie', 'Is there a solar thermal system?'],
+    ['Narrowest passage', 'Engste Stelle', "What are the dimensions of the narrowest and lowest passage on the way to the room where the new heat pump's indoor unit will stand?"],
+    ['Distance to neighbours', 'Abstand zum Nachbarn', "How far is the heat pump's location from neighbouring buildings?"],
+    ['Grid fees (§ 14a)', 'Netzentgelte (§ 14a)', 'Option for reduced grid fees (§ 14a EnWG)'], ['Meter number', 'Zählernummer', 'Meter number'],
+  ].map(([en, deLabel, title]) => [en, deLabel, result.items.find(item => item.title === title && item.values.length)]).filter(([, , item]) => item)
   return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="head-actions"><div class="segmented" aria-label="Handover language">' +
     action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>' +
     action('print', de ? 'Drucken / PDF' : 'Print / PDF', 'printer', 'outline') + '</div>') +
     '<div lang="' + language + '"><section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
     '<dl class="brief">' + brief.map((value,i) => '<div><dt>' + labels[i] + '</dt><dd>' + escape(value || fallback) + '</dd></div>').join('') +
-    (f.wallboxLocation ? '<div><dt>' + (de ? 'Stellplatz zum Laden' : 'Parking for charging') + '</dt><dd>' + escape(f.wallboxLocation) + '</dd></div>' : '') + '</dl></section>' +
+    (f.wallboxLocation ? '<div><dt>' + (de ? 'Stellplatz zum Laden' : 'Parking for charging') + '</dt><dd>' + escape(f.wallboxLocation) + '</dd></div>' : '') +
+    keyFacts.map(([en, deLabel, item]) => '<div><dt>' + (de ? deLabel : en) + '</dt><dd>' + escape(item.values.join(', ')) + (item.status === 'filled' ? '' : ' <span class="pill ' + (item.status === 'conflict' ? 'red' : 'amber') + '">' + (de ? { conflict: 'Widerspruch', 'needs human': 'bestätigen' }[item.status] : item.status) + '</span>') + '</dd></div>').join('') + '</dl></section>' +
     '<div class="handover-grid">' + [[risks,3], [pending,4]].map(([list,i]) => '<section class="panel handover-card"><h2>' + labels[i] + '</h2>' +
       (list.length ? list.map(item => '<div class="summary-row"><div class="row-title"><b>' + escape(item.title[language]) + '</b>' + orderTag(item, language) + '</div><p>' + escape(item.description[language]) + '</p></div>').join('') : '<p class="muted">' + (de ? 'Keine offenen Punkte.' : 'No open items.') + '</p>') + '</section>').join('') +
     '</div><section class="panel handover-card"><h2>' + labels[5] + '</h2>' + (result.promises.length ? result.promises.map(evidence).join('') : '<p class="muted">' + (de ? 'Keine Zusagen erfasst.' : 'No commitments captured.') + '</p>') + '</section>' +
@@ -546,7 +567,7 @@ async function loadCase(number) {
   let visit
   try { visit = await request('/api/case/' + number) } catch (error) { return notify(error.message) }
   clearAudio()
-  state = { ...blank(), name: 'Test visit ' + number, place: visit.name, caseId: visit.id }
+  state = { ...blank(), name: 'Test visit ' + number, place: 'Reonic example · ' + visit.name.replace(/^First appointment - /, ''), caseId: visit.id }
   pipeline = { running: true, photos: { done: 0, total: visit.photos.length }, transcript: null }
   changed = new Set()
   save()
@@ -1366,6 +1387,19 @@ document.addEventListener('submit', async event => {
     const original = spoken.map(segment => segment.speaker + ': ' + segment.text).join('\n')
     // Emails and quoted reference lines are kept; only the spoken transcript is edited here.
     await analyzeTranscript(raw === original ? state.segments : [...parseTranscript(raw), ...state.segments.filter(segment => segment.reference)])
+  }
+  if (form.id === 'open-data-form') {
+    const address = data.get('address').trim()
+    const visitId = state.id
+    busy = 'Checking public registers…'
+    render()
+    try {
+      const found = await request('/api/open-data?address=' + encodeURIComponent(address))
+      if (state.id === visitId) state.openData = { ...found, address }
+    } catch (error) { notify(error.message) }
+    busy = ''
+    save()
+    render()
   }
   if (form.id === 'message-form') {
     if (busy || recording) return notify('Finish the current capture first.')

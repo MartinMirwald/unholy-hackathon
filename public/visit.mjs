@@ -104,7 +104,7 @@ const titleToKey = {
 }
 const virtual = new Set(['annual','desired','wallbox','wallboxLocation','customer','house','timeline','roofRisk','material','tile','meterReading','dob','buildYear','obstacles','wallboxPresent','fuseRating','fuseType','board','meterType','halfTimbered','heating'])
 // When sources disagree, show the answer from the most direct source first; the disagreement stays a conflict.
-const rank = { manual: 4, photo: 3, rule: 2, transcript: 1 }
+const rank = { manual: 4, photo: 3, rule: 2, opendata: 2, transcript: 1 }
 const byPrecedence = (a, b) => (rank[b.evidence?.kind] || 0) - (rank[a.evidence?.kind] || 0) || b.confidence - a.confidence
 const normalized = value => String(value).toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim()
 const same = (a, b) => normalized(a) === normalized(b)
@@ -140,7 +140,7 @@ const compactId = value => String(value).toUpperCase().replace(/[^A-Z0-9]/g, '')
  * and the user's corrections (`edits`, `confirmed`). Returns one result per checklist item with
  * value, status (filled / missing / conflict / needs human), evidence and confidence, plus flags (`actions`).
  */
-export function review(fields, { segments = [], photos = [], edits = {}, extracted, confirmed = [] } = {}) {
+export function review(fields, { segments = [], photos = [], edits = {}, extracted, confirmed = [], openData } = {}) {
   const items = []
   const all = new Map()
   const add = (key, value) => all.set(key, [...(all.get(key) || []), value])
@@ -194,6 +194,15 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
         for (const id of findings.suggested || []) if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], suggested, .5, { suggested: true }))
       }
     }
+  }
+
+  // More sources: public data about the address. The monument register is a hint, never a ruling,
+  // so its answer is prefilled below the confidence a person would not have to confirm.
+  const monument = ['listed', 'ensemble', 'none'].includes(openData?.status) ? openData : null
+  if (monument) {
+    const hit = monument.hits?.find(item => item.kind === 'listed') || monument.hits?.[0]
+    const label = 'Bavarian monument register · ' + (monument.status === 'none' ? 'no entry at ' + monument.label : [hit?.name, hit?.id].filter(Boolean).join(', ') + (monument.status === 'ensemble' ? ' (protected ensemble)' : ''))
+    add('listed', candidate([monument.status === 'none' ? 'No' : 'Yes'], source('opendata', label), .6))
   }
 
   // Electrical and building rules (ported from the Python prototype). They add answers with the
@@ -434,8 +443,12 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       'Das Foto zeigt 1.8.0 = ' + fmtDe(photoValue.values[0]) + ' kWh, vorgelesen wurde ' + fmtDe(said.values[0]) + ' (' + said.evidence.label + '). Anderer Zähler oder verlesen?'),
       { when: 'now', icon: 'triangle-alert', level: 'high', evidence: photoValue.evidence, also: said.evidence })
   }
+  if (monument && monument.status !== 'none') addAction('heritage-register', 1, bilingual('Heritage protection: permit needed','Denkmalschutz: Erlaubnis nötig'),
+    bilingual((monument.status === 'listed' ? 'The address is a listed building in the Bavarian monument register' : 'The address lies in a protected ensemble in the Bavarian monument register') + ' (' + [monument.hits[0]?.name, monument.hits[0]?.id].filter(Boolean).join(', ') + '). Solar on the roof needs a permit from the monument authority. Clarify before the offer.',
+      (monument.status === 'listed' ? 'Die Adresse ist als Einzeldenkmal in der Bayerischen Denkmalliste eingetragen' : 'Die Adresse liegt in einem geschützten Ensemble der Bayerischen Denkmalliste') + ' (' + [monument.hits[0]?.name, monument.hits[0]?.id].filter(Boolean).join(', ') + '). PV auf dem Dach braucht eine denkmalrechtliche Erlaubnis. Vor dem Angebot klären.'),
+    { when: 'planner', icon: 'landmark', level: 'high', evidence: all.get('listed')?.find(item => item.evidence.kind === 'opendata')?.evidence })
   const halfTimbered = photoFact('halfTimbered', /yes/i)
-  if (halfTimbered && !same(value('listed'), 'No')) addAction('heritage', 1, bilingual('Check heritage protection','Denkmalschutz prüfen'), bilingual('Half-timbered building in the photos. Ask whether it is listed before planning work on the roof or facade.', 'Fachwerkhaus auf den Fotos. Vor der Planung am Dach oder an der Fassade klären, ob es denkmalgeschützt ist.'), { when: 'planner', icon: 'house', level: 'high', evidence: halfTimbered.evidence })
+  if (halfTimbered && !same(value('listed'), 'No') && !(monument && monument.status !== 'none')) addAction('heritage', 1, bilingual('Check heritage protection','Denkmalschutz prüfen'), bilingual('Half-timbered building in the photos. Ask whether it is listed before planning work on the roof or facade.', 'Fachwerkhaus auf den Fotos. Vor der Planung am Dach oder an der Fassade klären, ob es denkmalgeschützt ist.'), { when: 'planner', icon: 'house', level: 'high', evidence: halfTimbered.evidence })
   const heatPump = segments.some(segment => /heat pump|wärmepumpe/i.test(segment.text))
   const hotWaterItem = visible.find(item => item.title === 'How is hot water supplied?')
   if (heatPump && hotWaterItem?.status === 'filled' && hotWaterItem.values.length && !hotWaterItem.values.includes('Hot water storage tank')) {
