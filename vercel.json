@@ -1,7 +1,7 @@
 {
   "functions": {
     "server.mjs": {
-      "includeFiles": "{public/**,2026_12_11_munich_csse_Hackathon/*.zip,node_modules/lucide-static/icons/*.svg}"
+      "includeFiles": "{public/**,examples/*.json,2026_12_11_munich_csse_Hackathon/*.zip,node_modules/lucide-static/icons/*.svg,node_modules/three/build/three.module.js,node_modules/three/build/three.core.js,node_modules/three/examples/jsm/controls/OrbitControls.js}"
     }
   }
 }
