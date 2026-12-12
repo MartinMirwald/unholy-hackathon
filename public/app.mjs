@@ -9,6 +9,7 @@ import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, sho
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
 import { talkPause, talkSpeech, talkSubmit } from './talk.mjs'
 import { closeCamera } from './camera.mjs'
+import { revealTitle, rollNumbers } from './motion.mjs'
 import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, onSiteCard, reaskOpenQuestion, shareLine } from './customer.mjs'
 import { fieldTitle, getLanguage, guideEntry, labelText, locale, noteText, onLanguageChange, optionLabel, registerFields, sectionLabel, setLanguage, t } from './i18n.mjs'
 import { browserStore, createAuth } from './auth.mjs'
@@ -499,6 +500,8 @@ function render() {
   const inRecord = recordTabs.some(tab => tab[0] === view)
   main.innerHTML = (inRecord ? recordBar(ctx, recordTabs) : '') + (inRecord && flashLine ? '<p class="flash-line" role="status">' + icon('circle-check') + escape(flashLine) + '</p>' : '') + page
   if (inRecord) showActiveTab(main)
+  revealTitle(main, view + ':' + viewArg)
+  rollNumbers(main, view)
   // One language switch per screen: the top bar's. The check-in intro's own English/Deutsch pair is taken out.
   main.querySelector('.customer-intro .customer-lang')?.remove()
   if (view === 'customer') customerShown()
