@@ -1,10 +1,41 @@
 # Demo script, pitch outline, business case
 
-Submission: Saturday 23:59. Reonic's deck asks for a demo video; the brief also lists code with README and a short pitch deck. Finalist pitches are on Sunday.
+## 0. What is submitted, and how it is judged
 
-## 1. Demo video, 5 minutes
+Checked on the Hack&More platform on 12 December.
 
-Record with an API key after the checks in `VERIFY_WITH_KEY.md`. Keep a second take without a key (local rules) as the fallback: the same clicks work.
+| Field on Hack&More | Required | Note |
+|---|---|---|
+| Title | yes | |
+| Github Repo | yes | "Make sure that the judges can access your repo." The repo is public. Judges read the README first |
+| Video Pitch | yes | "Do a 2-3 minutes pitch of your Solution build." Two to three minutes, not five |
+| Langfuse Project Link | bonus track | |
+| Video Langfuse | bonus track | "Explain how you evaluated your Agent and made use of Langfuse." |
+
+- Submissions close on Saturday 23:59, hard deadline.
+- Sunday 09:00 to 12:00 is the first judging round, winners are announced at 12:30, online. Plan as if nobody from the team can explain anything: the video and the README have to carry it.
+- Reonic's brief describes a five-minute demo in four steps. The submitted video is shorter, so section 1 is a 2:45 cut of the same four steps, and section 2 is the full five-minute version for a live round.
+- Langfuse judges two things: "fit to your problem" and "real improvement". Their slides suggest angles: cost and tokens per step, scoring quality, a model as judge, testing 50 real cases.
+
+## 1. Video pitch for the submission, 2:45
+
+Record with an API key after the checks in `VERIFY_WITH_KEY.md`. Keep a take without a key (local rules) as the fallback: the same clicks work.
+
+| Time | Screen | Say |
+|---|---|---|
+| 0:00 | Title card, then the empty checklist | "After every home visit a consultant fills this checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. We fill it from the photos and the conversation." |
+| 0:15 | New visit → Visit 1, pipeline panel running | "A visit happens: a real 30-minute conversation and nine unsorted photos. Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
+| 0:35 | Checklist: Tile type, then the timeline | "Every answer has its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. He said as soon as possible, later four to six months. We take the correction and keep the old quote visible." |
+| 1:05 | Photos → upload slots | "Photos are in their slots. These slots say: taken on site, not uploaded. The consultant mentioned them in the conversation." |
+| 1:20 | Visit overview → Before you leave; import the corrugated roof | "Flags: old meter cabinet with the €3,500 he quoted, a reading that does not match the photographed meter, a possible asbestos roof." |
+| 1:45 | Add email → conflict → one tap | "A second source disagrees. Conflict, both sources shown, one tap, and the checklist marks what changed." |
+| 2:05 | Evaluation page | "How we know it works: answer keys for all three Reonic conversations with their traps. N of 79 with the model. This is what still fails." |
+| 2:30 | Export JSON, other checklist | "Reonic's output format, and any checklist built from the same blocks." |
+| 2:40 | Close | "Voice on site, emails and the public monument register are in the repo. Thank you." |
+
+## 2. Live demo, 5 minutes
+
+The four steps from Reonic's brief, for a live round or a longer recording.
 
 | Time | Screen | Say |
 |---|---|---|
@@ -23,7 +54,7 @@ Record with an API key after the checks in `VERIFY_WITH_KEY.md`. Keep a second t
 
 Optional 20 seconds if time allows: *Start recording* and the live copilot asking the timeline question at a pause. Reonic's deck says "be voice-based".
 
-## 2. Pitch deck, 6 slides
+## 3. Pitch deck, 6 slides
 
 1. **Problem.** The checklist that planning starts from is filled by hand after the visit. Things slip through: meter cabinet, asbestos, a photo nobody took. Reonic's own number: 30 % of an installer's day goes to the actual job.
 2. **What we built.** One screenshot of the filled checklist with evidence. Photos and conversation in, checklist out, flags for consultant and planner.
@@ -32,7 +63,7 @@ Optional 20 seconds if time allows: *Start recording* and the live copilot askin
 5. **Value for installers.** The business case below with Reonic's numbers.
 6. **What is next.** German conversations, more open data (roof pitch from the 3D building model, year of construction), the Reonic field app.
 
-## 3. Business case: method, not invented numbers
+## 4. Business case: method, not invented numbers
 
 Fill the variables with what Reonic tells you. Label anything else as an assumption on the slide.
 
@@ -61,7 +92,7 @@ What the product can already show without any assumption:
 - Photos the consultant mentioned but did not upload (test visit 1: 4). Each one is a possible second visit.
 - Flags a tired person would miss: the meter mismatch, the contract holder, the superseded timeline.
 
-## 4. Questions still open for Reonic
+## 5. Questions still open for Reonic
 
 1. Minutes to fill the checklist today, and who fills it: the consultant on site or later in the office?
 2. Share of projects with a second visit, and how long one takes with driving.

@@ -1,7 +1,8 @@
 // Hand-written labels for the 48 Reonic challenge photos, by position in "Hackathon Images (1).zip".
 // Written by our team from looking at each photo (labels marked "verify" in the note carry no facts).
 // Used as the offline stand-in for the vision model and as fixtures for the evaluation.
-// Fact ids: fuseType, board, meterType, meterReading, fuseRating, tile, roofRisk, halfTimbered, hotWater, heating.
+// Fact ids: fuseType, board, meterType, meterReading, fuseRating, tile, roofRisk, halfTimbered, hotWater, heating, existingPV, solarThermal, wallboxPresent.
+// Audited on 12 December against every photo at full size: 9 labels corrected (14, 18, 21, 22, 23, 26, 36, 38, 43, 44).
 export const photoLabels = [
  {
   "file": "Gemini_Generated_Image_n3dyrxn3dyrxn3dy.jpeg",
@@ -125,7 +126,7 @@ export const photoLabels = [
    "meterReading": "48312.7"
   },
   "quality": [],
-  "note": "display 1.8.0 48312.7 kWh (same meter as 9)"
+  "note": "display 1.8.0 48312.7 kWh (same meter as photo 2)"
  },
  {
   "file": "Gemini_Generated_Image_djus69djus69djus.jpeg",
@@ -152,10 +153,11 @@ export const photoLabels = [
   "role": "heating",
   "slots": [],
   "facts": {
-   "heating": "Gas"
+   "heating": "Gas",
+   "hotWater": "Hot water storage tank"
   },
   "quality": [],
-  "note": "wall-hung gas boiler with expansion vessel"
+  "note": "wall-hung gas boiler, expansion vessel, storage tank below"
  },
  {
   "file": "Gemini_Generated_Image_g965f0g965f0g965.jpeg",
@@ -191,9 +193,13 @@ export const photoLabels = [
   "file": "Gemini_Generated_Image_rmd9u5rmd9u5rmd9.jpeg",
   "role": "cabinet",
   "slots": [],
-  "facts": {},
+  "facts": {
+   "fuseType": "Circuit breakers",
+   "board": "Plastic or metal",
+   "meterType": "Digital"
+  },
   "quality": [],
-  "note": "meter cabinet in a hallway wall cupboard, from a distance"
+  "note": "hallway wall cabinet: digital meter and circuit breakers"
  },
  {
   "file": "Gemini_Generated_Image_hsizg1hsizg1hsiz.jpeg",
@@ -224,32 +230,30 @@ export const photoLabels = [
    "Wall penetration, inside"
   ],
   "facts": {},
-  "quality": [
-   {
-    "en": "The image is too dark to read. Add light and retake the photo.",
-    "de": "Das Bild ist zu dunkel. Mit mehr Licht erneut fotografieren."
-   }
-  ],
-  "note": "basement corner with pipe: wall penetration inside"
+  "quality": [],
+  "note": "basement corner with pipe and pencil cross: wall penetration inside"
  },
  {
   "file": "Gemini_Generated_Image_299wuk299wuk299w.jpeg",
   "role": "cabinet",
   "slots": [],
   "facts": {
-   "board": "Wooden board",
+   "fuseType": "Circuit breakers",
+   "board": "Plastic or metal",
    "meterType": "Ferraris (rotating disc)"
   },
   "quality": [],
-  "note": "cabinet open in basement corner, old meter"
+  "note": "plastic cabinet in basement corner: Ferraris meter, main switch, circuit breakers"
  },
  {
   "file": "Gemini_Generated_Image_1q04fs1q04fs1q04.jpeg",
   "role": "roof",
   "slots": [],
-  "facts": {},
+  "facts": {
+   "existingPV": "Yes"
+  },
   "quality": [],
-  "note": "house with small panel array on roof (PV or solar thermal: verify)"
+  "note": "eight PV modules on the roof, cells visible"
  },
  {
   "file": "Gemini_Generated_Image_nae5z2nae5z2nae5.jpeg",
@@ -279,12 +283,7 @@ export const photoLabels = [
    "hotWater": "Hot water storage tank",
    "heating": "Gas"
   },
-  "quality": [
-   {
-    "en": "The image is too dark to read. Add light and retake the photo.",
-    "de": "Das Bild ist zu dunkel. Mit mehr Licht erneut fotografieren."
-   }
-  ],
+  "quality": [],
   "note": "cluttered basement: gas boiler and tank"
  },
  {
@@ -389,7 +388,9 @@ export const photoLabels = [
   "file": "Gemini_Generated_Image_lqvh9llqvh9llqvh.jpeg",
   "role": "",
   "slots": [],
-  "facts": {},
+  "facts": {
+   "wallboxPresent": "Yes"
+  },
   "quality": [],
   "note": "garage with wallbox and car"
  },
@@ -407,9 +408,11 @@ export const photoLabels = [
   "slots": [
    "Photos of the solar thermal system"
   ],
-  "facts": {},
+  "facts": {
+   "solarThermal": "Yes"
+  },
   "quality": [],
-  "note": "two collectors on roof (solar thermal: verify)"
+  "note": "two flat-plate solar thermal collectors on the roof"
  },
  {
   "file": "Gemini_Generated_Image_xue694xue694xue6.jpeg",
@@ -420,7 +423,7 @@ export const photoLabels = [
    "heating": "Gas"
   },
   "quality": [],
-  "note": "gas boiler with hot water storage tank"
+  "note": "gas boiler with hot water storage tank, small second meter on the right wall"
  },
  {
   "file": "Gemini_Generated_Image_2ev91n2ev91n2ev9.jpeg",
@@ -454,9 +457,11 @@ export const photoLabels = [
   "slots": [
    "Photos of the solar thermal system"
   ],
-  "facts": {},
+  "facts": {
+   "solarThermal": "Yes"
+  },
   "quality": [],
-  "note": "two collectors on roof close-up (verify PV vs thermal)"
+  "note": "two flat-plate solar thermal collectors, pipes visible"
  },
  {
   "file": "Gemini_Generated_Image_jjtt1yjjtt1yjjtt.jpeg",
@@ -464,10 +469,11 @@ export const photoLabels = [
   "slots": [],
   "facts": {
    "fuseType": "Screw-in fuses and circuit breakers",
-   "meterType": "Digital"
+   "meterType": "Digital",
+   "board": "Wooden board"
   },
   "quality": [],
-  "note": "mixed cabinet: screw fuses plus digital meter"
+  "note": "wooden board with two meters (Ferraris and digital), screw fuses plus breakers"
  },
  {
   "file": "Gemini_Generated_Image_z587n9z587n9z587.jpeg",

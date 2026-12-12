@@ -35,7 +35,7 @@ const pinned = [
   ['synthetic-meter-match-de-spoken', 'de', [2], 'achtundvierzigtausenddreihundertzwölf', [], ['meter-mismatch']],
   ['synthetic-meter-export-only-en', 'en', [2], 'export register 2.8.0 shows 1,204 kWh', [], ['meter-mismatch']],
   ['synthetic-ferraris-old-cabinet-de', 'de', [30], 'Drehscheibe', ['cabinet'], []],
-  ['synthetic-ferraris-wooden-board-en', 'en', [22], 'spinning disc', ['cabinet'], []],
+  ['synthetic-ferraris-wooden-board-en', 'en', [19], 'spinning disc', ['cabinet'], []],
   ['synthetic-mixed-cabinet-de', 'de', [44], 'Schraubsicherungen neben Leitungsschutzschaltern', ['cabinet'], []],
   ['synthetic-cabinet-space-en', 'en', [16], 'free meter position and room for the smart meter gateway', [], ['cabinet']],
   ['synthetic-cabinet-full-de', 'de', [18], 'Wärmepumpentarif brauchen wir einen separaten Zähler', [], []],

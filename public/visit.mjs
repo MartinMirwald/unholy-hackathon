@@ -221,7 +221,8 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   if (screw || wood) {
     const reasons = [screw && 'screw-in fuses', wood && 'meters on a wooden board'].filter(Boolean).join(', ')
     add('cabinet', candidate(['Yes'], ruled(screw || wood, reasons), ruleConfidence(screw || wood, .8)))
-  } else if (breakers) add('cabinet', candidate(['No'], ruled(breakers, 'modern cabinet with circuit breakers'), ruleConfidence(breakers, .7)))
+  } else if (breakers && ferraris) add('cabinet', candidate(['Not sure'], ruled(ferraris, 'circuit breakers but still a rotating-disc meter: an electrician decides'), .6))
+  else if (breakers) add('cabinet', candidate(['No'], ruled(breakers, 'modern cabinet with circuit breakers'), ruleConfidence(breakers, .7)))
   else if (ferraris) add('cabinet', candidate(['Not sure'], ruled(ferraris, 'old meter, cabinet not clearly outdated'), .6))
   if (ferraris) add('meterChange', candidate(['Yes'], ruled(ferraris, 'rotating-disc meters are replaced when PV or a heat pump is registered'), ruleConfidence(ferraris, .7)))
 
@@ -688,12 +689,12 @@ export const reonicCases = [{
   id: 'reonic-transcript-3', transcript: 'transcript-3.json',
   // original cabinet on a wooden board, rotating-disc meter, oil boiler with tanks, collectors on the roof,
   // under-sink water heater, inside wall corner (poor photo), side path for the outdoor unit, rear roof view
-  photos: [22, 29, 28, 43, 31, 21, 1, 15],
+  photos: [30, 29, 28, 43, 31, 21, 1, 15],
   expected: {
     'Can scaffolding be put up?': { value: 'Yes', why: 'seg 190–191' },
     'Roof pitch': { contains: ['35'], why: 'trap: "the roofer said forty, I think" (seg 187) is replaced by the invoice, 35 degrees (seg 285)' },
     'Tile type': { value: 'Pantile', why: 'seg 189: clay pantiles' },
-    'Meter cabinet replacement': { value: 'Yes', status: 'needs human', why: 'the consultant "can\'t say" (seg 119); photo 22 shows a wooden board, so replacement is likely but a person decides' },
+    'Meter cabinet replacement': { value: 'Yes', status: 'needs human', why: 'the consultant "can\'t say" (seg 119); photo 30 shows a wooden board and screw-in fuses, so replacement is likely but a person decides' },
     'How is hot water supplied?': { values: ['Hot water storage tank', 'Instantaneous water heater'], why: 'seg 26, 80 tank; seg 142–143 heater under the attic washbasin; photo 31' },
     'Is there a solar thermal system?': { value: 'Yes', why: 'seg 32, 183; photo 43' },
     "What are the dimensions of the narrowest and lowest passage on the way to the room where the new heat pump's indoor unit will stand?": { contains: ['71', '185'], why: 'seg 68 door 71 wide; seg 63, 70 the lowest point is the beam at 185' },
@@ -705,7 +706,7 @@ export const reonicCases = [{
     'Meter number': { contains: ['1ITR0057214869'], why: 'seg 126' },
     'Meter location': { contains: ['hall'], why: 'seg 113' },
     'Meters need merging?': { value: 'No', why: 'seg 128–129: only one meter' },
-    'Meter change needed?': { value: 'Yes', why: 'seg 121–123: rotating-disc meter; photos 22, 29' },
+    'Meter change needed?': { value: 'Yes', why: 'seg 121–123: rotating-disc meter; photos 30, 29' },
   },
   actions: ['noise-distance', 'narrow-access', 'existing-systems', 'photo-tile'],
   noActions: ['roofRisk', 'heritage', 'hot-water-tank'],

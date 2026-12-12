@@ -78,7 +78,7 @@ test('the forgotten balcony kit corrects "no, nothing"', () => {
 })
 
 test('"not sure" on site plus an old cabinet in the photo: answer prefilled, a person decides', () => {
-  const result = review(fields, { segments: talk([C, 'Whether it has to be replaced, I honestly can’t say. The electrician has to look.'], [H, 'Hmm.']), photos: [labelledPhoto(22)] })
+  const result = review(fields, { segments: talk([C, 'Whether it has to be replaced, I honestly can’t say. The electrician has to look.'], [H, 'Hmm.']), photos: [labelledPhoto(30)] })
   const cabinet = item(result, 'Meter cabinet replacement')
   assert.deepEqual(cabinet.values, ['Yes'])
   assert.equal(cabinet.status, 'needs human')
@@ -228,4 +228,12 @@ test('a sharp but incomplete photo still counts as evidence: the meter display w
   const result = review(fields, { photos: [photo], segments: talk([C, 'Display says one point eight point zero, thirty-seven thousand nine hundred six.']) })
   assert.ok(ids(result).includes('meter-mismatch'))
   assert.equal(item(result, 'Photo of meter 1.8.0 (readable meter number and reading)').status, 'missing')
+})
+
+test('breakers but a rotating-disc meter in the photo: the cabinet answer is "Not sure", never a silent "No"', () => {
+  const result = review(fields, { segments: talk([C, 'Let me photograph the cabinet.'], [H, 'Sure.']), photos: [labelledPhoto(22)] })
+  const cabinet = item(result, 'Meter cabinet replacement')
+  assert.deepEqual(cabinet.values, ['Not sure'])
+  assert.notEqual(cabinet.status, 'filled')
+  assert.deepEqual(item(result, 'Meter change needed?').values, ['Yes'])
 })
