@@ -264,7 +264,7 @@ export function customersPage(ctx) {
   const { icon, escape } = ctx
   const rows = shown()
   const row = record => { const [tone, label] = status(record); return '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
-    '<td class="who"><div class="who-row">' + ring(record) + '<div><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></div></div></td>' +
+    '<td class="who"><div class="who-row">' + ring(record) + '<div><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small><small class="kind-date">' + kind(record) + (record.created || record.updated ? ' · ' + date(record.created || record.updated) : '') + '</small></div></div></td>' +
     '<td class="wide">' + kind(record) + '</td><td class="wide">' + (record.created || record.updated ? date(record.created || record.updated) : '') + '</td>' +
     '<td><span class="pill ' + tone + '">' + label + '</span><small>' + t('customers.answered', { filled: Number(record.filled) || 0, total: Number(record.total) || 0 }) + (Number(record.review) ? ' · ' + t('customers.toCheck', { n: Number(record.review) }) : '') + '</small>' + onSite(record) + '</td>' +
     '<td class="go">' + icon('chevron-right') + '</td></tr>' }
@@ -276,7 +276,8 @@ export function customersPage(ctx) {
     (localOnly.length ? ctx.action('sync-local-customers', t('sync.uploadEarlier', { n: localOnly.length }), 'upload', 'outline') : '') + '</div></div>' +
     (listError ? '<p class="muted" role="status">' + escape(listError) + '</p>' : '') +
     (rows.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>' + t('customers.colCustomer') + '</th><th class="wide">' + t('customers.colType') + '</th><th class="wide">' + t('customers.colDate') + '</th><th>' + t('customers.colStatus') + '</th><th></th></tr></thead><tbody>' + rows.map(row).join('') + '</tbody></table></div>'
-      : '<div class="panel empty-state">' + icon('users') + '<b>' + t('customers.empty') + '</b><p class="muted">' + t('customers.emptyText') + '</p><a class="btn outline" href="#home">' + icon('house') + '<span>' + t('customers.goHome') + '</span></a></div>') + '</section>'
+      : '<div class="panel empty-state">' + icon('users') + '<b>' + t('customers.empty') + '</b><p class="muted">' + t('customers.emptyText') + '</p><a class="btn outline" href="#home">' + icon('house') + '<span>' + t('customers.goHome') + '</span></a></div>') +
+    '<h2 class="list-head">' + t('customers.try') + '</h2><button type="button" class="panel sample-row" data-action="demo"><span class="initial" aria-hidden="true">' + icon('play') + '</span><span><b>' + t('customers.samples') + '</b><small>' + t('customers.samplesSub') + '</small></span>' + icon('chevron-right') + '</button></section>'
 }
 
 // The record's sections, in the app's language. The tab bar is the only way between them.
