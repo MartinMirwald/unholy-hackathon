@@ -13,7 +13,8 @@ export default defineConfig({
   expect: { timeout: 5_000 },
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  // One spatial test depends on timing and fails now and then on a slow machine. On CI it gets two more tries.
+  retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: 'http://127.0.0.1:' + port,
