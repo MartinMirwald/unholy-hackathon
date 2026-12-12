@@ -7,8 +7,8 @@ Reonic track · CSEE x OpenAI Hackathon, Munich, December 2026.
 ## Quick start for reviewers
 
 1. `npm ci && npm start` (Node 22+), then open http://localhost:4173. No API key needed: local rules and photo labels.
-2. Fastest path, no sign-in: Home → **See a demo** (the outlined button under the two role choices) → **Quick tour: every status and flag**. Overview → *Follow-ups*: "Review meter cabinet replacement · €3,500 quoted", "Possible asbestos roof: verify the material" and "Resolve conflicting evidence" (the heating photo shows a tank, the homeowner said "There is no hot water tank"). Tab **Checklist**: filters *Conflicts 1*, *To check*, *Still open*, *Answered*; **Export JSON** gives the brief's format.
-3. A real Reonic conversation: **See a demo** → **Visit 1 · Heat pump and PV** → tabs **Overview**, **Checklist** (evidence per answer), **Talk** → **Add an email** → "In 2-3 months would suit us after all." → **Add and analyze**: the Checklist opens with a conflict. The **Talk** tab also has **Add recording** and **Upload transcript**.
+2. Fastest path, no sign-in: open `http://localhost:4173/#demo` (the demo picker has no button on Home; it opens by this link) → **Quick tour: every status and flag**. Overview → *Follow-ups*: "Review meter cabinet replacement · €3,500 quoted", "Possible asbestos roof: verify the material" and "Resolve conflicting evidence" (the heating photo shows a tank, the homeowner said "There is no hot water tank"). Tab **Checklist**: filters *Conflicts 1*, *To check*, *Still open*, *Answered*; **Export JSON** gives the brief's format.
+3. A real Reonic conversation: open `/#demo` → **Visit 1 · Heat pump and PV** → tabs **Overview**, **Checklist** (evidence per answer), **Talk** → **Add an email** → "In 2-3 months would suit us after all." → **Add and analyze**: the Checklist opens with a conflict. The **Talk** tab also has **Add recording** and **Upload transcript**.
 4. Consultant: **I'm the consultant** → **Use demo account** (`demo@consultant.test` / `reonic-demo`) → **Start a site visit** → name → **Continue** → **Let's start** → **Replay sample visit** (or **Skip to the end**) or **Upload a transcript** → settle the costly questions → **Continue to photos** → **Take photo** or **Choose from gallery** → **Continue to review** (*Flags for the planner* at the top) → **Finish visit** → the record with Overview, Talk, Checklist, Photos, Handover.
 5. Homeowner: **I'm the homeowner** → **Use demo account** (`demo@homeowner.test` / `reonic-demo`) → **Start your self check-in** → **Start** → answer or tap **I don't know** → **Send to my installer**: the sent screen lists what the consultant checks on site.
 6. Tests, offline: `npm test` (231 tests), `npm run evaluate`, `npx playwright install chromium && npm run test:e2e` (106 browser tests). Requirement map: `REQUIREMENTS.md`; code tour: `CLAUDE.md`, `ARCHITECTURE.md`.
@@ -20,7 +20,7 @@ npm ci
 npm start          # http://localhost:4173
 ```
 
-1. **A visit happens.** *See a demo → Visit 1*. A real Reonic conversation (30 minutes, anonymous speakers) and nine unsorted photos go in. The pipeline panel shows the four steps running.
+1. **A visit happens.** *the demo picker (`/#demo`) → Visit 1*. A real Reonic conversation (30 minutes, anonymous speakers) and nine unsorted photos go in. The pipeline panel shows the four steps running.
 2. **The checklist fills itself.** *Checklist*: every answer shows its photo or its quote. *Photos*: each photo sits in its upload slot. Signatures stay empty.
 3. **Gaps and conflicts.** *Overview → Follow-ups* lists the flags: old meter cabinet with the quoted €3,500, a meter reading that does not match the photo, photos the consultant took but did not upload, the account holder's date of birth. Add an email with another timeline (*Talk → Add an email*): the field turns into a conflict, one tap settles it, the checklist updates and marks what changed.
 4. **How we know it works.** Home → *How we tested it*: answer keys for all three Reonic conversations with their traps, 24 scripted visits, four hand-written ones, and the checks that still fail. `npm test`, `npm run test:e2e`, `npm run evaluate`.
@@ -128,7 +128,7 @@ npm start
 
 Open http://localhost:4173. To preview the phone layout on a computer, switch on the device toolbar in Chrome or Edge DevTools. Camera and microphone capture on a physical phone need HTTPS. The local server binds to 127.0.0.1 by default.
 
-Use **See a demo** on Home for the sample visits, or sign in and **Start a site visit** for a blank one. In a record, the **Talk** tab takes a Reonic JSON transcript or a plain-text transcript (**Upload transcript**), a recording (**Add recording**) or an email (**Add an email**); the **Photos** tab takes photos with **Import photos**. The active visit, recorded audio, transcripts and photos are stored in this browser.
+Open `/#demo` for the sample visits, or sign in and **Start a site visit** for a blank one. In a record, the **Talk** tab takes a Reonic JSON transcript or a plain-text transcript (**Upload transcript**), a recording (**Add recording**) or an email (**Add an email**); the **Photos** tab takes photos with **Import photos**. The active visit, recorded audio, transcripts and photos are stored in this browser.
 
 ## Offline browser tests
 
@@ -227,7 +227,7 @@ The app opens with one question: **who are you?**
 - **I'm the consultant** (the brief): a guided site visit, one thing per screen. An intro says what will happen, then three steps: **Talk** (record with one tap, or upload a recording or a transcript), **Photos** (the six photos the planner needs, each with an example picture and a check for glare and blur), **Review** (the few answers that need a decision, and what to do before leaving).
 - **I'm the homeowner**: a self check-in before the visit, alone on the phone. An assistant asks what a homeowner can answer (about 14 questions), explains a question when asked, accepts "I don't know" without inventing an answer, and then guides five photos that are safe to take. **Talk instead** starts a voice call with OpenAI's live voice model: it leads the conversation like a person, handles side remarks, and files each answer through a tool call that the app checks against the allowed options (a made-up option is refused and the model has to ask again). It can be paused and continued. This extends the brief's stretch goal "ask the homeowner for missing info".
 - **Customers** is the database: one record per customer with name, address, date and status. A record has its own sections: Overview, Checklist, Photos, Handover and the Conversation. Every self check-in answer is marked "Customer said" with the customer's own words as evidence.
-- **Demo** is separate ("See a demo"). A demo visit carries a banner and is never saved to the customers.
+- **Demo** is separate (opened by `/#demo`, no button). A demo visit carries a banner and is never saved to the customers.
 
 How customer mode works: the agenda (what is open, what comes next) is plain code in `public/customer.mjs`. The model is asked one thing per turn through `POST /api/customer-turn`: read the reply against the question that was asked, and word the next sentence. Without a key, simple local rules do both. Limits: records live in the browser, so the customer and the consultant share one device unless a shared database is connected; the voice call was tested with OpenAI's side played by a test, not against the live API, and nobody has listened to it in our sandbox; a call is capped at 15 minutes.
 

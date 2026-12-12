@@ -201,19 +201,18 @@ export function homePage(ctx) {
   const [questions, photos] = ctx.checkInSize()
   const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
   // Home is only the choice: no hero text, no step strip, no demo button, no "how we tested" link (that is in the menu).
-  const brandRow = '<div class="home-brand"><span class="home-mark">' + icon('zap') + '</span><b>reonic<span>.</span></b></div>'
-  if (!user) return '<section class="home">' + brandRow + '<div class="home-sheet">' + '<h1 class="home-ask">' + t('home.ask') + '</h1><div class="home-actions">' +
+  if (!user) return '<section class="home"><div class="home-sheet">' + '<h1 class="home-ask">' + t('home.ask') + '</h1><div class="home-actions">' +
     start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
     start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div></div></section>'
   const hello = '<h1 class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</h1>'
   if (user.role === 'homeowner') {
     const own = ownCheckIn()
     const sent = own && finished(own)
-    return '<section class="home">' + brandRow + '<div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
+    return '<section class="home"><div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
       (own && !sent ? start('resume-checkin', 'message-circle', t('home.checkinContinue'), t('home.checkinContinueSub'), true, 'data-id="' + escape(own.id) + '"')
         : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div></div></section>'
   }
-  return '<section class="home">' + brandRow + '<div class="home-sheet">' + hello + '<div class="home-actions">' +
+  return '<section class="home"><div class="home-sheet">' + hello + '<div class="home-actions">' +
     start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) + '</div></div></section>'
 }
 
@@ -229,12 +228,10 @@ function onSite(record) {
   return '<span class="onsite-flag" title="' + escape(names.join(', ')) + '"><b>' + t('customers.onSite', { n: notice.count }) + '</b><small>' + escape(names.slice(0, 3).join(', ')) + (more > 0 ? ' +' + more : '') + '</small></span>'
 }
 
-/** Progress ring: answered checklist fields of the record, as in her mock's customer list. */
+/** The customer's initial in a round tile (her final list: initials and one status word, no percentages). */
 function ring(record) {
-  const filled = Number(record.filled) || 0
-  const total = Number(record.total) || 0
-  const percent = total ? Math.round(filled / total * 100) : 0
-  return '<span class="ring' + (percent >= 100 ? ' done' : '') + '" style="--p:' + percent + '" data-v="' + percent + '%" role="img" aria-label="' + t('customers.answered', { filled, total }) + '"></span>'
+  const name = String(record.name || '?').trim()
+  return '<span class="ring initial" aria-hidden="true">' + (name[0] || '?').toUpperCase().replace(/[&<>"']/g, '') + '</span>'
 }
 
 /** The database: one row per customer, newest first. */
@@ -399,13 +396,14 @@ export function showLaunch({ icon, skip = false }) {
   const node = document.createElement('div')
   node.className = 'launch' + (first ? ' first' : '')
   node.setAttribute('role', 'dialog')
-  node.setAttribute('aria-label', 'Reonic ' + t('launch.tag'))
-  node.innerHTML = '<span class="launch-wm"><span class="brand-mark">' + icon('zap') + '</span><strong>reonic<span>.</span></strong></span>' +
-    '<span class="launch-tag">' + t('launch.tag') + '</span>' + bars +
+  node.setAttribute('aria-label', 'Reonic Walk Through')
+  // Her launch: one centred mark, the app's name under it, "by Reonic" at the bottom; Home then opens like a door.
+  node.innerHTML = '<span class="launch-mark brand-mark">' + icon('zap') + '</span><span class="launch-tag">Walk Through</span>' + bars +
+    '<span class="launch-by">' + t('launch.by') + '</span>' +
     '<button type="button" class="launch-skip">' + t('launch.skip') + '</button>'
   document.body.append(node)
   let gone = false
-  const close = (delay = 0) => { if (gone) return; gone = true; setTimeout(() => { node.classList.add('out'); setTimeout(() => node.remove(), reduced ? 10 : 320) }, delay) }
+  const close = (delay = 0) => { if (gone) return; gone = true; setTimeout(() => { node.classList.add('out'); if (!reduced) document.querySelector('.layout')?.classList.add('walkin'); setTimeout(() => node.remove(), reduced ? 10 : 320) }, delay) }
   node.querySelector('.launch-skip').addEventListener('click', () => close())
   addEventListener('keydown', event => { if (['Escape', 'Enter', ' '].includes(event.key)) close() }, { once: true })
   if (!first) { node.addEventListener('pointerdown', () => close()); setTimeout(() => close(), reduced ? 900 : 2050); return }
@@ -419,7 +417,7 @@ export function showLaunch({ icon, skip = false }) {
     node.querySelector('.launch-hint').style.opacity = 0
     const name = document.createElement('p')
     name.className = 'launch-name'
-    name.innerHTML = [...t('launch.tag')].map((char, index) => '<i style="--i:' + index + '">' + (char === ' ' ? '&nbsp;' : char) + '</i>').join('')
+    name.innerHTML = [...'Walk Through'].map((char, index) => '<i style="--i:' + index + '">' + (char === ' ' ? '&nbsp;' : char) + '</i>').join('')
     setTimeout(() => node.querySelector('.launch-stage').append(name), 300)
     close(1500)
   }

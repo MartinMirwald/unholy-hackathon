@@ -91,6 +91,12 @@ function restoreDraft() {
 const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
 // The launch screen (wordmark reveal), once per session; never inside the Field Atlas.
 showLaunch({ icon, skip: Boolean(embeddedVisit) })
+// Her logo files, if they are in public/brand/ (reonic-mark.png, reonic-logo.png): used as soon as they load.
+for (const [name, className] of [['reonic-mark', 'has-mark'], ['reonic-logo', 'has-wordmark']]) {
+  const probe = new Image()
+  probe.onload = () => document.documentElement.classList.add(className)
+  probe.src = '/brand/' + name + '.png'
+}
 const audioData = new WeakMap()
 let bridgeRevision = 0
 const bridgeSaves = new Map()

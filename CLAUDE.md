@@ -15,7 +15,7 @@ npm start                       # http://localhost:4173 (PORT and BIND_HOST over
 
 Node 22 or later. No build step, no framework: plain ES modules served by `server.mjs`. Without `OPENAI_API_KEY` everything runs on local rules and hand-written photo labels. With a key (in `.env` or the environment) the same buttons call the model.
 
-In the browser: Home → **See a demo** → **Visit 1** (no sign-in). Signed-in flows: **I'm the consultant** or **I'm the homeowner** → **Use demo account** (password `reonic-demo`).
+In the browser: open `/#demo` → **Visit 1** (no sign-in). Signed-in flows: **I'm the consultant** or **I'm the homeowner** → **Use demo account** (password `reonic-demo`).
 
 ## Test with no key
 

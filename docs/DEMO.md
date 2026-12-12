@@ -26,7 +26,7 @@ Record on the deployed app with the API key set, after the checks in `VERIFY_WIT
 Click paths match the final app (ux-final). Labels in quotes are the exact button texts in English.
 
 1. **0:00 Sign in.** Home "Who are you?" → "I'm the consultant" → "Use demo account". Say: "After every home visit a Reonic consultant fills a 55-field checklist by hand. Our copilot fills it from the conversation and the photos, and it never invents an answer."
-2. **0:10 Quick tour.** "See a demo" → "Quick tour: every status and flag". Open Checklist, tap "Tile type". Say: "Every answer shows its evidence. The homeowner guessed, the consultant corrected him, the photo agrees. The old quote stays visible." Then "Exit demo".
+2. **0:10 Quick tour.** `/#demo` → "Quick tour: every status and flag". Open Checklist, tap "Tile type". Say: "Every answer shows its evidence. The homeowner guessed, the consultant corrected him, the photo agrees. The old quote stays visible." Then "Exit demo".
 3. **0:30 Guided visit.** Home → "Start a site visit" → customer name → "Continue" → "Let's start". Say: "Three steps: Talk, Photos, Review."
 4. **0:40 Talk with consent.** Tap record: the "Before you record" sheet, tick "Everyone present has agreed to the recording.", "Agreed, start recording". For the video use "Replay sample visit". Show "What the conversation left open": mark one item "Ask now" or "Not applicable", then "Continue to photos". Say: "Recording only with consent, audio deleted once it is text. What the conversation left open is listed by cost."
 5. **1:05 One-button camera.** "Take photo" opens the guided camera: a frame per subject, the level turns green when straight, a live hint line (add light, hold steady, glare, focus). Shutter → "Use photo". The verdict shows; an accepted photo moves on to "Next: ...". "Choose from gallery" is the small link for existing photos. Say: "One button. Every photo is checked and sorted into its slot; a glare shot is refused with the reason."
@@ -45,7 +45,7 @@ The four steps from Reonic's brief, for a live round or a longer recording.
 | Time | Screen | Say |
 |---|---|---|
 | 0:00 | Title | "After every home visit a consultant fills this checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. Our copilot fills it from the photos and the conversation." |
-| 0:20 | See a demo → Visit 1 | "A visit happens. A real 30-minute conversation with anonymous speakers, and nine unsorted photos." Let the pipeline panel run. "Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
+| 0:20 | `/#demo` → Visit 1 | "A visit happens. A real 30-minute conversation with anonymous speakers, and nine unsorted photos." Let the pipeline panel run. "Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
 | 1:00 | Checklist, open "Tile type" | "The checklist filled itself. Every answer has its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. The guess is still there, marked superseded." |
 | 1:30 | "When should the project be carried out?" | "At minute one he says as soon as possible. At minute 27 he says four to six months, not before. We take the correction." |
 | 1:50 | "Meter number", "Customer's date of birth" | "The number was spelled out digit by digit; a parser checks the model. The date of birth is the wife's, because the contract is in her name. It is prefilled and waits for a person." |

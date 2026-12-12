@@ -1447,3 +1447,33 @@ table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; f
 .home-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; font-size: 1.15rem; }
 .home-brand .home-mark { margin: 0; }
 .home-ask { font-size: clamp(1.5rem, 6vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 14px; }
+
+/* Her logo files (public/brand/*.png) replace the placeholder tile as soon as they exist. */
+.has-mark .brand-mark { background: url(/brand/reonic-mark.png) center / contain no-repeat; color: transparent; box-shadow: none; mix-blend-mode: multiply; }
+.has-mark .brand-mark .icon, .has-mark .home-mark .icon { display: none; }
+.has-mark .home-mark { background: url(/brand/reonic-mark.png) center / contain no-repeat; }
+.has-wordmark .sidebar .brand > div { display: none; }
+.has-wordmark .sidebar .brand::after { content: ''; display: block; width: 130px; height: 36px; background: url(/brand/reonic-logo.png) left center / contain no-repeat; mix-blend-mode: multiply; }
+
+/* Launch, her way: one centred mark, the name under it, "by Reonic" at the bottom, then Home opens like a door. */
+.launch-wm { display: none; }
+.launch-mark { width: 72px; height: 72px; border-radius: 20px; background: var(--acc); color: #fff; animation: launch-mark-in .6s var(--ease-out) both; }
+.launch-mark .icon { width: 36px; height: 36px; }
+.launch-tag { font-size: 1.4rem; font-weight: 650; letter-spacing: -.015em; color: var(--ink); animation: skin-rise .5s .3s var(--ease-out) both; }
+.launch.first .launch-tag { display: none; }
+.launch-by { position: absolute; left: 0; right: 0; bottom: calc(46px + env(safe-area-inset-bottom)); text-align: center; font-size: .82rem; font-weight: 600; color: var(--muted); letter-spacing: .01em; animation: skin-rise .4s .6s var(--ease-out) both; }
+@keyframes launch-mark-in { from { opacity: 0; transform: scale(.86); } }
+.launch.first .launch-name { top: 68px; font-size: 1.35rem; font-weight: 650; }
+.layout.walkin { animation: walk-in .7s var(--ease-drawer) both; }
+@keyframes walk-in { from { clip-path: circle(0% at 50% 52%); transform: scale(.96); } to { clip-path: circle(100% at 50% 52%); transform: none; } }
+@media (prefers-reduced-motion: reduce) { .layout.walkin { animation: none; } .launch-mark, .launch-tag, .launch-by { animation: none; } }
+
+/* Customers: a round initial and one status word per row. */
+.ring.initial { background: var(--tint); color: var(--acc2); width: 40px; height: 40px; font-weight: 700; font-size: 1rem; }
+.ring.initial::after { content: none; }
+
+/* Home without a hero: the choice sits on the page, the heading is plain ink. */
+.home-sheet { margin-top: 0; min-height: 0; box-shadow: none; background: none; padding: 8px 0 0; }
+.home-sheet::before { display: none; }
+.home-ask { color: var(--ink); text-transform: none; }
+@media (max-width: 660px) { .home-sheet { margin: 0; min-height: 0; box-shadow: none; border-radius: 0; } }

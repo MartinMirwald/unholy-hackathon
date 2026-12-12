@@ -7,7 +7,7 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await page.goto('/')
   await expect(page.locator('section.home')).toBeVisible()
   // Home holds the two roles and nothing else: the customer list lives in the navigation only.
-  await expect(page.locator('#main button, #main a')).toHaveCount(4)
+  await expect(page.locator('#main button, #main a')).toHaveCount(2)
   await expect(page.locator('#topbar').getByRole('button', { name: 'New visit' })).toHaveCount(0)
   // Who are you leads to the sign-in for that role; the demo account gets a judge in with one tap.
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
