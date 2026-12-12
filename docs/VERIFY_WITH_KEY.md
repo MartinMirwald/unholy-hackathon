@@ -11,7 +11,7 @@ npm run check && npm test && npm run test:e2e
 npm start
 ```
 
-Set `OPENAI_MODEL=gpt-6.2-astra` in `.env`: that model answered a test request with the hackathon credits on 12 December. The repo default is `gpt-4.1-mini`, which OpenAI has deprecated (shutdown 14 January 2027). If the configured model is not available, the server falls back to `gpt-6.2-astra`, then `gpt-6-luna`, and logs the switch. The first log line at startup names the model in use.
+The server uses `gpt-6-luna` with low reasoning effort by default. Set `OPENAI_MODEL` in `.env` to test a different model. If the configured model is unavailable, the default fallback is `gpt-6.1-terra`. The server startup log shows the initial model and records any switch.
 
 ## 1. Transcript step (new schema)
 

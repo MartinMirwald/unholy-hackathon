@@ -89,7 +89,7 @@ const standIn = createServer(async (request, response) => {
   for await (const chunk of request) raw += chunk
   const body = JSON.parse(raw)
   const { name, schema, strict } = body.text.format
-  calls.push({ name, authorization: request.headers.authorization, model: body.model })
+  calls.push({ name, authorization: request.headers.authorization, model: body.model, reasoning: body.reasoning })
   problems.push(...strictProblems(schema, name), ...(strict === true ? [] : [name + ': strict must be true']))
   const output = answer(name, body)
   problems.push(...mismatch(output, schema, name + ' answer'))
@@ -105,7 +105,7 @@ test.before(async () => {
   app = spawn(process.execPath, ['server.mjs'], {
     cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, NODE_ENV: 'production', PORT: String(port), BIND_HOST: '127.0.0.1', OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'http://127.0.0.1:' + standIn.address().port + '/v1',
-      REONIC_VISION_API_KEY: '', REONIC_REALTIME_API_KEY: '', REONIC_WHISPER_PYTHON: '', LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '' },
+      OPENAI_MODEL: '', REONIC_VISION_API_KEY: '', REONIC_REALTIME_API_KEY: '', REONIC_WHISPER_PYTHON: '', LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '' },
   })
   await new Promise((resolve, reject) => {
     app.stdout.on('data', chunk => { if (String(chunk).includes('Site Visit Copilot')) resolve() })
@@ -192,7 +192,11 @@ test('a visit can bring its own checklist: the server extracts for that checklis
   assert.deepEqual(result.items.find(item => item.id === 'mini-tile').values, ['Frankfurt pan tile'])
 })
 
-test('every request used a schema that is valid for strict structured output, and the stand-in obeyed it', () => {
+test('production extraction uses Luna at low reasoning effort and preserves strict output', () => {
   assert.deepEqual(problems, [])
   assert.ok(calls.length >= 8)
+  for (const { model, reasoning } of calls) {
+    assert.equal(model, 'gpt-6-luna')
+    assert.deepEqual(reasoning, { effort: 'low' })
+  }
 })

@@ -39,10 +39,9 @@ const photoKey = process.env.REONIC_VISION_API_KEY || apiKey || (process.env.REO
 const realtimeModel = process.env.REONIC_REALTIME_MODEL || 'gpt-realtime-2.1-mini'
 const realtimeSeconds = Math.max(30, Math.min(1800, Number(process.env.REONIC_REALTIME_SECONDS) || 180))
 const realtimeCalls = new Map()
-// gpt-4.1-mini is deprecated by OpenAI (shutdown 14 January 2027). If the configured model is not
-// available to the key, the server moves on to the next one in this list and says so in the log.
-let model = process.env.OPENAI_MODEL || 'gpt-4.1-mini'
-const fallbackModels = (process.env.OPENAI_MODEL_FALLBACK || 'gpt-6.2-astra,gpt-6-luna').split(',').map(name => name.trim()).filter(Boolean)
+const lunaModel = 'gpt-6-luna'
+let model = process.env.OPENAI_MODEL || lunaModel
+const fallbackModels = (process.env.OPENAI_MODEL_FALLBACK || 'gpt-6.1-terra').split(',').map(name => name.trim()).filter(Boolean)
 const openAITimeout = Math.max(10_000, Number(process.env.OPENAI_TIMEOUT_MS) || 120_000)
 const venvPython = process.platform === 'win32' ? join(root, '.venv', 'Scripts', 'python.exe') : join(root, '.venv', 'bin', 'python')
 const localPython = process.env.REONIC_WHISPER_PYTHON || (existsSync(venvPython) ? venvPython : null)
@@ -223,7 +222,11 @@ async function structured(step, name, format, prompt, content, key, metadata) {
     let response
     for (;;) {
       try {
-        response = await openAI('responses', { model, store: false, input, text: { format: { type: 'json_schema', name, schema: format, strict: true } } }, key)
+        response = await openAI('responses', {
+          model, store: false, input,
+          ...(model === lunaModel && { reasoning: { effort: 'low' } }),
+          text: { format: { type: 'json_schema', name, schema: format, strict: true } },
+        }, key)
         break
       } catch (error) {
         const next = error.unknownModel && fallbackModels.shift()
