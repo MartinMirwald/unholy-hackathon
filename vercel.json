@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "server.mjs": {
+      "includeFiles": "{public/**,2026_12_11_munich_csse_Hackathon/*.zip,node_modules/lucide-static/icons/*.svg}"
+    }
+  }
+}
