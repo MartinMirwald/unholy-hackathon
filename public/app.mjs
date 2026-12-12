@@ -1,6 +1,7 @@
 import { parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
-import { photoReviewReason, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
+import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
+import { labelByFile } from './photo-labels.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -31,6 +32,66 @@ const audioUrls = new Map()
 const askedQuestions = new Set()
 let toastTimer
 let database
+let recoveredRecording
+const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
+const audioData = new WeakMap()
+let bridgeRevision = 0
+let bridgeInitialized = !embeddedVisit
+const tellParent = (type, payload = {}) => { if (embeddedVisit) parent.postMessage({ source: 'visit-copilot', type, visitId: embeddedVisit, ...payload }, location.origin) }
+
+async function publishConversation() {
+  if (!embeddedVisit || !bridgeInitialized) return
+  const revision = ++bridgeRevision
+  const snapshot = structuredClone(state)
+  snapshot.photos = snapshot.photos.filter(photo => !photo.atlasDeviceId)
+  delete snapshot.spatial
+  snapshot.recordings = await Promise.all(state.recordings.map(async capture => {
+    let data = capture.audioData
+    if (capture.audio instanceof Blob) {
+      if (!audioData.has(capture.audio)) audioData.set(capture.audio, new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(capture.audio)
+      }))
+      data = await audioData.get(capture.audio)
+    }
+    const { audio, ...rest } = capture
+    return { ...rest, audioData: data }
+  }))
+  if (revision === bridgeRevision) tellParent('saved', { document: snapshot })
+}
+
+function applySpatial(document) {
+  state.name = document.name
+  state.place = document.place || state.place
+  state.spatial = { floors: document.floors, devices: document.devices, completedAt: document.completedAt }
+  state.photos = [...state.photos.filter(photo => !photo.atlasDeviceId), ...document.devices.flatMap(device => ['cabinet','meter'].flatMap(kind => {
+    const photo = device.photos[kind]
+    if (!photo) return []
+    const confirmed = photo.confirmedAt && photo.review?.status === 'accepted'
+    const slot = boot.fields.find(field => field.title === boot.guide[kind].field)?.id
+    return [{ id: photo.id + '-' + device.id, name: device.name + ' · ' + kind, url: photo.url, atlasDeviceId: device.id,
+      review: { status: confirmed ? 'accepted' : photo.review?.status || 'confirm', slots: confirmed && slot ? [slot] : [], quality: photo.review?.reason ? [{ en: photo.review.reason, de: photo.review.reason }] : [] },
+      confirmedReadings: confirmed && kind === 'meter' ? { meterReading: photo.values?.reading } : {}, confirmedSlots: confirmed && slot ? [slot] : [] }]
+  }))]
+}
+window.addEventListener('message', async event => {
+  if (!embeddedVisit || event.origin !== location.origin || event.source !== parent || event.data?.source !== 'field-atlas' || event.data.visitId !== embeddedVisit || !boot) return
+  const message = event.data
+  if (message.type === 'init' && !bridgeInitialized) {
+    state = { ...(message.document.conversation || blank()), id: embeddedVisit }
+    state.recordings ||= []
+    if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
+    for (const capture of state.recordings) if (capture.audioData) capture.audio = await (await fetch(capture.audioData)).blob()
+    applySpatial(message.document)
+    bridgeInitialized = true
+    view = message.view || 'visit'
+    save(); render()
+  }
+  if (!bridgeInitialized) return
+  if (message.type === 'spatial') { applySpatial(message.document); render() }
+  if (message.type === 'view') showView(message.view)
+  if (message.type === 'leave') liveVoice?.voice.close()
+  if (message.type === 'stop') stopRecording()
+})
 
 function blank(sample = false) {
   return {
@@ -49,8 +110,12 @@ async function loadSaved() {
     open.onerror = () => resolve(null)
     open.onsuccess = () => {
       database = open.result
-      const read = database.transaction('visit').objectStore('visit').get('active')
-      read.onsuccess = () => resolve(read.result)
+      const read = database.transaction('visit').objectStore('visit').get(embeddedVisit || 'active')
+      read.onsuccess = () => {
+        const draft = database.transaction('visit').objectStore('visit').get('draft:' + (embeddedVisit || 'active'))
+        draft.onsuccess = () => { recoveredRecording = draft.result; resolve(read.result) }
+        draft.onerror = () => resolve(read.result)
+      }
       read.onerror = () => resolve(null)
     }
   })
@@ -59,18 +124,31 @@ async function loadSaved() {
 function save() {
   if (!database) return
   const tx = database.transaction('visit', 'readwrite')
-  tx.objectStore('visit').put(state, 'active')
+  tx.objectStore('visit').put(state, embeddedVisit || 'active')
   tx.onerror = () => notify('This browser could not save your changes.')
+  publishConversation().catch(() => notify('Audio backup could not be prepared. Keep this visit open and download the recording.'))
 }
 
 async function request(path, data) {
   const body = data instanceof Blob ? data : data === undefined ? undefined : JSON.stringify(data)
-  const response = await fetch(path, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': data instanceof Blob ? data.type : 'application/json' }, body,
+  // The visit id groups this visit's server traces into one Langfuse session (when tracing is on).
+  const visit = state?.id ? { 'X-Visit-Id': state.id } : {}
+  const response = await fetch(path, body === undefined ? { headers: visit } : {
+    method: 'POST', headers: { 'Content-Type': data instanceof Blob ? data.type : 'application/json', ...visit }, body,
   })
   const output = await response.json()
   if (!response.ok) throw new Error(output.error)
   return output
+}
+
+// Best-effort observability reports; they never block or break the visit.
+function report(path, data) {
+  request(path, data).catch(() => {})
+}
+
+// Tell Langfuse whether the consultant kept or changed what the photo model suggested.
+function reportPhotoFeedback(image, signals) {
+  if (image?.review?.traceId && signals.length) report('/api/feedback', { traceId: image.review.traceId, signals })
 }
 
 function notify(message) {
@@ -95,12 +173,12 @@ function showView(target) {
 
 function top() {
   const items = mobile => tabs.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (mobile ? short : label) + '</span></a>').join('')
-  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace">' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
+  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace"><a href="/survey" class="nav-link">' + icon('box') + '<span>Spatial survey ↗</span></a>' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
   $('.mobile-nav').innerHTML = items(true)
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
-  $('#topbar').innerHTML = '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + tabs.find(tab => tab[0] === view)[1] + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
+  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + tabs.find(tab => tab[0] === view)[1] + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
     (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
 }
 
@@ -110,6 +188,7 @@ function render() {
   main.innerHTML = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage })[view]()
   main.setAttribute('aria-busy', 'false')
   updateTimer()
+  tellParent('status', { recording, live: Boolean(liveVoice) })
 }
 
 function cardHead(title, description, aside = '') {
@@ -145,7 +224,7 @@ function overview() {
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
-    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + '</div></div></section>' +
+    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '<a class="btn hero-secondary" href="/survey" target="_blank" rel="noopener">Spatial survey ↗</a>') + '</div></div></section>' +
     (recording ? voiceControls() : '') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
@@ -296,7 +375,45 @@ function showPhotoDetail(id) {
     slots.map(field => '<option value="' + field.id + '"' + (field.id === (suggestions[0] || image.slots?.[0]) ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') + '</select></label>' +
     '<label class="field inline"><input type="checkbox" name="confirmed" required>I can see the requested subject and read the details required by this slot.</label>' +
     '<div class="dialog-actions"><button class="btn primary" type="submit">Confirm and assign</button>' +
-    action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>')
+    action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>' +
+    photoReadingsForm(image))
+}
+
+// Fuse type, board material and the 1.8.0 reading suggested by the photo model. They stay out of the
+// checklist rules until the consultant confirms them here; uncertain values are not pre-filled.
+function photoReadingsForm(image) {
+  const suggestions = photoReadingSuggestions(image)
+  if (!suggestions.length) return ''
+  const confirmed = confirmedPhotoReadings(image)
+  const control = item => photoReadingChoices[item.key]
+    ? '<select name="' + item.key + '"><option value="">Not confirmed</option>' + photoReadingChoices[item.key].map(choice => '<option' + (choice === item.prefill ? ' selected' : '') + '>' + escape(choice) + '</option>').join('') + '</select>'
+    : '<input name="' + item.key + '" inputmode="decimal" placeholder="' + escape(item.level === 'confident' ? '' : 'Read it from the photo') + '" value="' + escape(item.prefill) + '">'
+  return '<form id="photo-readings-form" data-id="' + escape(image.id) + '"><h3>Values read from the photo</h3>' +
+    '<p class="muted">Suggestions only. They feed the checklist rules once you confirm them.</p>' +
+    suggestions.map(item => '<label class="field">' + escape(item.title) + ' <small>' +
+      escape(confirmed[item.key] ? 'Confirmed' : 'Suggested: ' + item.value + ' · ' + Math.round(item.confidence * 100) + '%' + (item.level === 'confident' ? '' : ' · uncertain, check carefully')) +
+      '</small>' + control(item) + '</label>').join('') +
+    '<label class="field inline"><input type="checkbox" name="confirmed" required>I checked these values on the photo.</label>' +
+    '<div class="dialog-actions"><button class="btn primary" type="submit">Confirm values</button></div></form>'
+}
+
+// What the homeowner can still send after the visit, in their words. Only open items they can actually help with.
+const homeownerAsks = {
+  'photo-meter': ['A sharp photo of the electricity meter that shows both the meter number and the 1.8.0 reading', 'Ein scharfes Foto des Stromzählers, auf dem Zählernummer und Zählerstand 1.8.0 zu sehen sind'],
+  'meter-mismatch': ['A photo of each electricity meter in the house, with its meter number and reading', 'Ein Foto von jedem Stromzähler im Haus, mit Zählernummer und Zählerstand'],
+  'photo-fuse': ['A photo of the house connection box with its label readable (please do not open the box)', 'Ein Foto des Hausanschlusskastens, auf dem das Typenschild lesbar ist (bitte den Kasten nicht öffnen)'],
+  'photo-cabinet': ['A photo of the meter cabinet with its door open', 'Ein Foto des Zählerschranks bei geöffneter Tür'],
+  'photo-tile': ['A close-up of a roof tile, or a photo of a spare tile if you have one', 'Eine Nahaufnahme eines Dachziegels oder ein Foto eines Ersatzziegels, falls vorhanden'],
+  person: ['The date of birth of the person named on the electricity contract, for the grid operator registration', 'Das Geburtsdatum der Person, auf die der Stromvertrag läuft, für die Anmeldung beim Netzbetreiber'],
+  timeline: ['When you would like the installation to be finished', 'Bis wann die Anlage installiert sein soll'],
+}
+
+function followUpEmail(de) {
+  const asks = result.actions.map(item => homeownerAsks[item.id]?.[de ? 1 : 0]).filter(Boolean)
+  if (!asks.length) return ''
+  return de
+    ? 'Guten Tag,\n\nvielen Dank für Ihre Zeit beim heutigen Termin. Damit wir die Planung abschließen können, fehlt uns noch:\n\n' + asks.map(ask => '- ' + ask).join('\n') + '\n\nSie können Fotos und Antworten einfach auf diese E-Mail senden.\n\nMit freundlichen Grüßen'
+    : 'Hello,\n\nthank you for your time at today\'s visit. To finish planning your system, we still need:\n\n' + asks.map(ask => '- ' + ask).join('\n') + '\n\nYou can simply reply to this email with photos or answers.\n\nKind regards'
 }
 
 function handover() {
@@ -319,14 +436,33 @@ function handover() {
     de ? translatedGoals.join(', ') || f.customer : f.customer,
     [de ? tileLabels[f.tile.value] || f.tile.value : f.tile.value, f.pitch.value, de ? roofMaterial[f.roof] || f.roof : f.roof].filter(Boolean).join(' · '),
   ]
-  return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="segmented" aria-label="Handover language">' +
-    action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>') +
-    '<div lang="' + language + '"><section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
+  const email = followUpEmail(de)
+  return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="head-actions"><div class="segmented" aria-label="Handover language">' +
+    action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>' +
+    action('print', de ? 'Drucken / PDF' : 'Print / PDF', 'printer', 'outline') + '</div>') +
+    '<div lang="' + language + '">' + spatialHandover() + '<section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
     '<dl class="brief">' + brief.map((value,i) => '<div><dt>' + labels[i] + '</dt><dd>' + escape(value || fallback) + '</dd></div>').join('') +
     (f.wallboxLocation ? '<div><dt>' + (de ? 'Stellplatz zum Laden' : 'Parking for charging') + '</dt><dd>' + escape(f.wallboxLocation) + '</dd></div>' : '') + '</dl></section>' +
     '<div class="handover-grid">' + [[risks,3], [pending,4]].map(([list,i]) => '<section class="panel handover-card"><h2>' + labels[i] + '</h2>' +
       (list.length ? list.map(item => '<div class="summary-row"><div class="row-title"><b>' + escape(item.title[language]) + '</b>' + orderTag(item, language) + '</div><p>' + escape(item.description[language]) + '</p></div>').join('') : '<p class="muted">' + (de ? 'Keine offenen Punkte.' : 'No open items.') + '</p>') + '</section>').join('') +
-    '</div><section class="panel handover-card"><h2>' + labels[5] + '</h2>' + (result.promises.length ? result.promises.map(evidence).join('') : '<p class="muted">' + (de ? 'Keine Zusagen erfasst.' : 'No commitments captured.') + '</p>') + '</section></div>'
+    '</div><section class="panel handover-card"><h2>' + labels[5] + '</h2>' + (result.promises.length ? result.promises.map(evidence).join('') : '<p class="muted">' + (de ? 'Keine Zusagen erfasst.' : 'No commitments captured.') + '</p>') + '</section>' +
+    (email ? '<section class="panel handover-card follow-up"><h2>' + (de ? 'Nachfrage an die Kundschaft (Entwurf)' : 'Follow-up to the homeowner (draft)') + '</h2>' +
+      '<p class="muted">' + (de ? 'Nur ein Entwurf: Prüfen und selbst versenden. Es wird nichts automatisch verschickt.' : 'A draft only: check it and send it yourself. Nothing is sent automatically.') + '</p>' +
+      '<textarea class="email-draft" readonly rows="' + (email.split('\n').length + 1) + '" aria-label="' + (de ? 'E-Mail-Entwurf' : 'Email draft') + '">' + escape(email) + '</textarea>' +
+      '<div class="dialog-actions">' + action('copy-email', de ? 'Entwurf kopieren' : 'Copy draft', 'copy', 'outline') + '</div></section>' : '') + '</div>'
+}
+
+function spatialHandover() {
+  if (!state.spatial) return ''
+  const { floors, devices, completedAt } = state.spatial
+  return '<section class="panel handover-card"><h2>Room and meter evidence</h2><p class="muted">' + (completedAt ? 'Spatial evidence confirmed · ' + escape(completedAt) : 'Spatial evidence incomplete — review Departure check before leaving.') + '</p>' +
+    floors.map(floor => '<h3>' + escape(floor.name) + '</h3>' + floor.rooms.map(room => '<div class="summary-row"><b>' + escape(room.name) + '</b> · ' + escape(room.walk) +
+      devices.filter(d => d.roomId === room.id).map(device => '<p>' + escape(device.name) + ' · position ' + (device.positionConfirmed ? 'confirmed' : 'unconfirmed') +
+        ' · pin ' + Math.round(device.x * 100) + '%, ' + Math.round(device.y * 100) + '%</p>' + ['cabinet','meter'].map(kind => {
+          const photo = device.photos[kind]
+          return photo ? '<figure><img style="max-width:220px;max-height:160px" src="' + escape(photo.url) + '" alt="' + escape(device.name + ' ' + kind) + '"><figcaption>' + escape(kind) + ' · ' + (photo.confirmedAt ? 'Human confirmed' : 'Needs confirmation') +
+            (photo.values ? ' · serial ' + escape(photo.values.serial) + ' · 1.8.0 ' + escape(photo.values.reading) + ' kWh' : '') + '</figcaption></figure>' : '<p>' + kind + ': missing</p>'
+        }).join('')).join('') + '</div>').join('')).join('') + '</section>'
 }
 
 function evaluationPage() {
@@ -335,7 +471,8 @@ function evaluationPage() {
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!report ? '<p class="empty">Loading the visit suite…</p>' : '<div class="handover-grid">' +
     report.suites.map(suite => '<section class="panel handover-card"><h2>' + escape(suite.label) + '</h2><p class="metric">' +
-      Math.round(100 * suite.correct / suite.fields) + '%</p><p class="muted">' + suite.correct + ' / ' + suite.fields + ' field checks across ' + suite.visits + ' visits</p><h3>Confidence calibration</h3>' +
+      Math.round(100 * suite.correct / suite.fields) + '%</p><p class="muted">' + suite.correct + ' / ' + suite.fields + (suite.real ? ' answer and flag checks' : ' field checks') + ' across ' + suite.visits + ' visit' + (suite.visits === 1 ? '' : 's') + '</p>' +
+      (suite.real && !modelEvaluation ? '<p class="muted">Local rules only. Answers stated only in conversation need the model: run the model evaluation.</p>' : '') + '<h3>Confidence calibration</h3>' +
       '<div class="chart-key"><i></i> Predicted <i></i> Observed</div>' +
       suite.calibration.map(bin => '<div class="chart-row"><span>' + Math.round(bin.min * 100) + '–' + Math.round(bin.max * 100) + '% · n=' + bin.count + '</span><div><div class="bar predicted" style="--width:' + (bin.predicted * 100) + '%">' + Math.round(bin.predicted * 100) + '%</div><div class="bar observed" style="--width:' + (bin.observed * 100) + '%">' + Math.round(bin.observed * 100) + '%</div></div></div>').join('') +
       (suite.misses.length ? '<details><summary>' + suite.misses.length + ' missed field' + (suite.misses.length === 1 ? '' : 's') + '</summary><ul>' +
@@ -418,17 +555,34 @@ async function startRecording() {
     const chunks = []
     askedQuestions.clear()
     setupVoiceMonitor(stream, id, language)
-    media.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data) })
+    let checkpointAt = 0
+    media.addEventListener('dataavailable', event => {
+      if (!event.data.size) return
+      chunks.push(event.data)
+      if (database && media.state !== 'inactive' && Date.now() - checkpointAt >= 5000) {
+        checkpointAt = Date.now()
+        const tx = database.transaction('visit', 'readwrite')
+        tx.objectStore('visit').put({ id, name: 'Recovered visit recording', filename: 'recovered-visit.' + (media.mimeType.includes('mp4') ? 'm4a' : 'webm'), language,
+          duration: Math.round((Date.now() - startedAt) / 1000), audio: new Blob(chunks, { type: media.mimeType }), status: 'pending',
+          error: 'Recovered after recording was interrupted. Review or download this audio before continuing.' }, 'draft:' + (embeddedVisit || 'active'))
+        tx.onerror = () => notify('Audio recovery checkpoint failed. Stop and download your recording before leaving.')
+      }
+    })
     media.addEventListener('stop', async () => {
+      recording = false
+      liveVoice?.voice.close()
+      try { recognition?.stop() } catch {}
+      recognition = null; clearInterval(timer); closeVoiceMonitor()
       stream.getTracks().forEach(track => track.stop())
       const audio = new Blob(chunks, { type: media.mimeType || chunks[0]?.type || 'audio/webm' })
       if (state.id !== visitId) return
       busy = ''
       if (audio.size) await addRecording(audio, { id, language, duration: Math.round((Date.now() - startedAt) / 1000) })
       else { render(); notify('The microphone did not produce an audio recording.') }
+      if (database && audio.size) database.transaction('visit', 'readwrite').objectStore('visit').delete('draft:' + (embeddedVisit || 'active'))
     })
     startedAt = Date.now()
-    media.start()
+    media.start(1000)
     recording = true
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (live && Recognition) {
@@ -653,6 +807,7 @@ function startLiveVoice() {
   try {
     live.voice = realtimeVoice({
       stream: voiceMonitor.stream,
+      visitId: state.id,
       language: voiceMonitor.language,
       onEvent: event => handleLiveEvent(live, event),
       onClose: reason => {
@@ -679,9 +834,9 @@ function startLiveVoice() {
   void live.voice.connect()
 }
 
-function appendLiveLine(speaker, text, timeSeconds) {
+function appendLiveLine(speaker, text, timeSeconds, properties = {}) {
   if (!recording || !voiceMonitor || !text?.trim()) return
-  state.segments = [...state.segments, { recordingId: voiceMonitor.recordingId, provisional: true, speaker, text: text.trim(), timeSeconds }]
+  state.segments = [...state.segments, { recordingId: voiceMonitor.recordingId, provisional: true, speaker, text: text.trim(), timeSeconds, ...properties }]
   state.extracted = null
   save()
 }
@@ -703,11 +858,11 @@ function scheduleLiveQuestion(live, delay = 800) {
       if (!question) return render()
     }
     const language = voiceMonitor.language === 'de' ? 'German' : 'English'
-    const instructions = 'In ' + language + ', ask this single checklist question aloud and then stop: ' + question.text + ' Do not answer it yourself, narrate, or make promises. Treat previous conversation as context only.'
+    const instructions = 'In ' + language + ', read only this single checklist question aloud and stop: ' + question.text + ' No preamble, introduction, acknowledgement or answer. Do not make promises. Treat previous conversation as context only.'
     const requestId = uuid()
-    const sent = live.voice.send({ type: 'response.create', response: { instructions, max_output_tokens: 160, metadata: { visit_question: requestId } } })
+    const sent = live.voice.send({ type: 'response.create', response: { instructions, max_output_tokens: 512, metadata: { visit_question: requestId } } })
     if (!sent) { render(); return notify('Live voice is not ready to speak.') }
-    live.turn = { question, requestId, time: (Date.now() - startedAt) / 1000 }
+    live.turn = { question, requestId, instructions, time: (Date.now() - startedAt) / 1000 }
     live.cooldownUntil = Date.now() + 10_000
     live.turnTimer = setTimeout(() => {
       if (liveVoice !== live || !live.turn) return
@@ -735,6 +890,8 @@ function finishLiveTurn(live, played) {
     askedQuestions.add(turn.question.id)
     live.lastQuestion = { id: turn.question.id, text: turn.text }
     appendLiveLine('Copilot', turn.text, turn.time)
+  } else if (turn.text) {
+    appendLiveLine('Copilot', turn.text, turn.time, { interrupted: true })
   }
   live.turn = null
 }
@@ -758,6 +915,7 @@ function handleLiveEvent(live, event) {
       break
     case 'input_audio_buffer.speech_started':
       clearTimeout(live.timer)
+      if (live.turn) cancelLiveQuestion(live)
       live.hearing = true
       live.starts.set(event.item_id, (Date.now() - startedAt) / 1000)
       break
@@ -784,6 +942,7 @@ function handleLiveEvent(live, event) {
         clearTimeout(live.captionTimer)
       }
       if (event.transcript?.trim()) {
+        report('/api/live-turn', { kind: 'transcript', model: 'gpt-transcribe', text: event.transcript, usage: event.usage, status: 'completed' })
         live.lastText = event.transcript
         appendLiveLine('Unidentified speaker', event.transcript, live.starts.get(event.item_id) ?? (Date.now() - startedAt) / 1000)
         result = review(boot.fields, state)
@@ -797,13 +956,24 @@ function handleLiveEvent(live, event) {
       if (live.turn?.requestId === event.response.metadata?.visit_question) live.turn.id = event.response.id
       break
     case 'response.output_audio_transcript.done':
-      if (live.turn?.id === event.response_id) live.turn.text = event.transcript
+    case 'response.output_audio_transcript.delta':
+      if (live.turn?.id === event.response_id) {
+        live.turn.transcripts ||= new Map()
+        const key = event.item_id || 'speech'
+        live.turn.transcripts.set(key, event.type.endsWith('.done') ? event.transcript : (live.turn.transcripts.get(key) || '') + event.delta)
+        live.turn.text = [...live.turn.transcripts.values()].join(' ')
+      }
       break
     case 'response.done':
       if (!live.turn || live.turn.id !== event.response.id) return
       live.turn.done = true
       live.turn.text ||= event.response.output?.flatMap(item => item.content || []).find(part => part.type === 'output_audio')?.transcript
-      if (event.response.status !== 'completed') finishLiveTurn(live, false)
+      report('/api/live-turn', { kind: 'question', model: boot.realtime.model, instructions: live.turn.instructions, text: live.turn.text,
+        usage: event.response.usage, status: event.response.status, questionId: live.turn.question.id })
+      if (event.response.status !== 'completed') {
+        if (event.response.status === 'incomplete') notify('Copilot response was incomplete. Read the question on screen or request it again.')
+        finishLiveTurn(live, false)
+      }
       break
     case 'output_audio_buffer.stopped':
     case 'output_audio_buffer.cleared':
@@ -866,6 +1036,13 @@ async function addPhoto(file, expected) {
         ? { status: 'retake', slots: [], quality }
         : { status: 'unavailable', slots: [], quality: [unavailablePhotoReview] },
     }
+    const label = labelByFile[file.name]
+    if (!boot.visionAvailable && label) {
+      // Offline stand-in for the vision model: our hand-written labels for the Reonic challenge photos,
+      // used only when the upload keeps its original file name. Treated like the demo's labelled examples.
+      Object.assign(image, { sample: true, labelled: true, role: label.role || expected, facts: label.facts, slotTitles: label.slots, quality: [...quality, ...label.quality] })
+      delete image.review
+    }
     if (boot.visionAvailable && !quality.length) {
       try {
         image.review = await request('/api/analyze-photo', { image: url, expected: expected || null })
@@ -905,6 +1082,7 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]')
   if (!button || button.disabled || !boot) return
   const { action: kind, id, role: photoRole } = button.dataset
+  if (kind === 'spatial') tellParent('space')
   if (kind === 'close') dialog.close()
   if (kind === 'new') {
     if (recording || busy) return notify('Finish the current capture first.')
@@ -1008,7 +1186,7 @@ document.addEventListener('click', async event => {
     const item = result.actions.find(item => item.id === id)
     if (!item) return
     if (item.photoId) return showPhotoDetail(item.photoId)
-    modal(escape(item.title.en), '<p class="muted">' + escape(item.description.en) + '</p>' + orderTag(item) + evidence(item.evidence) +
+    modal(escape(item.title.en), '<p class="muted">' + escape(item.description.en) + '</p>' + orderTag(item) + evidence(item.evidence) + evidence(item.also) +
       '<div class="dialog-actions">' + (item.role ? action('guide','View photo guide','image','primary','data-role="' + item.role + '"') : action('confirm','Mark reviewed','check','primary','data-id="' + escape(id) + '"')) +
       (item.id === 'timeline' || item.id === 'person' ? action('transcript','Open transcript','file-text','outline') : '') + '</div>')
   }
@@ -1034,6 +1212,17 @@ document.addEventListener('click', async event => {
     render()
     document.querySelector('[data-action="' + kind + '"]')?.focus()
   }
+  if (kind === 'print') window.print()
+  if (kind === 'copy-email') {
+    const draft = document.querySelector('.email-draft')
+    try {
+      await navigator.clipboard.writeText(draft.value)
+      notify(language === 'de' ? 'Entwurf kopiert.' : 'Draft copied.')
+    } catch {
+      draft.select()
+      notify(language === 'de' ? 'Text markiert: mit Strg/Cmd+C kopieren.' : 'Text selected: copy it with Ctrl/Cmd+C.')
+    }
+  }
   if (kind === 'en' || kind === 'de') {
     language = kind
     render()
@@ -1049,6 +1238,7 @@ document.addEventListener('click', async event => {
         '<label class="field">Answer<select name="value"><option value="">Use extracted evidence</option>' + options.map(option => '<option' + (field.values.includes(option) ? ' selected' : '') + '>' + escape(option) + '</option>').join('') + '</select></label>' :
         '<label class="field">Answer<textarea name="value" rows="3">' + escape(field.values[0]) + '</textarea></label>'
     modal('Correct ' + escape(field.title.toLowerCase()), '<form id="edit-form" data-id="' + id + '">' + control +
+      (field.title === 'Roof pitch' ? '<label class="field">Pitch source<select name="pitchSource" required><option value="">Choose source</option><option value="plan">Building plan</option><option value="measurement">Consultant measurement</option></select></label><label class="field">Plan reference or measurement note<input name="pitchReference" required maxlength="300" placeholder="e.g. roof plan sheet 2, or inclinometer measurement"></label><p class="muted">Leave pitch empty when you only have an angled photo.</p>' : '') +
       '<div class="dialog-actions"><button class="btn primary">Save correction</button>' + (state.edits[id] ? action('reset-edit','Use extracted answer',null,'outline','data-id="' + id + '"') : '') + '</div></form>')
   }
   if (kind === 'reset-edit') {
@@ -1078,6 +1268,10 @@ document.addEventListener('submit', async event => {
   }
   if (form.id === 'edit-form') {
     const values = data.getAll('value').map(value => value.trim()).filter(Boolean)
+    if (result.items.find(item => item.id === form.dataset.id)?.title === 'Roof pitch' && values.length) {
+      if (!['plan','measurement'].includes(data.get('pitchSource')) || !String(data.get('pitchReference') || '').trim()) return notify('Roof pitch needs a plan reference or a measurement note.')
+      state.roofPitch = { value: values[0], source: data.get('pitchSource'), reference: String(data.get('pitchReference')).trim() }
+    }
     if (values.length) state.edits[form.dataset.id] = values
     else delete state.edits[form.dataset.id]
     save()
@@ -1089,6 +1283,25 @@ document.addEventListener('submit', async event => {
     const slot = data.get('slot')
     if (!image || !data.has('confirmed') || !boot.fields.some(field => field.id === slot && field.type === 'Image')) return
     image.confirmedSlots = [slot]
+    reportPhotoFeedback(image, [{ name: 'photo_slot_overridden', value: !image.review?.slots?.includes(slot), key: 'slot',
+      comment: 'model: ' + (image.review?.status || 'none') + ' ' + (image.review?.role || '') + '; consultant chose ' + (boot.fields.find(field => field.id === slot)?.title || slot) }])
+    save()
+    dialog.close()
+    render()
+  }
+  if (form.id === 'photo-readings-form') {
+    const image = state.photos.find(photo => photo.id === form.dataset.id)
+    if (!image || !data.has('confirmed')) return
+    const readings = {}
+    for (const { key } of photoReadingSuggestions(image)) {
+      const value = readingValue(key, data.get(key))
+      if (value) readings[key] = value
+    }
+    image.confirmedReadings = readings
+    reportPhotoFeedback(image, photoReadingSuggestions(image).map(({ key, value }) => ({
+      name: 'photo_reading_corrected', value: readings[key] !== value, key,
+      comment: key + ': suggested ' + value + ', consultant ' + (readings[key] ? 'entered ' + readings[key] : 'left it empty'),
+    })))
     save()
     dialog.close()
     render()
@@ -1146,8 +1359,13 @@ window.addEventListener('hashchange', () => {
 
 try {
   boot = await request('/api/bootstrap')
-  state = await loadSaved() || blank(true)
+  state = await loadSaved() || blank(!embeddedVisit)
+  if (embeddedVisit) {
+    document.body.classList.add('embedded-visit')
+    tellParent('ready')
+  }
   state.recordings ||= []
+  if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
   render()
   if (view === 'evaluation') loadEvaluation()
 } catch (error) {

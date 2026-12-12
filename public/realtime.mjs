@@ -1,5 +1,5 @@
 // The browser owns the WebRTC connection. The caller owns the microphone and recording.
-export function realtimeVoice({ stream, language, onEvent, onClose, onSpeakerBlocked }) {
+export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onSpeakerBlocked }) {
   const peer = new RTCPeerConnection()
   const data = peer.createDataChannel('oai-events')
   const abort = new AbortController()
@@ -26,6 +26,7 @@ export function realtimeVoice({ stream, language, onEvent, onClose, onSpeakerBlo
     clearTimeout(sessionTimer)
     clearTimeout(connectTimer)
     abort.abort()
+    window.removeEventListener('pagehide', pageHidden)
     hangUp(sessionId)
     data.close()
     peer.close()
@@ -33,6 +34,8 @@ export function realtimeVoice({ stream, language, onEvent, onClose, onSpeakerBlo
     audio.remove()
     onClose(reason)
   }
+  const pageHidden = () => close('The visit page closed.')
+  window.addEventListener('pagehide', pageHidden)
 
   async function play() {
     if (audio.srcObject) await audio.play()
@@ -72,7 +75,7 @@ export function realtimeVoice({ stream, language, onEvent, onClose, onSpeakerBlo
       const offer = await peer.createOffer()
       await peer.setLocalDescription(offer)
       const response = await fetch('/api/realtime/session', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(visitId ? { 'X-Visit-Id': visitId } : {}) },
         body: JSON.stringify({ sdp: peer.localDescription.sdp, language }), signal: abort.signal,
       })
       const result = await response.json()

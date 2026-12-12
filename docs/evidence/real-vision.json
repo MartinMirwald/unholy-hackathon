@@ -1,0 +1,24 @@
+[
+  {
+    "fixture": "provided fictional challenge photo 35",
+    "http": 200,
+    "durationMs": 2112,
+    "result": {
+      "status": "retake",
+      "reason": "Can you shift the camera angle to remove the glare and retake the photo? Show the serial number, register 1.8.0 and its reading in the same frame.",
+      "serial": null,
+      "reading": null
+    }
+  },
+  {
+    "fixture": "provided fictional challenge photo 11",
+    "http": 200,
+    "durationMs": 2167,
+    "result": {
+      "status": "retake",
+      "reason": "Can you retake the photo with the subject unobstructed? Show the serial number, register 1.8.0 and its reading in the same frame.",
+      "serial": null,
+      "reading": null
+    }
+  }
+]

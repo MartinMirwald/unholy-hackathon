@@ -1,16 +1,18 @@
-import { photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
+import { confirmedPhotoReadings, photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
+import { meterReading, parseNumber, sameReading } from './numbers.mjs'
+import { photoLabels } from './photo-labels.mjs'
 
 const line = (timeSeconds, speaker, text) => ({ timeSeconds, speaker, text })
 const bilingual = (en, de) => ({ en, de })
 const source = (kind, label, extra = {}) => ({ kind, label, ...extra })
 
 export const guide = {
-  cabinet: { image: 19, field: 'Photos of the meter cabinet', title: 'Meter cabinet', hint: 'Photograph the full cabinet straight on with its normal access door open. Keep the meters, breakers and layout visible. Leave sealed covers in place.' },
-  fuse: { image: 20, field: 'Photo of the service connection box', title: 'Service connection box', hint: 'Use the example for label framing. Photograph the whole enclosure and any labels visible from normal access. Leave covers in place and flag a hidden rating for confirmation.' },
+  cabinet: { image: 19, field: 'Photos of the meter cabinet', title: 'Meter cabinet', hint: 'Photograph the full cabinet straight on with its normal access door open. Keep the meters, breakers and layout visible. If the main switch rating is readable without removing a cover, add a close-up of it. Leave sealed covers in place.' },
+  fuse: { image: 20, field: 'Photo of the service connection box', title: 'Service connection box', hint: 'Use the example for label framing. Photograph the whole enclosure and any labels visible from normal access. The rating label (for example 3 × 35 A) should be sharp. The box is sealed by the grid operator: never open it, and flag a hidden rating for confirmation.' },
   meter: { image: 11, field: 'Photo of meter 1.8.0 (readable meter number and reading)', title: 'Electricity meter', hint: 'The example shows how to frame the 1.8.0 reading. Widen the shot enough to include the meter serial number, and check that both are sharp and glare-free.' },
   tile: { image: 0, field: 'Photo of a roof tile', title: 'Roof tile', hint: 'Get a close-up from a safe location, with the profile and lower edge visible. A spare tile is useful if available.' },
   roof: { image: 15, field: 'Photos of the roof surfaces', title: 'Roof overview', hint: 'Show the full roof plane from a safe vantage point. Include obstructions and take a second angle if possible.' },
-  heating: { image: 31, field: 'Photos of the current heating system', title: 'Heating system', hint: 'Include the heat source, visible tank and its connections. Add a readable nameplate photo where accessible.' },
+  heating: { image: 39, field: 'Photos of the current heating system', title: 'Heating system', hint: 'Include the heat source, visible tank and its connections. Add a readable nameplate photo where accessible.' },
 }
 
 const photo = (id, role, facts = {}, quality = []) => ({ id: 'sample-' + id, name: guide[role].title, role, url: '/photo/' + id, facts, quality, sample: true })
@@ -42,9 +44,19 @@ export const demo = {
   ],
 }
 
+// A challenge photo with our hand-written labels (see photo-labels.mjs), standing in for the vision model offline.
+export function labelledPhoto(index) {
+  const label = photoLabels[index]
+  if (!label) return null
+  return {
+    id: 'label-' + index, name: guide[label.role]?.title || label.slots[0] || 'Site photo', role: label.role,
+    url: '/photo/' + index, facts: label.facts, quality: label.quality, slotTitles: label.slots, sample: true,
+  }
+}
+
 export const retakes = {
   cabinet: oldCabinet, fuse: photo(20, 'fuse', { fuseRating: '3 × 35 A' }), meter: demoMeter,
-  tile: beaverTile, roof: housePhoto, heating: photo(31, 'heating'),
+  tile: beaverTile, roof: housePhoto, heating: photo(39, 'heating', { heating: 'Gas', hotWater: 'Hot water storage tank' }),
 }
 
 const titleToKey = {
@@ -52,8 +64,14 @@ const titleToKey = {
   'How is hot water supplied?': 'hotWater', 'When should the project be carried out?': 'timeline',
   'Desired system size in kWp': 'desired', 'Other customer wishes': 'customer',
   'Existing PV system (incl. balcony solar)': 'existingPV',
+  'Meter change needed?': 'meterChange',
 }
-const virtual = new Set(['annual','desired','wallbox','wallboxLocation','customer','house','timeline','roofRisk','material','tile'])
+const virtual = new Set(['annual','desired','wallbox','wallboxLocation','customer','house','timeline','roofRisk','material','tile','meterReading'])
+// Facts a photo can report that are not checklist fields themselves; rules turn them into answers and flags.
+const photoOnly = ['tile','material','roofRisk','fuseRating','fuseType','board','meterType','meterReading','halfTimbered','hotWater','heating']
+// When sources disagree, show the answer from the most direct source first; the disagreement stays a conflict.
+const rank = { manual: 4, photo: 3, rule: 2, transcript: 1 }
+const byPrecedence = (a, b) => (rank[b.evidence?.kind] || 0) - (rank[a.evidence?.kind] || 0) || b.confidence - a.confidence
 const normalized = value => String(value).toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim()
 const same = (a, b) => normalized(a) === normalized(b)
 const time = seconds => String(Math.floor((seconds || 0) / 60)).padStart(2, '0') + ':' + String(Math.floor((seconds || 0) % 60)).padStart(2, '0')
@@ -83,7 +101,7 @@ function offlineTranscript(segments) {
   for (const [index, segment] of segments.entries()) {
     if (segment.speaker === 'Copilot') continue
     const t = normalized(segment.text)
-    const add = (key, value, confidence = .85) => cues.push({ key, values: [value], index, confidence })
+    const add = (key, value, confidence = .85, extra = {}) => cues.push({ key, values: [value], index, confidence, ...extra })
     if (/detached house|terraced house|semi-detached/.test(t)) add('house', t.match(/semi-detached(?: house)?|detached house|terraced house/)[0])
     if (/\b(?:want|would like|interested in|looking at|thinking about)\b/.test(t) && /\b(solar|pv|battery|heat pump|wall\s?box)\b/.test(t)) add('customer', segment.text, .8)
     if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
@@ -95,19 +113,23 @@ function offlineTranscript(segments) {
     if (/\b(?:no|not have any|never had)\s+(?:existing\s+)?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'No', .9)
     else if (/\b(?:already have|there (?:are|is) (?:some |an? )?existing)\s+(?:some |an? )?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'Yes', .9)
     const annual = t.match(/([0-9][0-9,. ]{2,7})\s*kwh\b/)
-    if (annual && /last year|annual|per year|a year/.test(t)) add('annual', annual[1].replace(/\D/g, ''), .95)
+    if (annual && /last year|annual|per year|a year|pro jahr|im jahr|letztes jahr/.test(t)) add('annual', String(parseNumber(annual[1], /kwh im|pro jahr|letztes jahr/.test(t) ? 'de' : 'en')), .95)
+    const reading = meterReading(segment.text)
+    if (reading?.register === '1.8.0') add('meterReading', String(reading.value), .85)
     if (/twenty-seven hundred kilowatt hours/.test(t)) add('annual', '2700', .85)
     const desired = t.match(/\b(\d+\s*-\s*\d+)\s*kwp\b/)
     if (desired) add('desired', desired[1].replace(/\s/g, ''), .95)
     const pitch = t.match(/\b(?:roof )?pitch\s*(?:of|is|at|:)?\s*(\d{1,2})\s*(?:degrees?|°)/) ||
       t.match(/\bdachneigung\s*(?:beträgt|ist|von|:)?\s*(\d{1,2})\s*(?:grad|°)/)
-    if (pitch) add('pitch', pitch[1] + '°', .95)
-    if (/instantaneous (?:water )?heater|on-demand water heater/.test(t)) add('hotWater', 'Instantaneous water heater')
-    if (/\bhot water (?:storage )?tank\b/.test(t) && !/\b(?:no|without|need|new)\b[^.]*hot water (?:storage )?tank/.test(t)) add('hotWater', 'Hot water storage tank')
+    if (pitch && /\b(?:plan|drawing|measur\w*|inclinometer|bauplan|gemessen|messung)\b/.test(t)) add('pitch', pitch[1] + '°', .95)
+    // "There is no hot water tank" makes the heater the complete answer, so a tank photo becomes a conflict.
+    const noTank = /\b(?:no|without(?: a)?) (?:hot water )?(?:storage )?tank\b/.test(t)
+    if (/instantaneous (?:water )?heater|on-demand water heater/.test(t)) add('hotWater', 'Instantaneous water heater', .85, noTank ? { exclusive: true } : {})
+    if ((/\bhot water (?:storage )?tank\b/.test(t) || /\bhot water\b[^.?]*\b(?:from|in) (?:this|the|a) tank\b/.test(t)) && !/\b(?:no|without|need|new)\b[^.]*hot water (?:storage )?tank/.test(t) && !/\bgoes into\b/.test(t)) add('hotWater', 'Hot water storage tank')
     if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
     const timeline = t.match(/\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/)
     if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
-    else if (/^(?:ideally[,]? )?(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
+    else if (/\b(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
     if (/\bfrankfurt pan tiles?\b/.test(t)) add('tile', 'Frankfurt pan tile', .9)
     else if (/\bbeaver tails?\b/.test(t) && !/aren.t|\bnot\b/.test(t)) add('tile', 'Beaver tail', /\bthink\b|\bmaybe\b/.test(t) ? .65 : .85)
     const consultant = /^(consultant|speaker 1)$/i.test(segment.speaker)
@@ -128,12 +150,12 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   const byId = new Map(fields.map(field => [field.id, field]))
   const offline = offlineTranscript(segments)
   const transcriptCues = extracted ? (extracted.facts || []).map(fact => ({ ...fact, key: fact.id, index: fact.segment })) : offline.cues
-  for (const { key, index, values, confidence } of transcriptCues) {
+  for (const { key, index, values, confidence, exclusive } of transcriptCues) {
     const segment = segments[index]
     const field = byId.get(key)
     if (!segment || !values?.length || (!field && !Object.values(titleToKey).includes(key) && !virtual.has(key))) continue
     if (field && (!['Radio','Checkbox','Freetext'].includes(field.type) || /date of birth/i.test(field.title))) continue
-    const observation = candidate(values, transcriptSource(segment, index), confidence)
+    const observation = { ...candidate(values, transcriptSource(segment, index), confidence), exclusive }
     add(key, observation)
     if (field && titleToKey[field.title]) add(titleToKey[field.title], observation)
   }
@@ -141,16 +163,33 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     const labeledExample = image.sample && !image.quality?.length
     const evidence = source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : ''), { url: image.url })
     const matching = labeledExample && !image.confirmedSlots?.length
-      ? fields.filter(field => field.type === 'Image' && field.title === guide[image.role]?.field).map(field => field.id)
+      ? fields.filter(field => field.type === 'Image' && (field.title === guide[image.role]?.field || image.slotTitles?.includes(field.title))).map(field => field.id)
       : reviewedPhotoSlots(image)
     for (const id of matching) {
       if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], evidence, .95))
     }
     if (labeledExample) for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
+    // Live uploads: fuse type, board material and the 1.8.0 reading count only once a person confirmed them.
+    const readings = Object.entries(confirmedPhotoReadings(image))
+    const readingEvidence = source('photo', image.name + ' · Consultant confirmed reading', { url: image.url })
+    for (const [key, value] of readings) add(key, candidate([value], readingEvidence, .9))
   }
 
+  // Electrical and building rules (ported from the Python prototype). They add answers with the
+  // deciding photo as evidence, so the planner sees why, and they never overrule a correction.
+  const photoFact = (key, pattern) => (all.get(key) || []).find(item => item.evidence?.kind === 'photo' && pattern.test(String(item.values[0])))
+  const ruled = (fact, note) => ({ ...fact.evidence, label: fact.evidence.label + ' · rule: ' + note })
+  const screw = photoFact('fuseType', /screw/i), wood = photoFact('board', /wood/i)
+  const breakers = photoFact('fuseType', /^circuit/i), ferraris = photoFact('meterType', /ferraris/i)
+  if (screw || wood) {
+    const reasons = [screw && 'screw-in fuses', wood && 'meters on a wooden board'].filter(Boolean).join(', ')
+    add('cabinet', candidate(['Yes'], ruled(screw || wood, reasons), .8))
+  } else if (breakers) add('cabinet', candidate(['No'], ruled(breakers, 'modern cabinet with circuit breakers'), .7))
+  else if (ferraris) add('cabinet', candidate(['Not sure'], ruled(ferraris, 'old meter, cabinet not clearly outdated'), .6))
+  if (ferraris) add('meterChange', candidate(['Yes'], ruled(ferraris, 'rotating-disc meters are replaced when PV or a heat pump is registered'), .7))
+
   const promiseIndices = extracted ? extracted.promises.map(promise => promise.segment) : offline.promises
-  const promises = [...new Set(promiseIndices)].filter(index => segments[index]).map(index => transcriptSource(segments[index], index))
+  const promises = [...new Set(promiseIndices)].filter(index => segments[index] && segments[index].speaker !== 'Copilot').map(index => transcriptSource(segments[index], index))
   const explain = (field, candidates) => {
     const valid = candidates.map(observation => {
       const choices = field.parts?.map(option => option.text)
@@ -159,15 +198,23 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
         : observation.values
       return { ...observation, values: field.type === 'Radio' ? values.slice(0,1) : values }
     }).filter(observation => observation.values.length)
-    const sorted = [...valid].sort((a,b) => b.confidence - a.confidence)
+    const sorted = [...valid].sort(byPrecedence)
     const best = sorted[0]
     if (!best) return { status: 'missing', values: [], evidence: [], confidence: null }
-    const values = field.type === 'Image' ? [...new Set(sorted.map(item => item.values[0]))] : best.values
-    const sets = new Set(sorted.map(item => item.values.map(normalized).sort().join('|')))
-    const status = field.type !== 'Image' && sets.size > 1 ? 'conflict' : best.confidence < .65 ? 'needs human' : 'filled'
+    let values = field.type === 'Image' ? [...new Set(sorted.map(item => item.values[0]))] : best.values
+    const key = item => item.values.map(normalized).sort().join('|')
+    let disagree = new Set(sorted.map(key)).size > 1
+    if (field.type === 'Checkbox') {
+      // Several boxes can be true (a tank downstairs, a heater in the attic): combine them,
+      // unless someone said their answer is the whole story ("there is no tank").
+      values = [...new Set(sorted.flatMap(item => item.values))]
+      const union = values.map(normalized).sort().join('|')
+      disagree = sorted.some(item => item.exclusive && key(item) !== union)
+    }
+    const status = field.type !== 'Image' && disagree ? 'conflict' : best.confidence < .65 ? 'needs human' : 'filled'
     return { status, values, evidence: [...new Map(sorted.map(item => [JSON.stringify(item.evidence), item.evidence])).values()], confidence: best.confidence }
   }
-  const value = key => all.get(key)?.slice().sort((a,b) => b.confidence - a.confidence)[0]?.values[0]
+  const value = key => all.get(key)?.slice().sort(byPrecedence)[0]?.values[0]
   const personIndex = extracted ? extracted.personCheck : offline.personCheck
   const person = personIndex >= 0 ? segments[personIndex] : null
   for (const field of fields) {
@@ -233,6 +280,23 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   const desired = Number(value('desired')?.match(/\d+(?:\.\d+)?/)?.[0])
   if (annual > 0 && annual < 3500 && desired >= 10) addAction('sizing', 6, bilingual('Review proposed PV size','Geplante PV-Größe prüfen'), bilingual(annual.toLocaleString('en') + ' kWh/year and ' + value('desired') + ' kWp discussed. Check future heat pump, EV and export assumptions.', annual.toLocaleString('de') + ' kWh/Jahr und ' + value('desired') + ' kWp besprochen. Wärmepumpe, E-Auto und Einspeisung berücksichtigen.'), { when: 'planner', icon: 'chart-no-axes-column-increasing', evidence: all.get('desired')?.[0]?.evidence })
   if (!value('timeline')) addAction('timeline', 7, bilingual('Ask about the project timeline','Nach dem Projektzeitplan fragen'), bilingual('When would you like the installation completed?', 'Wann soll die Anlage fertig installiert sein?'), { when: 'now', icon: 'message-circle' })
+  const spoken = (all.get('meterReading') || []).filter(item => item.evidence?.kind === 'transcript')
+  const shown = (all.get('meterReading') || []).filter(item => item.evidence?.kind === 'photo')
+  if (spoken.length && shown.length && !shown.some(a => spoken.some(b => sameReading(parseNumber(a.values[0], 'en'), parseNumber(b.values[0], 'en'))))) {
+    const fmt = v => (parseNumber(v, 'en') ?? v).toLocaleString('en'), fmtDe = v => (parseNumber(v, 'en') ?? v).toLocaleString('de')
+    const said = spoken[0], photoValue = shown[0]
+    addAction('meter-mismatch', 3, bilingual('Check which meter was photographed','Prüfen, welcher Zähler fotografiert wurde'), bilingual(
+      'The photo shows 1.8.0 = ' + fmt(photoValue.values[0]) + ' kWh, but ' + fmt(said.values[0]) + ' was read aloud (' + said.evidence.label + '). Different meter or misread?',
+      'Das Foto zeigt 1.8.0 = ' + fmtDe(photoValue.values[0]) + ' kWh, vorgelesen wurde ' + fmtDe(said.values[0]) + ' (' + said.evidence.label + '). Anderer Zähler oder verlesen?'),
+      { when: 'now', icon: 'triangle-alert', evidence: photoValue.evidence, also: said.evidence })
+  }
+  const halfTimbered = photoFact('halfTimbered', /yes/i)
+  if (halfTimbered) addAction('heritage', 1, bilingual('Check heritage protection','Denkmalschutz prüfen'), bilingual('Half-timbered building in the photos. Ask whether it is listed before planning work on the roof or facade.', 'Fachwerkhaus auf den Fotos. Vor der Planung am Dach oder an der Fassade klären, ob es denkmalgeschützt ist.'), { when: 'planner', icon: 'house', evidence: halfTimbered.evidence })
+  const heatPump = segments.some(segment => /heat pump|wärmepumpe/i.test(segment.text))
+  const hotWaterItem = items.find(item => item.title === 'How is hot water supplied?')
+  if (heatPump && hotWaterItem?.status === 'filled' && hotWaterItem.values.length && !hotWaterItem.values.includes('Hot water storage tank')) {
+    addAction('hot-water-tank', 4, bilingual('Plan a hot water tank','Warmwasserspeicher einplanen'), bilingual('A heat pump needs a hot water storage tank, and only an instantaneous heater was found. Plan the space and cost.', 'Eine Wärmepumpe braucht einen Warmwasserspeicher, gefunden wurde nur ein Durchlauferhitzer. Platz und Kosten einplanen.'), { when: 'planner', icon: 'house', evidence: hotWaterItem.evidence[0] })
+  }
   for (const item of items.filter(item => item.status === 'conflict')) {
     addAction(item.id, 5, bilingual('Resolve conflicting evidence','Widersprüchliche Angaben klären'), bilingual(item.title,item.title), { when: 'planner', icon: 'triangle-alert', evidence: item.evidence[0] })
   }
@@ -276,7 +340,7 @@ export function visitQuestions(result, { photos, segments, language, asked, incl
     .map(([id, , en, de]) => ({ id, text: language === 'de' ? de : en }))
 }
 
-const handWritten = [
+export const handWritten = [
   {
     id: 'manual-1', truth: { cabinet: 'Yes', tile: 'Beaver tail', hotWater: 'Instantaneous water heater', wallbox: 'Yes', timeline: null },
     photos: [oldCabinet, beaverTile, badMeter],
@@ -320,14 +384,20 @@ export function simulatedVisits() {
   })
 }
 
+// Field-by-field checks of one visit with a `truth` map (scripted and hand-written visits).
+export function visitChecks(fields, visit) {
+  const { facts } = review(fields, visit)
+  return Object.entries(visit.truth).map(([field, expected]) => ({
+    field, visit: visit.id, expected, actual: facts[field]?.value ?? null,
+    correct: same(facts[field]?.value ?? '', expected ?? ''), confidence: facts[field]?.value == null ? null : facts[field]?.confidence,
+  }))
+}
+
 function score(fields, visits) {
-  const checks = visits.flatMap(visit => {
-    const { facts } = review(fields, visit)
-    return Object.entries(visit.truth).map(([field, expected]) => ({
-      field, visit: visit.id, expected, actual: facts[field]?.value ?? null,
-      correct: same(facts[field]?.value ?? '', expected ?? ''), confidence: facts[field]?.value == null ? null : facts[field]?.confidence,
-    }))
-  })
+  return summarize(visits.length, visits.flatMap(visit => visitChecks(fields, visit)))
+}
+
+function summarize(visitCount, checks) {
   const bins = Array.from({ length: 5 }, (_, i) => ({ min: i / 5, max: (i+1) / 5, count: 0, correct: 0, predicted: 0 }))
   for (const check of checks) {
     if (check.confidence == null) continue
@@ -337,16 +407,75 @@ function score(fields, visits) {
     bin.predicted += check.confidence
   }
   return {
-    visits: visits.length, fields: checks.length, correct: checks.filter(check => check.correct).length,
+    visits: visitCount, fields: checks.length, correct: checks.filter(check => check.correct).length,
     misses: checks.filter(check => !check.correct),
     calibration: bins.filter(bin => bin.count).map(bin => ({ ...bin, observed: bin.correct / bin.count, predicted: bin.predicted / bin.count })),
   }
 }
 
-export async function runSuite(fields, simulated = simulatedVisits(), label = 'Scripted variants', runManual) {
+// Real Reonic conversations with our photo picks and hand-checked answers. The server adds the
+// transcript segments. Each expected answer names the segments or photo it comes from.
+export const reonicCases = [{
+  id: 'reonic-transcript-1', transcript: 'transcript-1.json',
+  // old cabinet, rotating-disc meter close-up, 1.8.0 display, 3 × 35 A box, Frankfurt pan tiles,
+  // boiler with tank, outside wall, garden location, a photo spoiled by a finger and glare
+  photos: [19, 29, 2, 20, 41, 39, 12, 13, 3],
+  expected: {
+    'Does the customer want smart energy management?': { value: 'Yes', why: 'seg 236–237' },
+    'Desired system size in kWp': { value: '10-15 kWp', why: 'seg 222, 225: 10.8 kWp, "ten, eleven is plenty"' },
+    'When should the project be carried out?': { value: 'As soon as possible', why: 'seg 12' },
+    'Existing PV system (incl. balcony solar)': { value: 'No', why: 'seg 228–229' },
+    'Property type': { value: 'Single-family house', why: 'seg 143–144: former three flats, now one house' },
+    'Meters need merging?': { value: 'Yes', why: 'seg 150' },
+    'Option for reduced grid fees (§ 14a EnWG)': { value: 'Module 1', why: 'seg 163–166' },
+    'Meter cabinet replacement': { value: 'Yes', why: 'seg 156 + photo 19 (wooden board, screw-in fuses)' },
+    'Meter number': { contains: ['1ESY1161204937'], why: 'seg 151' },
+    'If meters are merged: both meter numbers': { contains: ['1ESY1161204937', '1EMH0015882306'], why: 'seg 151, 155' },
+    'Meter location': { contains: ['hallway'], why: 'seg 136' },
+    'Tile type': { value: 'Frankfurt pan tile', why: 'seg 212 corrects the homeowner (211); photo 41' },
+    'How is hot water supplied?': { values: ['Hot water storage tank', 'Instantaneous water heater'], why: 'seg 113 tank, seg 116 attic heater; photo 39' },
+  },
+  // Flags that must appear, and flags that would be false alarms for this house.
+  actions: ['cabinet', 'meter-mismatch'],
+  noActions: ['roofRisk', 'heritage', 'hot-water-tank'],
+}]
+
+export function caseVisit(reonicCase, segments) {
+  return { ...reonicCase, segments, photos: reonicCase.photos.map(labelledPhoto) }
+}
+
+const compact = value => normalized(value).replace(/[\s-]/g, '')
+function matches(item, expected) {
+  const values = item?.values || []
+  if (expected.value) return values.length > 0 && same(values[0], expected.value)
+  if (expected.values) return values.map(normalized).sort().join('|') === expected.values.map(normalized).sort().join('|')
+  return expected.contains.every(part => values.some(v => compact(v).includes(compact(part))))
+}
+
+// Checks of one real Reonic case: expected answers, flags that must fire and flags that must not.
+export function caseChecks(fields, visit) {
+  const { items, actions } = review(fields, visit)
+  const ids = new Set(actions.map(action => action.id))
+  return [
+    ...Object.entries(visit.expected).map(([title, expected]) => {
+      const item = items.find(item => item.title === title && item.values.length) || items.find(item => item.title === title)
+      const correct = matches(item, expected)
+      return { field: title, visit: visit.id, expected: expected.value ?? (expected.values || expected.contains).join(' + '),
+        actual: item?.values.join(', ') || null, correct, confidence: item?.values.length ? item.confidence : null }
+    }),
+    ...visit.actions.map(id => ({ field: 'flag ' + id, visit: visit.id, expected: 'raised', actual: ids.has(id) ? 'raised' : null, correct: ids.has(id), confidence: null })),
+    ...visit.noActions.map(id => ({ field: 'no flag ' + id, visit: visit.id, expected: 'not raised', actual: ids.has(id) ? 'raised' : 'not raised', correct: !ids.has(id), confidence: null })),
+  ]
+}
+
+export function scoreCases(fields, cases) {
+  return summarize(visitsOf(cases), cases.flatMap(visit => caseChecks(fields, visit)))
+}
+const visitsOf = list => list.length
+
+export async function runSuite(fields, simulated = simulatedVisits(), label = 'Scripted variants', runManual, realCases = []) {
   const manual = runManual ? await runManual(handWritten) : handWritten
-  return {
-    suites: [{ label, ...score(fields, simulated) }, { label: 'Hand-written visits', ...score(fields, manual) }],
-    sample: simulated[0].segments,
-  }
+  const suites = [{ label, ...score(fields, simulated) }, { label: 'Hand-written visits', ...score(fields, manual) }]
+  if (realCases.length) suites.unshift({ label: 'Reonic transcript 1 (real conversation, our photo picks)', real: true, ...scoreCases(fields, realCases) })
+  return { suites, sample: simulated[0].segments }
 }

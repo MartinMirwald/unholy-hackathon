@@ -1,0 +1,418 @@
+{
+  "kind": "real OpenAI WebRTC; synthetic English microphone; desktop Chromium",
+  "startedAt": "2026-12-12T03:58:14.148Z",
+  "sessionRequests": 1,
+  "events": [
+    {
+      "type": "session.created",
+      "at": 1797047899372
+    },
+    {
+      "type": "session.updated",
+      "at": 1797047899377
+    },
+    {
+      "type": "input_audio_buffer.speech_started",
+      "at": 1797047900648
+    },
+    {
+      "type": "input_audio_buffer.speech_stopped",
+      "at": 1797047915598
+    },
+    {
+      "type": "input_audio_buffer.committed",
+      "at": 1797047915610
+    },
+    {
+      "type": "conversation.item.added",
+      "at": 1797047915611
+    },
+    {
+      "type": "conversation.item.done",
+      "at": 1797047915611
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915967
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915967
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915968
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915971
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915976
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915976
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047915981
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916016
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916016
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916016
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916107
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916114
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916114
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916115
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916136
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916138
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916139
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916147
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916147
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916171
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916172
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916174
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916175
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916176
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.delta",
+      "at": 1797047916181
+    },
+    {
+      "type": "conversation.item.input_audio_transcription.completed",
+      "at": 1797047916378,
+      "text": "This is a fictional site visit. We want solar panels and an electric car charger. We have no existing solar panels. We park in the driveway. Installation should be in two to three months, please wait. I would like to finish my answer."
+    },
+    {
+      "type": "response.created",
+      "at": 1797047921482,
+      "status": "in_progress"
+    },
+    {
+      "type": "response.output_item.added",
+      "at": 1797047921920
+    },
+    {
+      "type": "conversation.item.added",
+      "at": 1797047921920
+    },
+    {
+      "type": "response.content_part.added",
+      "at": 1797047921926
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047921926
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047921932
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922063
+    },
+    {
+      "type": "output_audio_buffer.started",
+      "at": 1797047922067
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922067
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922069
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922070
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922070
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922135
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922136
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922137
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922138
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922138
+    },
+    {
+      "type": "response.output_item.added",
+      "at": 1797047922294
+    },
+    {
+      "type": "conversation.item.added",
+      "at": 1797047922294
+    },
+    {
+      "type": "response.content_part.added",
+      "at": 1797047922436
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922436
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922439
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922440
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922440
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922442
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922443
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922443
+    },
+    {
+      "type": "response.output_audio_transcript.delta",
+      "at": 1797047922444
+    },
+    {
+      "type": "response.output_audio.done",
+      "at": 1797047922492
+    },
+    {
+      "type": "response.output_audio_transcript.done",
+      "at": 1797047922492,
+      "text": "Okay, let me just ask you this one simple question."
+    },
+    {
+      "type": "response.content_part.done",
+      "at": 1797047922494
+    },
+    {
+      "type": "conversation.item.done",
+      "at": 1797047922494
+    },
+    {
+      "type": "response.output_item.done",
+      "at": 1797047922498
+    },
+    {
+      "type": "response.output_audio.done",
+      "at": 1797047922498
+    },
+    {
+      "type": "response.output_audio_transcript.done",
+      "at": 1797047922498,
+      "text": "When would you like the installation completed?"
+    },
+    {
+      "type": "response.content_part.done",
+      "at": 1797047922499
+    },
+    {
+      "type": "conversation.item.done",
+      "at": 1797047922499
+    },
+    {
+      "type": "response.output_item.done",
+      "at": 1797047922499
+    },
+    {
+      "type": "response.done",
+      "at": 1797047922499,
+      "status": "incomplete"
+    },
+    {
+      "type": "rate_limits.updated",
+      "at": 1797047922569
+    },
+    {
+      "type": "output_audio_buffer.stopped",
+      "at": 1797047926023
+    }
+  ],
+  "errors": [],
+  "connectedAt": "2026-12-12T03:58:19.386Z",
+  "localRecordingContinued": true,
+  "liveClosedByLimit": true,
+  "states": [
+    "connecting",
+    "connected"
+  ],
+  "tracks": 1,
+  "finishedAt": "2026-12-12T03:59:25.740Z"
+}
