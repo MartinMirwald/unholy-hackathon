@@ -17,6 +17,8 @@ Checked on the Hack&More platform on 12 December.
 - Reonic's brief describes a five-minute demo in four steps. The submitted video is shorter, so section 1 is a 2:45 cut of the same four steps, and section 2 is the full five-minute version for a live round.
 - Langfuse judges two things: "fit to your problem" and "real improvement". Their slides suggest angles: cost and tokens per step, scoring quality, a model as judge, testing 50 real cases.
 
+Say once in the video that the test visits pair Reonic's photos and conversations ourselves (they are not linked in the data), so a mismatch between a photographed meter and a reading said aloud shows the check working, not a fact about that household.
+
 ## 1. Video pitch for the submission, 2:45
 
 Record with an API key after the checks in `VERIFY_WITH_KEY.md`. Keep a take without a key (local rules) as the fallback: the same clicks work.

@@ -1,6 +1,6 @@
 # What this branch changes
 
-Base: `main` at `661b15b`. Merged in, with the `package.json` conflicts resolved: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`. All earlier tests still pass.
+Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, and `yujie/field-atlas` (PR #4) with its seven conflicts resolved. 101 unit tests and 14 browser tests pass.
 
 ## Merge order for the team
 
@@ -24,7 +24,7 @@ Base: `main` at `661b15b`. Merged in, with the `package.json` conflicts resolved
 | Any checklist | `flattenChecklist`, `conditionalAction`, import, a second sample checklist | `public/visit.mjs`, `examples/` |
 | Export | Output format from the brief: value, status, confidence, evidence, note, flags | `exportChecklist` in `public/visit.mjs` |
 | Langfuse | One session per visit, step tags, evaluation trace with accuracy scores | `langfuse.mjs` |
-| Tests | 55 unit and integration tests, 5 browser tests, a local stand-in for the OpenAI API that validates every schema | `tests/`, `e2e/` |
+| Tests | 101 unit and integration tests, 14 browser tests, a local stand-in for the OpenAI API that validates every schema | `tests/`, `e2e/` |
 
 ## Behaviour that changed on purpose
 
@@ -33,3 +33,29 @@ Base: `main` at `661b15b`. Merged in, with the `package.json` conflicts resolved
 3. **Photo facts with a vision key**: the strict check still returns no technical values. The new reading step does, capped at 85 % confidence.
 4. **"Add photo" in the hero** is now "Take photo" (camera) and "Import photos" (many files).
 5. **Hot water**: "we just have a small heater" counts as the whole story, so a tank photo is a conflict, as in the brief's example.
+
+## Independent review, 12 December
+
+Four reviewer agents that had not seen the code being written looked at challenge fit, product, code and open data. All 48 photos were also checked at full size against the labels. What changed:
+
+| Finding | Fix |
+|---|---|
+| 10 photo labels wrong or incomplete (a plastic cabinet labelled wooden, two "too dark" labels on readable photos, a tank, PV modules and collectors not labelled) | Labels corrected. Test visit 3 uses photo 30 for the cabinet. Breakers plus a rotating-disc meter now answers "Not sure" |
+| A model reading of a photo outranked a measured statement and filled answers from photos nobody accepted | Model readings rank like speech; a photo whose slot check is not accepted can hint, never fill |
+| A conflict exported its weakest value | A conflict exports no value, only the candidates with their sources |
+| A weak hint ticked a checkbox next to a firm answer; a slot the model only suggested counted as filled | Weak hints are named in the note and a person decides; suggested slots do not count |
+| A conflict on the controlling item still opened conditional items | A conflict selects nothing |
+| A correction on a question asked in the PV and the heat pump block reached one copy | It reaches both |
+| The corrugated roof photo raised the asbestos flag while "Tile type" stayed filled at 98 % | The tile answer goes back to a person, with the photo as evidence |
+| Photo quality boxes were ticked and marked filled | Pre-ticked, status "needs human": they are the consultant's own statement |
+| Local rules took answers from the neighbour's house, from "if we had", from "would be nice, but", and misread "don't want", "isn't", "not in 2-3 months" | Sentence guards and negation handling, 3 new tests with the reviewers' sentences |
+| Transcript 3: lowest passage 198 cm, the beam was measured at 185 | A separately measured low point replaces the door height |
+| Asbestos only from photos | "Eternit", "fibre cement", "corrugated" said out loud raise the flag |
+| OpenAI errors became one generic message, no retry, no log; default model deprecated | Retries, causes named, log line, model fallback list, model shown at startup |
+| Service worker served old app code | Network first, cache as the offline copy |
+| Monument register: "no entry" became a confident "No"; a street without house number could match; the flag named the ensemble instead of the building; no attribution | No entry prefills nothing; a house number is required; the listed building is named; an ensemble is worded as "may need a permit"; attribution shown |
+| Evidence and confidence only visible after opening a row | Source and confidence on every collapsed row, a Conflicts tab, an email that contradicts an answer opens the conflict |
+| Spatial survey first in the navigation and in the hero | Checklist workspace first; the spatial workspace is the last navigation item |
+| "More sources" was one source | OpenStreetMap building outlines give the distance to the neighbouring building as a low-ranked hint |
+
+Not fixed, by choice or for time: a not-applicable status, per-part photo slots in the export, German text in the handover values, the `/api/*` passphrase lock in production, a pitch deck, business numbers (method in `docs/DEMO.md`, numbers need one timed manual fill).

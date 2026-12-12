@@ -4,7 +4,7 @@ Photos and the conversation from a home visit go in. The installer's Reonic chec
 
 Reonic track · CSEE x OpenAI Hackathon, Munich, December 2026.
 
-## The 5-minute demo
+## The demo in five minutes
 
 ```sh
 npm ci
@@ -31,7 +31,7 @@ flowchart LR
   P --> Q[Quality: blur, glare, finger, dark]
   T[Transcript, voice note, email] --> S2[2 Extract facts with segment, basis, revises]
   T --> V[Verify: spelled-out meter numbers]
-  O[Address] --> S2b[Open data: monument register]
+  O[Address] --> S2b[Open data: monument register, building map]
   S1a --> X[3 Cross-check]
   S1b --> X
   Q --> X
@@ -64,19 +64,21 @@ There is no hidden test set, so we built our own.
 
 | Suite | What it checks | Result offline (local rules, labelled photos) |
 |---|---|---|
-| Reonic transcripts 1 to 3 | Hand-written answer keys for the three real conversations plus our photo picks: 58 answers and 21 flag checks. The keys contain the traps: "as soon as possible" that becomes "in four to six months", a neighbour distance guessed at six metres and measured at 3.60, a forgotten second meter, a balcony kit the family forgot, the wife as contract holder | 75 of 79 |
+| Reonic transcripts 1 to 3 | Hand-written answer keys for the three real conversations plus our photo picks: 58 answers and 21 flag checks. The keys contain the traps: "as soon as possible" that becomes "in four to six months", a neighbour distance guessed at six metres and measured at 3.60, a forgotten second meter, a balcony kit the family forgot, the wife as contract holder | 76 of 79, no wrong value, 3 left empty |
 | Scripted variants | 24 generated visits over cabinet, tile, hot water, wallbox, timeline | 120 of 120 |
 | Hand-written visits | 4 short visits with indirect wording | 19 of 20 |
+| Synthetic cases | 13 invented English and German snippets on meters, cabinets and the connection box, paired with labelled challenge photos | 22 of 24 (the two misses are German sentences the local rules do not read) |
+| Adversarial sentences | The neighbour's house, hypotheticals, negations, a timeline corrected twice, asbestos said out loud. Written by an independent reviewer, now unit tests | all pass after the fixes; 7 of 8 failed before |
 | Model-written visits | `npm run evaluate -- --model`: the model writes 24 conversations from answer keys, then extracts them again; also scores the three real transcripts with the model | needs a key |
 
 `npm run evaluate` prints every miss with the expected answer and the reason. The same report is the *Evaluation* page, with a confidence calibration chart per suite.
 
-**Read the first number with care.** The local rules were written while reading these three transcripts, so 75 of 79 shows what the rules cover, not how they generalise. Generalisation is what the model path and the model-written visits measure.
+**Read the first number with care.** The local rules were written while reading these three transcripts, so 76 of 79 shows what the rules cover, not how they generalise. Generalisation is what the model path and the model-written visits measure.
 
 Automated checks:
 
-- `npm test`: 55 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
-- `npm run test:e2e`: 5 browser tests in headless Chromium, offline. The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
+- `npm test`: 101 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
+- `npm run test:e2e`: 14 browser tests in headless Chromium, offline (4 for the checklist flow below, 10 for voice, screen help and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
 - `npm run check`, and CI on every push.
 
 ## Known limitations
@@ -87,7 +89,9 @@ Automated checks:
 - **Ambiguous scenes need one tap.** A lawn or a wall cannot be told apart as "heat pump location" or "wall penetration" from one photo. The model suggests, the consultant confirms.
 - **Known misses** (shown on the Evaluation page): the desired size when it is only implied ("ten, eleven is plenty"), details of an existing system, the lowest point of the access route when it is measured in another sentence, "leave the charger off the quote".
 - **No speaker identification offline** beyond "who measures and photographs is the consultant". A played video or a phone call is ignored when it has three lines or fewer.
-- **Address check covers Bavaria** (monument register) and needs internet. It is a hint: only the monument authority decides.
+- **Address check needs internet.** The monument register covers Bavaria; a missing entry prefills nothing, because the register lists known monuments only. The building map measures house wall to neighbour wall, not the outdoor unit. Both are hints a person confirms. The address goes to a public geocoder (Photon), so use it with the customer's consent.
+- **Independent review, 12 December.** Four reviewer agents that had not seen the code being written checked challenge fit, product, code and open data. Their findings and what was fixed are in `docs/CHANGES.md`. Still open: German conversations and negations the local rules do not know, a not-applicable status, per-part photo slots in the export.
+- **Test visits pair photos and conversations ourselves.** Reonic's photos and transcripts are not linked, so a flag such as "the photographed meter shows a different reading" demonstrates the check, not a fact about that household.
 - **Single device, no accounts.** The visit lives in the browser (IndexedDB).
 - **Images:** only the AI-generated challenge photos are used. No public images.
 
@@ -146,7 +150,7 @@ Live voice uses `gpt-realtime-2.1-mini` by default and is metered separately fro
 
 ## Enable the OpenAI pipeline
 
-Set `OPENAI_API_KEY` in the server environment before running `npm start`. The default text and vision model is `gpt-6.3-astra` and the transcription model is `gpt-transcribe`. Override them with `OPENAI_MODEL` and `OPENAI_TRANSCRIPTION_MODEL` for the models available in your project. With a key configured, submitted photos and transcripts go to OpenAI for analysis. When the local engine is unavailable, the app uses OpenAI for the full audio transcription.
+Set `OPENAI_API_KEY` in the server environment before running `npm start`. The default text and vision model is `gpt-4.1-mini` and the transcription model is `gpt-transcribe`. OpenAI has deprecated `gpt-4.1-mini` (shutdown 14 January 2027, [deprecations page](https://developers.openai.com/api/docs/deprecations)), so set `OPENAI_MODEL` to a current model your key can use. If the configured model is not available to the key, the server switches to the next one in `OPENAI_MODEL_FALLBACK` (default `gpt-6.2-astra,gpt-6-luna`) and logs it. Rate limits and server errors are retried twice; the user sees the cause (key rejected, no credits, rate limit, model not available). Override them with `OPENAI_MODEL` and `OPENAI_TRANSCRIPTION_MODEL` for the models available in your project. With a key configured, submitted photos and transcripts go to OpenAI for analysis. When the local engine is unavailable, the app uses OpenAI for the full audio transcription.
 
 ### Photo evidence
 
@@ -167,6 +171,7 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 ## More sources and other checklists
 
 - **Email or message** (*Open transcript → Add email or message*): read like the conversation, shown as "Email" in the evidence. A later message that disagrees with the visit is a conflict, not a silent overwrite.
+- **Building map**: OpenStreetMap building outlines (Overpass API) give the distance from the house wall to the nearest neighbouring building. It prefills "How far is the heat pump's location from neighbouring buildings?" at 50 %, ranked below everything said or measured on site, and words the noise flag as a map hint. Verified live on 12 December. © OpenStreetMap contributors (ODbL).
 - **Address check**: the Bavarian monument register (Bayerisches Landesamt für Denkmalpflege, open WMS) through an address search (Photon, OpenStreetMap data). It prefills "Is the building listed?" at 60 % so a person confirms, and raises a planner flag for a listed building or a protected ensemble. `opendata.mjs`.
 - **Any checklist**: *Checklist → Other checklist* imports a Reonic checklist JSON or loads `examples/checklist.electrical.en.json`. Items are matched by id (model) and by title (rules), image slots are offered to the photo step by title, and `conditionalAction` (show or hide on a selected part) decides what is filled.
 - **Ask for what is missing**: the handover drafts an email to the homeowner in English or German with the open items they can answer. It is a draft; nothing is sent.
@@ -177,6 +182,10 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 - **Photo labels** in `public/photo-labels.mjs`: our hand-written labels for the 48 challenge photos. Offline, an uploaded challenge photo with its original file name uses these labels instead of the vision model.
 - **Answer keys** in `public/visit.mjs` (`reonicCases`): each expected answer names the segments or the photo it comes from.
 - **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST`. Every model call is a trace (photos included), tagged with its pipeline step and grouped into one session per visit. `npm run evaluate -- --model` adds an evaluation trace with one accuracy score per suite and the missed checks.
+
+## Field Atlas (spatial workspace)
+
+`/survey` is a second workspace by the team: room layouts in 3D, meter evidence per room, a departure check, offline use. It is outside Reonic's brief and not part of the checklist demo. Details: `docs/FIELD_ATLAS.md`. When the server runs with `NODE_ENV=production` and a passphrase, every `/api/*` route is locked until `/survey` is unlocked.
 
 ## Documents
 
