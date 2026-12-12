@@ -358,3 +358,37 @@ body.embedded-visit .desktop-crumb, body.embedded-visit .mobile-brand { display:
   .btn, .segmented button, .nav-link, .check-item summary { min-height: 44px; }
   .pill, .slot small, .stat small, .bottom-nav span, .check-item summary em.proof { font-size: 11px; }
 }
+
+/* One look for the whole product: the checklist app uses the same palette as the spatial workspace
+   (white surfaces, cool grey background, blue actions; see docs/REONIC_UI_REFERENCE.md).
+   This block is the only place that sets it. Remove the block to get the green theme back. */
+:root { --ink: #191c24; --green: #2864f5; --muted: #727884; --line: #e7e9ef; --lime: #edf2ff; color: #191c24; background: #f7f8fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+h1, h2, h3, .brand strong, .metric { font-family: inherit; }
+.sidebar { background: #fff; color: #191c24; border-right: 1px solid var(--line); }
+.brand-mark { background: #2864f5; color: #fff; }
+.brand strong span { color: #2864f5; }
+.brand small, .side-profile small { color: #727884; }
+.nav-link { color: #4b5160; }
+.nav-link:hover { background: #f1f3f7; color: #191c24; }
+.nav-link.active { background: #edf2ff; color: #2864f5; }
+.avatar { background: #edf2ff; color: #2864f5; }
+.hero { background: #2864f5; }
+.hero p { color: #e4ecff; }
+.hero-status i, .record-top i { background: #fff; }
+.btn.bright { background: #fff; color: #191c24; }
+.pipeline li.working .step-mark { background: #edf2ff; color: #2864f5; }
+.toast { background: #191c24; }
+@media (max-width: 640px) { .mobile-nav .nav-link.active { color: #2864f5; background: #edf2ff; } }
+/* Neutral greys instead of the pale green tints on chrome. Status colours (filled, conflict, missing) keep their meaning. */
+.topbar { background: #fff; }
+.btn.outline, .top-new { border-color: #d5d9e2; }
+.top-new { background: #fff; color: #191c24; }
+.segmented { background: #eceef3; }
+.pipeline { background: #f4f7ff; border-color: #d6e0fb; }
+.step-mark, .icon-button, .recording-card, .evidence { background: #f1f3f7; }
+.icon-button { color: #2864f5; }
+.stat:hover { border-color: #b8c6ee; }
+.hero.has-image::after { background: linear-gradient(90deg,#1d4fd0 0%,#1d4fd0 43%,#1d4fd01c 70%,#1d4fd024 100%); }
+.chart-key i, .bar { background: #dbe5fd; }
+.chart-key i:nth-of-type(2), .bar.observed { background: #2864f5; }
+@media (max-width: 640px) { .mobile-nav { background: #fff; } .hero.has-image::after { background: linear-gradient(90deg,#1d4fd0ed,#1d4fd06e), linear-gradient(0deg,#1d4fd0c7,transparent 65%); } }
