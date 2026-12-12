@@ -181,7 +181,7 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 - **Numbers** in `public/numbers.mjs`: German and English separators (48.312,7 / 48,312.7) and spoken numbers in both languages.
 - **Photo labels** in `public/photo-labels.mjs`: our hand-written labels for the 48 challenge photos. Offline, an uploaded challenge photo with its original file name uses these labels instead of the vision model.
 - **Answer keys** in `public/visit.mjs` (`reonicCases`): each expected answer names the segments or the photo it comes from.
-- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST`. Every model call is a trace (photos included), tagged with its pipeline step and grouped into one session per visit. `npm run evaluate -- --model` adds an evaluation trace with one accuracy score per suite and the missed checks.
+- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST`. Every model call is a trace (photos included), tagged with its pipeline step and grouped into one session per visit. Scores are computed in code (for example whether the second photo pass agreed with the first) and sent when the consultant corrects a suggestion. `npm run evaluate` records a dataset run with the field accuracy per visit, so two versions can be compared. Setup and the three judge prompts: `docs/LANGFUSE.md`. Not verified in our sandbox, where the Langfuse packages are stand-ins.
 
 ## Field Atlas (spatial workspace)
 

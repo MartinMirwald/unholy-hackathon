@@ -44,7 +44,7 @@ Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, restart, load a test visit.
 
 1. Sessions: one session per visit with the photo and transcript calls.
 2. Tags: `step:photo_observation`, `step:photo_findings`, `step:visit_transcript`.
-3. After `npm run evaluate -- --model`: a trace "evaluation (model)" with one accuracy score per suite. If the scores are missing, the ingestion API rejected `score-create`; the server log says so.
+3. After `npm run evaluate`: under Datasets → `site-visit-checklist` → Runs, a run `checklist-rules - <time>` with `field_accuracy` per visit and `avg_field_accuracy` for the run. The run link is printed in the terminal. Model calls from `npm run evaluate -- --model` appear as traces in a session `model-evaluation-<time>`. Details: `docs/LANGFUSE.md`.
 
 For the one-minute Langfuse recording: open a failing check from the evaluation, find its visit session, open the transcript call, show the segment the model missed.
 

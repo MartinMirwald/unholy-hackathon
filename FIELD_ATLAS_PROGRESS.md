@@ -24,4 +24,4 @@ The walkthrough follows one fictional visit from recording consent to planner ha
 
 - [Team repository and PR #4](https://github.com/MartinMirwald/unholy-hackathon/pull/4)
 - [Download the two-minute walkthrough](https://github.com/MartinMirwald/unholy-hackathon/raw/refs/heads/yujie/field-atlas/docs/media/field-atlas-demo.mp4)
-- [Reproduce the walkthrough](docs/DEMO.md)
+- [Reproduce the walkthrough](docs/DEMO_FIELD_ATLAS.md)
