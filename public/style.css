@@ -1641,3 +1641,11 @@ h1.mask-in { animation: mask-in .55s var(--ease-out) both; }
 .day-buttons .btn { padding: 0 10px; gap: 6px; }
 .day-buttons { flex-wrap: wrap; }
 .day-buttons .btn { flex: 1 1 auto; white-space: nowrap; }
+
+/* Check-in chat, her way: bubbles with a tail corner and a hairline, answers as 12 px choice cards, 54 px send. */
+.bubble { padding: 14px 16px; border-radius: 18px; font-size: 16px; }
+.bubble.them { background: #fff; box-shadow: 0 0 0 1px var(--line); border-bottom-left-radius: 6px; color: var(--ink); }
+.bubble.you { background: var(--acc); color: #fff; box-shadow: none; border-bottom-right-radius: 6px; }
+.customer-chips .btn { min-height: 52px; padding: 14px 16px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); font-weight: 600; font-size: 16px; box-shadow: inset 0 0 0 1.5px var(--line); }
+@media (hover: hover) and (pointer: fine) { .customer-chips .btn:hover { box-shadow: inset 0 0 0 2px var(--acc); } }
+.customer-head .btn.customer-back { border: 0; background: none; box-shadow: none; color: var(--acc); }
