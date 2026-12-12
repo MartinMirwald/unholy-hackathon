@@ -1,6 +1,7 @@
-const CACHE = 'field-atlas-v13'
+const CACHE = 'field-atlas-v16'
 const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs', '/ui-language.mjs', '/ui-language.css']
 SHELL.push('/survey-assets.mjs')
+SHELL.push('/guided-camera.mjs', '/camera.css')
 // The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
 SHELL.push('/transcript-rules.mjs', '/home.mjs', '/guide.mjs', '/customer.mjs')
 // customer.mjs imports the answer checks of the homeowner check-in.

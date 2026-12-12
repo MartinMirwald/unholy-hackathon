@@ -53,6 +53,7 @@ const problems = []
 // What the stand-in "sees" in the photo: an old meter cabinet. And what it "reads" in the conversation.
 function answer(name, body) {
   const user = body.input.find(message => message.role === 'user').content
+  if (name === 'preview_subject') return { found: true, x: .18, y: .23, width: .4, height: .5 }
   if (name === 'photo_observation') return { role: 'cabinet', clarity: 'clear', markers: ['cabinet_layout', 'installed_meter', 'breaker_or_fuse_layout'], issues: [],
     readings: { tile: { value: null, confidence: 0 }, material: { value: null, confidence: 0 }, fuseType: { value: 'Screw-in fuses', confidence: .9 }, board: { value: 'Wooden board', confidence: .8 }, meterReading: { value: null, confidence: 0 } } }
   if (name === 'photo_findings') {
@@ -64,7 +65,8 @@ function answer(name, body) {
     }
   }
   if (name === 'photo_assessment') return { topic: 'cabinet', observations: ['Wooden meter board visible'],
-    concerns: [{ possibility: 'Cabinet adaptation may be needed', visibleBasis: 'The meter is on a wooden board.', nextStep: 'Ask the installer to assess retention and adaptation.' }] }
+    concerns: [{ possibility: 'Cabinet adaptation may be needed', visibleBasis: 'The meter is on a wooden board.', recommendation: 'check_first',
+      nextStep: 'Take a straight-on photo of the visible cabinet layout and its label.', whenToEscalate: 'Ask for a focused cabinet assessment if adding PV or a new circuit.' }] }
   if (name === 'visit_transcript') {
     const { checklist } = JSON.parse(user)
     const id = title => checklist.find(field => field.title === title).id
@@ -163,12 +165,21 @@ test('photo step: two strict checks attach the photo, the reading step reports w
   assert.ok(calls.every(call => call.authorization === 'Bearer test-key'))
 })
 
+test('a requested camera preview locates a subject without running the photo evidence workflow', async () => {
+  const start = calls.length
+  const result = await post('/api/photo-frame', { image: photoUrl, expected: 'meter' })
+  assert.deepEqual(result, { found: true, x: .18, y: .23, width: .4, height: .5 })
+  assert.deepEqual(calls.slice(start).map(call => call.name), ['preview_subject'])
+})
+
 test('photo research sends a generic topic and excludes unsupported price text', async () => {
   const result = await post('/api/investigate-photo', { image: photoUrl, language: 'en' })
   assert.equal(result.searchStatus, 'sourced')
   assert.equal(result.concerns.length, 1)
-  assert.deepEqual(result.research, ['The installer should assess the cabinet.', 'The guide lists an inspection at €120.'].map(text =>
-    ({ text, sources: [{ url: 'https://www.vde.com/example', title: 'Example guidance' }] })))
+  assert.equal(result.concerns[0].recommendation, 'check_first')
+  assert.equal(result.language, 'en')
+  assert.deepEqual(result.research, ['The installer should assess the cabinet.', 'The guide lists an inspection at €120.'].map((text, index) =>
+    ({ text, kind: index ? 'price' : 'guidance', sources: [{ url: 'https://www.vde.com/example', title: 'Example guidance' }] })))
   assert.equal(calls.find(call => call.name === 'web_search').query, 'existing meter cabinet adaptation for a German PV installation')
 })
 

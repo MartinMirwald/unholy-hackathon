@@ -2,6 +2,7 @@ import { assertSurvey, confirmEvidence, departureIssues, deviceState, evidenceKi
 import { mountSurveyScene } from './survey-scene.mjs'
 import { attachmentHash, mapAttachments } from './survey-assets.mjs'
 import { languageButton, setupLanguage } from './ui-language.mjs'
+import { closeGuidedCamera, showGuidedCamera } from './guided-camera.mjs'
 
 const $ = selector => document.querySelector(selector)
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c])
@@ -181,6 +182,7 @@ function render() {
     connection()
     return
   }
+  sendConversation('camera-hide')
   if (!floor()) floorId = null
   else { floorId = floor().id; if (!floor().rooms.some(item => item.id === roomId)) roomId = floor().rooms[0]?.id }
   if (!survey().devices.some(item => item.id === deviceId && item.roomId === roomId)) deviceId = null
@@ -402,7 +404,18 @@ document.addEventListener('click', async event => {
     if (action === 'delete-device') { survey().devices = survey().devices.filter(d => d.id !== id); changed(); dialog.close(); render() }
     if (action === 'place-device') { placing = true; toast('Tap the room rectangle to place the meter, then confirm its position.'); render() }
     if (action === 'confirm-position') { device().positionConfirmed = true; placing = false; changed(); render() }
-    if (action === 'capture') { if (running) throw new Error('Finish the current check first.'); captureTarget = { surveyId: survey().id, deviceId: id, kind }; $('#evidence-file').click() }
+    if (action === 'capture') {
+      if (running) throw new Error('Finish the current check first.')
+      const target = { surveyId: survey().id, deviceId: id, kind }
+      captureTarget = target
+      showGuidedCamera({
+        instructions: kind === 'meter' ? 'Keep the 1.8.0 display and meter number inside the guide.' : 'Frame the entire cabinet from normal access.',
+        capture: file => void saveEvidencePhoto(file, target),
+        library: () => $('#evidence-library').click(),
+        native: () => $('#evidence-file').click(),
+        findSubject: config.visionAvailable && navigator.onLine ? image => api('/api/photo-frame', { image, expected: kind }) : null,
+      })
+    }
     if (action === 'reuse-cabinet') modal('Choose a cabinet overview', `<p>Choose only an overview of the cabinet containing this meter. You must confirm it for this meter separately.</p>${survey().devices.filter(d => d.id !== deviceId && d.photos.cabinet).map(d => button('use-cabinet', escape(d.name), 'outline', `data-id="${d.id}"`)).join('')}`)
     if (action === 'use-cabinet') { device().photos.cabinet = { ...structuredClone(survey().devices.find(d => d.id === id).photos.cabinet), confirmedAt: null }; changed(); dialog.close(); render() }
     if (action === 'departure') { section = 'check'; if (!survey().checkRequested) { survey().checkRequested = true; envelope.dirty = true; envelope.change++; persist() }; render(); window.scrollTo(0, 0) }
@@ -517,9 +530,8 @@ $('#plan-file').addEventListener('change', async event => {
     toast('Plan saved. Draw rooms over it, or request an AI room proposal.')
   } catch (error) { toast(error.message) }
 })
-$('#evidence-file').addEventListener('change', async event => {
-  const file = event.target.files[0], target = captureTarget, current = envelope
-  event.target.value = ''
+async function saveEvidencePhoto(file, target) {
+  const current = envelope
   if (!file || target?.surveyId !== survey().id) return
   try {
     const url = await imageData(file)
@@ -529,6 +541,14 @@ $('#evidence-file').addEventListener('change', async event => {
     item.photos[target.kind] = { id: newId(), name: file.name.slice(0, 250), url, capturedAt: new Date().toISOString(), review: null, confirmedAt: null }
     changed(); await persist(); render(); toast(storageError || 'Photo saved. It will be reviewed during Departure check.')
   } catch (error) { toast(error.message) }
+}
+
+for (const id of ['#evidence-file', '#evidence-library']) $(id).addEventListener('change', event => {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file) return
+  closeGuidedCamera()
+  void saveEvidencePhoto(file, captureTarget)
 })
 $('#survey-import').addEventListener('change', async event => {
   const file = event.target.files[0]; event.target.value = ''

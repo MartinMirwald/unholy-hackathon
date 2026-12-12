@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" href="/survey-icon-192.png">
   <link rel="stylesheet" href="/survey.css">
   <link rel="stylesheet" href="/ui-language.css">
+  <link rel="stylesheet" href="/camera.css">
   <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
 </head>
 <body>
@@ -31,6 +32,7 @@
   <div id="atlas-toast" role="status" aria-live="polite"></div>
   <input type="file" id="plan-file" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="evidence-file" accept="image/*" capture="environment" hidden>
+  <input type="file" id="evidence-library" accept="image/*" hidden>
   <input type="file" id="survey-import" accept=".json,application/json" hidden>
   <script type="module" src="/survey.mjs"></script>
 </body>

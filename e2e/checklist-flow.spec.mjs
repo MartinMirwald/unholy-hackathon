@@ -92,11 +92,17 @@ test('a readable display can be confirmed directly from its incomplete meter che
   await row.locator('summary').click()
   await expect(row.getByText(/Keep this close-up/)).toBeVisible()
   await row.getByRole('button', { name: 'Review photo' }).click()
+  await page.getByLabel('Link as context for').selectOption(slot)
+  await page.getByRole('button', { name: 'Save context link' }).click()
+  await expect(page.locator('#toast')).toContainText('Context link saved.')
   const readings = page.getByRole('dialog').locator('.summary-row').filter({ hasText: 'Meter reading 1.8.0' })
   await expect(readings).toContainText('48312.7')
   await readings.getByRole('button', { name: 'Yes', exact: true }).click()
   await expect(readings.getByRole('button', { name: 'Yes', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(row.locator('summary')).toContainText('needs human')
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  if (!await row.evaluate(node => node.open)) await row.locator('summary').click()
+  await expect(row.getByText('Related context photos')).toBeVisible()
 })
 
 test('a visit happens, the checklist fills itself, a conflict is flagged and fixed, the result is exported', async ({ page }) => {
@@ -223,9 +229,13 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     await route.fulfill({ json: replies[bodies.length - 1] })
   })
   await page.route('**/api/investigate-photo', route => route.fulfill({ json: {
-    observations: ['A wooden meter board is visible.'], searchStatus: 'sourced',
-    concerns: [{ possibility: 'Review adaptation options', visibleBasis: 'The meter is mounted on a wooden board.', nextStep: 'Ask the electrician whether it can be retained or adapted.' }],
-    research: [{ text: 'The site needs a professional check.', sources: [{ title: 'VDE guidance', url: 'https://www.vde.com/example' }] }],
+    observations: ['A wooden meter board is visible.'], searchStatus: 'sourced', language: 'en',
+    concerns: [{ possibility: 'Review adaptation options', visibleBasis: 'The meter is mounted on a wooden board.', recommendation: 'check_first',
+      nextStep: 'Take a straight-on photo of the cabinet and visible label.', whenToEscalate: 'Request a cabinet assessment before adding new equipment.' }],
+    research: [
+      { text: 'The site needs a professional check.', kind: 'guidance', sources: [{ title: 'VDE guidance', url: 'https://www.vde.com/example' }] },
+      { text: 'A published inspection example is €120.', sources: [{ title: 'Inspection price list', url: 'https://example.com/price' }] },
+    ],
   } }))
   await page.goto('/#home')
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
@@ -246,17 +256,39 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
 
   await page.locator('#photos-input').setInputFiles(photoFile(13))
   await page.locator('.record-tabs a[href="#photos"]').first().click()
+  await page.setViewportSize({ width: 375, height: 812 })
   await page.locator('.photo-card').filter({ hasText: 'Old meter cabinet' }).getByRole('button', { name: 'Photo details' }).click()
   await expect(page.getByText('A wooden meter board is visible.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'VDE guidance' })).toHaveAttribute('href', 'https://www.vde.com/example')
+  await expect(page.getByRole('heading', { name: 'Visible in the photo' })).toBeVisible()
+  await expect(page.getByText('Check first', { exact: true })).toBeVisible()
+  await expect(page.getByText('What to do first', { exact: true })).toBeVisible()
+  await expect(page.getByText('When to do more', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'View references' }).click()
+  await expect(page.getByRole('heading', { name: 'References', exact: true })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Planning guidance' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Published price examples' })).toBeVisible()
+  const source = page.getByRole('link', { name: /VDE guidance/ })
+  await expect(source).toHaveAttribute('href', 'https://www.vde.com/example')
+  expect(await page.getByRole('dialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true)
+  await page.context().route('https://www.vde.com/example', route => route.fulfill({ body: 'Source opened' }))
+  const sourceTab = page.waitForEvent('popup')
+  await source.click()
+  const popup = await sourceTab
+  await expect(popup.locator('body')).toContainText('Source opened')
+  await popup.close()
   await page.getByRole('dialog').getByRole('button', { name: 'Yes', exact: true }).click()
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.locator('.record-tabs a[href="#handover"]').first().click()
   await expect(page.getByRole('heading', { name: 'Photo follow-ups for planning' })).toBeVisible()
   await expect(page.locator('#main').getByText('Review adaptation options', { exact: true })).toBeVisible()
+  await expect(page.locator('#main').getByText('Take a straight-on photo of the cabinet and visible label.', { exact: true })).toBeVisible()
   await page.locator('.record-tabs a[href="#photos"]').first().click()
   await page.getByRole('button', { name: 'Switch language to German' }).click()
   await expect(page.locator('.photo-card').filter({ hasText: 'Old meter cabinet' })).toContainText('Schraubsicherungen')
+  await page.locator('.photo-card').filter({ hasText: 'Old meter cabinet' }).getByRole('button', { name: 'Fotodetails' }).click()
+  await expect(page.getByRole('heading', { name: 'Quellen', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Auf Deutsch neu abrufen' })).toBeVisible()
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
   const slot = page.locator('.slot').filter({ hasText: 'Aufstellort der Außeneinheit' })
   await expect(slot).toHaveClass(/suggested/)
   await page.locator('.photo-card').filter({ hasText: 'Lawn beside the house' }).getByRole('button', { name: 'Foto prüfen' }).click()
