@@ -1,6 +1,8 @@
+> Earlier team note (voice and phone work). The current app is on `main`; start with `README.md`, `REQUIREMENTS.md` and `CLAUDE.md`. Open items here need a real phone and an OpenAI key.
+
 # Site Visit Copilot team handoff
 
-Use the deyan/site-visit-copilot branch. Start with the local recording demo. The shared voice smoke test needs one project API key in the private .env and fictional visit material.
+Start with the local recording demo. The shared voice smoke test needs one project API key in the private .env and fictional visit material.
 
 ## Person 1 · Voice reliability
 

@@ -10,7 +10,7 @@ How to try it assumes a fresh start: `npm ci && npm start`, open `http://localho
 
 Status: **done** (works offline and is tested), **partial** (works with a limit named in the note), **missing**. **UNVERIFIED** = the model path needs a live OpenAI key and was only tested against a local stand-in of the API.
 
-Checked on 12 December 2026 against branch `ux-final` at `f096e25` plus the uncommitted fixes of the same day (`npm run check` 85 files, `npm test` 223 of 223, `npm run test:e2e` with `CI=1` on the final code twice: 101 of 101 both times, no retries; an earlier full run had 100 of 101, the known flaky Field Atlas spec, see README "Offline browser tests"), and by a first-time judge walk with Playwright at 390x844 and 1366x860, EN and DE, done twice.
+Checked on 12 December 2026 against branch `main` (`npm run check` 90 files, `npm test` 231 of 231, `npm run test:e2e` with `CI=1`: 106 of 106; a flaky browser spec is possible, see README "Offline browser tests"), and by a first-time judge walk with Playwright at 390x844 and 1366x860, EN and DE, done twice.
 
 ## Minimum result
 

@@ -1,4 +1,4 @@
-# Field Atlas — AI Site Survey Copilot
+# Field Atlas · AI Site Survey Copilot
 
 A web application for collecting room layouts, meter photos and conversations during an energy site survey. Consultants capture evidence on site, review AI suggestions and prepare a handover for planners.
 
@@ -104,7 +104,7 @@ Production survey sync requires Supabase. It refuses to save to the deployment�
 | `REONIC_REALTIME_API_KEY` | Dedicated live voice key; falls back to `OPENAI_API_KEY`. |
 | `REONIC_VISION_USE_REALTIME_KEY` | Set to `1` to allow vision to use the Realtime key when neither a dedicated vision key nor `OPENAI_API_KEY` is set. |
 | `REONIC_REALTIME_MODEL` | Model used for WebRTC live voice. |
-| `REONIC_REALTIME_SECONDS` | Live session limit; defaults to `180` seconds and is clamped to 30–1800 seconds. |
+| `REONIC_REALTIME_SECONDS` | Live session limit; defaults to `1800` seconds and is clamped to 30–1800 seconds. |
 | `OPENAI_TRANSCRIPTION_MODEL` | Model used for OpenAI audio transcription. |
 
 For example, to enable only vision, add your actual key and a compatible model to `.env`:

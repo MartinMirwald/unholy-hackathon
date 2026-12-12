@@ -89,6 +89,8 @@ saving per visit = minutes saved filling the checklist × consultant cost per mi
 | Consultant cost per hour | Public pay data, labelled as such |
 | Visits per installer per month | Ask Reonic |
 
+Worked example, every number an assumption (not measured, not from Reonic): 20 minutes saved on the checklist × 40 EUR per hour = about 13 EUR. A second visit avoided in 10 % of visits × (2 hours with driving × 40 EUR) = about 8 EUR. Together about 21 EUR per visit. Our own estimate of the model cost is 2 to 4 EUR per full visit with live voice (unverified against a real bill). Replace the three assumptions with Reonic's numbers before quoting this anywhere.
+
 Scale: Reonic's deck names 4,000+ installer companies and 10,000+ users. Multiply the per-visit saving by visits per installer and show the range, not a point value.
 
 What the product can already show without any assumption:

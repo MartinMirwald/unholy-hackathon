@@ -1,4 +1,4 @@
-# Spatial survey — agreed scope and implementation contract
+# Spatial survey · agreed scope and implementation contract
 
 The consultant prepares a schematic layout on a computer or tablet, then opens the same visit on a phone or iPad PWA. AI proposes rooms from an uploaded plan; a person can draw, move and resize rooms and must confirm the layout. Templates work without a plan. The layout is illustrative, not measured, and never establishes equipment locations automatically.
 
