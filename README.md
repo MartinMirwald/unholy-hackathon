@@ -23,6 +23,19 @@ Open http://localhost:4173. To preview the phone layout on a computer, switch on
 
 Use **New visit** for a blank visit, or import a Reonic JSON transcript or a plain-text transcript in **Conversation**. The active visit, recorded audio, transcripts and photos are stored in this browser once capture finishes.
 
+## Offline browser test
+
+`npm run test:e2e` drives the site-visit flow in headless Chromium: start a recording, join the live copilot, have it ask a question, answer it, cancel a second question, leave the live session and stop the recording. Chromium supplies a fake microphone, and the test replaces the WebRTC connection and every OpenAI endpoint with scripted stand-ins, so it needs no API key and makes no paid calls, even with a private `.env`. It starts its own server on port 4199 (set `E2E_PORT` to change it).
+
+Install the browser once per machine:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
+
+The other checks are `npm run check`, `npm test` and `npm run evaluate`.
+
 ## Transcribe without an API key
 
 Set up the local Faster Whisper engine once. It runs on the computer hosting the app. The warm-up downloads the multilingual base model. Subsequent transcription reads the cached model and keeps the audio local.
