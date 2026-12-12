@@ -26,15 +26,15 @@ function intro(ctx, state) {
   const { icon, escape } = ctx
   const title = t('g.visitWith', { name: state.name })
   const line = (index, glyph, name, text) => '<li style="--i:' + index + '">' + icon(glyph) + '<div><b>' + name + '</b><small>' + text + '</small></div></li>'
-  return '<div class="guide-intro"><span class="guide-mark" aria-hidden="true">' + icon('audio-lines') + '</span>' +
+  return '<div class="guide-intro"><div class="guide-hero"><span class="guide-mark" aria-hidden="true">' + icon('audio-lines') + '</span>' +
     // A short title types itself; a long one (it would wrap) simply fades in.
     '<h1><span class="' + (title.length <= 20 ? 'typed' : 'faded') + '" style="--n:' + title.length + '">' + escape(title) + '</span></h1>' +
     '<p class="guide-lead">' + t('g.lead') + '</p>' +
     '<ol class="guide-plan">' +
     line(0, 'mic', t('g.step1'), t('g.talkText')) +
     line(1, 'camera', t('g.step2'), t('g.photosText')) +
-    line(2, 'list-checks', t('g.step3'), t('g.reviewText')) + '</ol>' +
-    ctx.action('guide-go', t('g.start'), 'arrow-right', 'primary big guide-appear', 'data-step="1" style="--i:3"') + '</div>'
+    line(2, 'list-checks', t('g.step3'), t('g.reviewText')) + '</ol></div><div class="guide-sheet">' +
+    ctx.action('guide-go', t('g.start'), 'arrow-right', 'primary big guide-appear', 'data-step="1" style="--i:3"') + '</div></div>'
 }
 
 // Talk: record, upload a recording, upload a transcript, notes or the sample replay; then what was missed (talk.mjs).

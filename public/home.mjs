@@ -200,24 +200,27 @@ export function homePage(ctx) {
   const user = ctx.user()
   const [questions, photos] = ctx.checkInSize()
   const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
-  const hero = '<div class="home-hero"><span class="home-mark">' + icon('zap') + '</span><h1>' + t('home.title') + '</h1><p>' + t('home.lead') + '</p></div>'
+  // The hero: what the app does, and the visit as one 1 -> 2 -> 3 path. Below it a white sheet holds the choices.
+  const steps = '<ol class="home-steps" aria-label="' + t('g.steps') + '">' + [['mic', 'g.step1', 'home.s1'], ['camera', 'g.step2', 'home.s2'], ['list-checks', 'g.step3', 'home.s3']].map(([glyph, name, text], index) =>
+    '<li><i>' + icon(glyph) + '</i><b>' + (index + 1) + ' · ' + t(name) + '</b><small>' + t(text) + '</small></li>').join('') + '</ol>'
+  const hero = '<div class="home-hero"><span class="home-mark">' + icon('zap') + '</span><h1>' + t('home.title') + '</h1><p>' + t('home.lead') + '</p>' + steps + '</div>'
   // "See a demo" is a real secondary button under the main choices (no sign-in needed), not a footer link.
   const foot = (demo = true) => (demo ? '<button type="button" class="btn outline big home-demo" data-action="demo">' + icon('play') + '<span>' + t('home.demo') + '</span></button><p class="home-demo-note">' + t('home.demoSub') + '</p>' : '') +
     '<div class="home-foot"><a href="#evaluation">' + t('home.tested') + '</a></div>'
-  if (!user) return '<section class="home">' + hero + '<p class="home-ask">' + t('home.ask') + '</p><div class="home-actions">' +
+  if (!user) return '<section class="home">' + hero + '<div class="home-sheet">' + '<p class="home-ask">' + t('home.ask') + '</p><div class="home-actions">' +
     start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
-    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div>' + foot() + '</section>'
+    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div>' + foot() + '</div></section>'
   const hello = '<p class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</p>'
   if (user.role === 'homeowner') {
     const own = ownCheckIn()
     const sent = own && finished(own)
-    return '<section class="home">' + hero + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
+    return '<section class="home">' + hero + '<div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
       (own && !sent ? start('resume-checkin', 'message-circle', t('home.checkinContinue'), t('home.checkinContinueSub'), true, 'data-id="' + escape(own.id) + '"')
-        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div>' + foot(false) + '</section>'
+        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div>' + foot(false) + '</div></section>'
   }
-  return '<section class="home">' + hero + hello + '<div class="home-actions">' +
+  return '<section class="home">' + hero + '<div class="home-sheet">' + hello + '<div class="home-actions">' +
     start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) +
-    '<a class="home-start" href="#customers">' + icon('users') + '<span><b>' + t('home.customers') + '</b><small>' + t('home.customersSub', { n: shown().length }) + '</small></span>' + icon('chevron-right') + '</a></div>' + foot() + '</section>'
+    '<a class="home-start" href="#customers">' + icon('users') + '<span><b>' + t('home.customers') + '</b><small>' + t('home.customersSub', { n: shown().length }) + '</small></span>' + icon('chevron-right') + '</a></div>' + foot() + '</div></section>'
 }
 
 /** A sent check-in whose homeowner left points open: "Needs on-site check: N items" and their names, highest cost first. */
@@ -232,12 +235,20 @@ function onSite(record) {
   return '<span class="onsite-flag" title="' + escape(names.join(', ')) + '"><b>' + t('customers.onSite', { n: notice.count }) + '</b><small>' + escape(names.slice(0, 3).join(', ')) + (more > 0 ? ' +' + more : '') + '</small></span>'
 }
 
+/** Progress ring: answered checklist fields of the record, as in her mock's customer list. */
+function ring(record) {
+  const filled = Number(record.filled) || 0
+  const total = Number(record.total) || 0
+  const percent = total ? Math.round(filled / total * 100) : 0
+  return '<span class="ring' + (percent >= 100 ? ' done' : '') + '" style="--p:' + percent + '" data-v="' + percent + '%" role="img" aria-label="' + t('customers.answered', { filled, total }) + '"></span>'
+}
+
 /** The database: one row per customer, newest first. */
 export function customersPage(ctx) {
   const { icon, escape } = ctx
   const rows = shown()
   const row = record => { const [tone, label] = status(record); return '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
-    '<td class="who"><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></td>' +
+    '<td class="who"><div class="who-row">' + ring(record) + '<div><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></div></div></td>' +
     '<td class="wide">' + kind(record) + '</td><td class="wide">' + (record.created || record.updated ? date(record.created || record.updated) : '') + '</td>' +
     '<td><span class="pill ' + tone + '">' + label + '</span><small>' + t('customers.answered', { filled: Number(record.filled) || 0, total: Number(record.total) || 0 }) + (Number(record.review) ? ' · ' + t('customers.toCheck', { n: Number(record.review) }) : '') + '</small>' + onSite(record) + '</td>' +
     '<td class="go">' + icon('chevron-right') + '</td></tr>' }
@@ -372,4 +383,62 @@ export function homeSubmit(formElement, data, ctx) {
   ctx.closeDialog()
   ctx.navigate(mode === 'customer' ? 'customer' : 'guide')
   return true
+}
+
+// ---- Launch screen (her mock): the Reonic mark springs in and the wordmark slides out of it, once per session. ----
+// The very first launch on a device adds a waveform under it ("Touch and talk"); touching it moves the bars like a
+// voice. It never waits for long: a tap, a key or a few seconds go on to the app. ?launch=0 or sessionStorage /
+// localStorage "reonic-launch" = "off" turn it off (the browser tests do this); ?launch=1 shows it, ?launch=first the waveform.
+export function showLaunch({ icon, skip = false }) {
+  if (!globalThis.document) return
+  let param = null
+  try { param = new URL(location.href).searchParams.get('launch') } catch {}
+  const read = store => { try { return store.getItem('reonic-launch') } catch { return null } }
+  if (param === '0') { try { sessionStorage.setItem('reonic-launch', 'off') } catch {} return }
+  const forced = param === '1' || param === 'first'
+  if (!forced && (skip || read(sessionStorage) || read(localStorage) === 'off')) return
+  try { sessionStorage.setItem('reonic-launch', 'seen') } catch {}
+  let first = param === 'first'
+  try { if (!localStorage.getItem('reonic-launched')) first = first || param !== '1'; localStorage.setItem('reonic-launched', '1') } catch {}
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const bars = first ? '<div class="launch-stage"><div class="launch-wave idle" aria-hidden="true">' + Array.from({ length: 26 }, (_, index) => '<b style="--i:' + index + '"></b>').join('') + '</div><p class="launch-hint">' + t('launch.touch') + '</p></div>' : ''
+  const node = document.createElement('div')
+  node.className = 'launch' + (first ? ' first' : '')
+  node.setAttribute('role', 'dialog')
+  node.setAttribute('aria-label', 'Reonic ' + t('launch.tag'))
+  node.innerHTML = '<span class="launch-wm"><span class="brand-mark">' + icon('zap') + '</span><strong>reonic<span>.</span></strong></span>' +
+    '<span class="launch-tag">' + t('launch.tag') + '</span>' + bars +
+    '<button type="button" class="launch-skip">' + t('launch.skip') + '</button>'
+  document.body.append(node)
+  let gone = false
+  const close = (delay = 0) => { if (gone) return; gone = true; setTimeout(() => { node.classList.add('out'); setTimeout(() => node.remove(), reduced ? 10 : 320) }, delay) }
+  node.querySelector('.launch-skip').addEventListener('click', () => close())
+  addEventListener('keydown', event => { if (['Escape', 'Enter', ' '].includes(event.key)) close() }, { once: true })
+  if (!first) { node.addEventListener('pointerdown', () => close()); setTimeout(() => close(), reduced ? 900 : 2050); return }
+  // First launch: the bars follow the finger; letting go shows the app's name, then the app.
+  const wave = node.querySelector('.launch-wave')
+  const lines = [...wave.children]
+  let down = false
+  const finish = () => {
+    if (gone) return
+    wave.classList.add('gone')
+    node.querySelector('.launch-hint').style.opacity = 0
+    const name = document.createElement('p')
+    name.className = 'launch-name'
+    name.innerHTML = [...t('launch.tag')].map((char, index) => '<i style="--i:' + index + '">' + (char === ' ' ? '&nbsp;' : char) + '</i>').join('')
+    setTimeout(() => node.querySelector('.launch-stage').append(name), 300)
+    close(1500)
+  }
+  const move = event => {
+    if (gone) return
+    wave.classList.remove('idle')
+    const box = wave.getBoundingClientRect()
+    const x = (event.clientX - box.left) / box.width
+    lines.forEach((line, index) => { const k = Math.abs(index / (lines.length - 1) - x); line.style.height = Math.max(8, (down ? 100 : 60) * Math.exp(-k * k * 28) * (.75 + Math.random() * .25)) + 'px' })
+  }
+  wave.addEventListener('pointermove', move)
+  wave.addEventListener('pointerdown', event => { down = true; try { wave.setPointerCapture(event.pointerId) } catch {} move(event) })
+  wave.addEventListener('pointerup', () => { down = false; finish() })
+  wave.addEventListener('pointercancel', () => { down = false; finish() })
+  setTimeout(() => { if (!down) finish() }, reduced ? 1200 : 4200)
 }

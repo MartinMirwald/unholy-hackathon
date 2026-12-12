@@ -2,6 +2,9 @@
 // Not a spec file (playwright.config.mjs runs *.spec.mjs only).
 import { expect } from '@playwright/test'
 
+/** The launch animation is off in every test (playwright.config.mjs storageState). For a context made by hand: */
+export const noLaunch = page => page.addInitScript(() => { try { localStorage.setItem('reonic-launch', 'off') } catch {} })
+
 export const DEMO = { consultant: 'demo@consultant.test', homeowner: 'demo@homeowner.test', password: 'reonic-demo' }
 
 /** Signed in as this role? Reads the account button in the top bar. */

@@ -20,6 +20,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: 'http://127.0.0.1:' + port,
+    // The launch animation (home.mjs showLaunch) is off in tests: every page opens straight on its content.
+    storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:' + port, localStorage: [{ name: 'reonic-launch', value: 'off' }] }] },
     trace: 'off',
     permissions: ['microphone'],
     launchOptions: {

@@ -5,7 +5,7 @@ import { confirmedPhotoReadings, factDe, imageMeasures, issueText, labelObservat
 import { labelByFile } from './photo-labels.mjs'
 import { offlineTranscript } from './transcript-rules.mjs'
 import { OPTION_DE, agenda as checkInAgenda } from './customer-agenda.mjs'
-import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, isDemo, photoCount, recordBar, recordLanguage, refreshRecords, retryCustomerSaves, hasPendingCustomerSave, saveRecord, showActiveTab, toCheckItems } from './home.mjs'
+import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, showLaunch, isDemo, photoCount, recordBar, recordLanguage, refreshRecords, retryCustomerSaves, hasPendingCustomerSave, saveRecord, showActiveTab, toCheckItems } from './home.mjs'
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
 import { talkPause, talkSpeech, talkSubmit } from './talk.mjs'
 import { closeCamera } from './camera.mjs'
@@ -89,6 +89,8 @@ function restoreDraft() {
   state.recordings.unshift(capture)
 }
 const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
+// The launch screen (wordmark reveal), once per session; never inside the Field Atlas.
+showLaunch({ icon, skip: Boolean(embeddedVisit) })
 const audioData = new WeakMap()
 let bridgeRevision = 0
 const bridgeSaves = new Map()
