@@ -560,3 +560,25 @@ body.customer-mode #main { padding: 0; max-width: none; }
 .record-tabs button { flex: 1; min-height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: inherit; font-weight: 700; font-size: .88rem; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .record-tabs ~ .hero.done { display: none; }
 @media (max-width: 640px) { .record-tabs button { padding: 0 10px; } }
+
+/* Round 4: a record is a summary of what was captured */
+.record-rows { display: grid; gap: 8px; margin-top: 12px; }
+.record-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.record-row:hover { border-color: #c5d2f6; background: #fafbff; }
+.record-row > .icon:first-child { width: 22px; height: 22px; color: var(--green); flex: none; }
+.record-row > .icon:last-child { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.record-row span { flex: 1; min-width: 0; }
+.record-row b, .record-row small { display: block; }
+.record-row small { color: var(--muted); font-size: .84rem; }
+.record-thumbs { display: flex; gap: 4px; flex: none; }
+.record-thumbs img { width: 34px; height: 34px; border-radius: 7px; object-fit: cover; }
+.record-rows + #priorities, #priorities + .open-data, .record-rows + .open-data { margin-top: 14px; }
+.toast { top: auto; bottom: 24px; }
+.toast { transform: translate(-50%, 8px); }
+.toast.shown { transform: translate(-50%, 0); }
+@media (max-width: 640px) {
+  .toast { bottom: 84px; }
+  .record-tabs { overflow-x: auto; scrollbar-width: none; }
+  .record-tabs a, .record-tabs button { flex: 1 0 auto; padding: 0 6px; font-size: .76rem; }
+  .record-thumbs img:nth-child(n+3) { display: none; }
+}

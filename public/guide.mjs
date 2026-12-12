@@ -40,8 +40,10 @@ function talk(ctx, state) {
     option('start-mic', 'mic', 'Record now', 'Tell the customer you are recording, then tap.') +
     option('import-audio', 'upload', 'Upload a recording', 'An audio file from your phone or recorder.') +
     option('upload-transcript', 'file-text', 'Upload a transcript', 'A text or JSON file of the conversation.') +
-    (latest && latest.status !== 'ready' ? '<p class="guide-note">' + icon('info') + 'The last recording is saved, but it could not be turned into text here. You can continue with the photos.</p>' : '') +
-    '<button type="button" class="link guide-skip" data-action="guide-go" data-step="2">Skip for now</button>'
+    (latest && latest.status !== 'ready'
+      ? '<p class="guide-note">' + icon('info') + 'Your recording is saved. It could not be turned into text yet, so the answers from it are still missing.</p>' +
+        ctx.action('guide-go', 'Continue to photos', 'arrow-right', 'primary big', 'data-step="2"')
+      : '<button type="button" class="link guide-skip" data-action="guide-go" data-step="2">Skip for now</button>')
 }
 
 function photos(ctx, state) {
@@ -94,7 +96,7 @@ export function guideAction(kind, button, ctx) {
   const state = ctx.state()
   if (kind === 'guide-go') { state.guideStep = Number(button.dataset.step) || 0; ctx.save(); ctx.navigate('guide'); ctx.render(); window.scrollTo(0, 0); return true }
   if (kind === 'guide-review') { ctx.setFilter('review'); ctx.navigate('checklist'); return true }
-  if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.notify('Visit saved to ' + state.name + '’s record.'); ctx.navigate('visit'); return true }
+  if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.navigate('visit'); return true }
   if (kind === 'guide-open') { ctx.navigate('guide'); return true }
   return false
 }

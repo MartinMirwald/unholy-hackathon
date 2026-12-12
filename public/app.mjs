@@ -2,7 +2,7 @@ import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, reta
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
-import { customersPage, homeAction, homePage, homeSubmit, recordBar, refreshRecords, saveRecord } from './home.mjs'
+import { customersPage, homeAction, homePage, homeSubmit, isDemo, recordBar, refreshRecords, saveRecord } from './home.mjs'
 import { guideAction, guideCta, guidePage } from './guide.mjs'
 import { bindCustomer, customerAction, customerPage, customerShown, customerSubmit } from './customer.mjs'
 
@@ -179,10 +179,11 @@ function reportPhotoFeedback(image, signals) {
 }
 
 function notify(message) {
+  if (view === 'guide' && /^Photo added/.test(message)) return // the photo row already shows it
   $('#toast').textContent = message
   $('#toast').classList.add('shown')
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => $('#toast').classList.remove('shown'), 3200)
+  toastTimer = setTimeout(() => $('#toast').classList.remove('shown'), 2600)
 }
 
 function navigate(target) {
@@ -263,6 +264,7 @@ function overview() {
   const onsite = result.actions.filter(item => item.when === 'now').length
   const selected = result.actions.find(item => item.role)
   const latest = state.recordings[0]
+  if (!embeddedVisit && state.named && !isDemo(state)) return recordSummary()
   const stats = [
     ['list-checks', resolved + '<span> / ' + count + '</span>', 'Checklist fields filled', 'checklist'],
     ['camera', state.photos.length, 'Photos captured', 'photos'],
@@ -292,6 +294,32 @@ function overview() {
     state.recordings.map(recordingCard).join('') +
     action('transcript', 'Open transcript', 'file-text', 'outline full') +
     action('import-audio', 'Import recording', 'upload', 'outline full', busy || recording ? 'disabled' : '') + '</section></div></div>'
+}
+
+/** A customer's record: what was captured, in four rows, then what is still open. */
+function recordSummary() {
+  const own = state.mode === 'customer'
+  const count = result.items.filter(item => item.type !== 'Signature')
+  const filled = count.filter(item => item.status === 'filled').length
+  const check = count.filter(item => item.status === 'conflict' || item.status === 'needs human').length
+  const planner = result.actions.filter(item => item.when === 'planner').length
+  const lines = state.segments.filter(segment => segment.speaker !== 'Copilot').length
+  const thumbs = state.photos.slice(0, 4).map(image => '<img src="' + escape(image.url) + '" alt="">').join('')
+  const row = (attrs, glyph, title, text, extra = '') => '<' + attrs + ' class="record-row">' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + extra + icon('chevron-right') + '</' + attrs.split(' ')[0] + '>'
+  const selfCheck = own ? '<div class="guide-cta">' + icon('message-circle') + '<span><b>' + (state.customer?.finished ? 'Self check-in sent' : 'Self check-in in progress') + '</b><small>' +
+    (state.customer?.finished ? 'Answered by the customer before the visit.' : 'The customer paused. It continues where they stopped.') + '</small></span>' +
+    (state.customer?.finished ? '' : action('customer-resume', 'Continue', 'arrow-right', 'primary')) + '</div>' : ''
+  return selfCheck + guideCta(ctx) + pipelinePanel() +
+    (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
+    '<section class="record-rows" aria-label="What was recorded">' +
+    row('button type="button" data-action="transcript"', 'mic', 'Conversation', lines ? lines + ' line' + (lines === 1 ? '' : 's') + (own ? ' from the self check-in' : ' recorded') : state.recordings?.length ? 'Recording saved, not turned into text yet' : 'Nothing recorded yet') +
+    row('a href="#photos"', 'camera', 'Photos', state.photos.length ? state.photos.length + ' photo' + (state.photos.length === 1 ? '' : 's') : 'No photos yet', thumbs ? '<i class="record-thumbs">' + thumbs + '</i>' : '') +
+    row('a href="#checklist"', 'list-checks', 'Checklist', filled + ' of ' + count.length + ' answered' + (check ? ' · ' + check + ' to check' : '')) +
+    row('a href="#handover"', 'clipboard-list', 'Handover', planner ? planner + ' point' + (planner === 1 ? '' : 's') + ' for the planner' : 'Summary for the planner') +
+    '</section>' +
+    (!state.segments.length && !state.photos.length ? '' : '<section class="panel" id="priorities">' + cardHead(state.done || own ? 'Still open' : 'Before you leave', state.done || own ? 'What the planner or the next visit has to settle.' : 'Sorted by what a missed item would cost.', result.actions.length ? '<span class="pill dark">' + result.actions.length + '</span>' : '') +
+    (result.actions.length ? '<div class="list">' + result.actions.map(reminder).join('') + '</div>' : '<p class="empty">Nothing open.</p>') + '</section>') +
+    openDataPanel()
 }
 
 // The four pipeline steps, shown while a visit is processed and kept as a summary afterwards.
@@ -1663,6 +1691,7 @@ $('#audio-input').addEventListener('change', async event => {
 })
 
 window.addEventListener('hashchange', () => {
+  $('#toast')?.classList.remove('shown')
   const target = location.hash.slice(1)
   if (target === 'priorities') {
     if (view !== 'visit') showView('visit')

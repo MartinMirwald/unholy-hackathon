@@ -343,6 +343,7 @@ export async function customerAction(kind, button, ctx) {
   }
   if (kind === 'customer-finish') { customer.finished = true; state.done = true; window.speechSynthesis?.cancel(); call?.voice.close(); ctx.save(); ctx.render() }
   if (kind === 'customer-open') ctx.navigate('checklist')
+  if (kind === 'customer-resume') { ctx.navigate('customer'); return true }
   if (kind === 'customer-back') { window.speechSynthesis?.cancel(); call?.voice.close(); ctx.save(); ctx.notify(customer.finished ? 'Your answers are with your installer.' : 'Paused. Your answers are saved, continue any time.'); ctx.navigate('home') }
   return true
 }
