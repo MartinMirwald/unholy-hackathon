@@ -29,7 +29,7 @@ const tabs = [
   ['photos','Photos','Photos','camera'], ['handover','Planner handover','Handover','clipboard-list'],
   ['evaluation','Evaluation','Evaluation','chart-no-axes-column-increasing'],
 ]
-const brand = '<div class="brand"><span class="brand-mark">' + icon('zap') + '</span><div><strong>reonic<span>.</span></strong><small>Site Visit Copilot</small></div></div>'
+const brand = '<div class="brand"><img class="brand-logo" src="/reonic-logo.png" alt="Reonic" width="877" height="282"><small>Site Visit Copilot</small></div>'
 let boot, state, result, evaluation, modelEvaluation
 const extraViews = ['home', 'customer', 'customers', 'guide', 'conversation', 'signin']
 // Prototype auth (auth.mjs): accounts in this browser, the signed-in user in localStorage. See README "Sign in".

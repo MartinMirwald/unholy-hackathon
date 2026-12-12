@@ -932,7 +932,6 @@ body.customer-mode .mobile-brand .brand small { display: none; }
   .top-actions { gap: 6px; }
   .mobile-brand .brand small { display: none; }
 }
-@media (max-width: 380px) { .mobile-brand .brand-mark { display: none; } }
 .auth-hint code { font: inherit; font-weight: 700; color: var(--ink); white-space: nowrap; }
 /* The slim bar takes 52 px: the full-screen check-in and guide fit below it. */
 body.customer-mode .customer { height: calc(100dvh - 52px); }
@@ -1404,8 +1403,7 @@ table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; f
 /* Launch (home.mjs showLaunch): one centred mark, the wave and the name on its centre line, "by Reonic" at the bottom. */
 .launch { position: fixed; inset: 0; z-index: 1000; background: #fff; color: var(--ink); --m: 72px; transition: opacity .3s ease; }
 .launch.out { opacity: 0; pointer-events: none; }
-.launch-mark.brand-mark { position: absolute; left: 50%; top: calc(50% - 70px); width: var(--m); height: var(--m); margin: calc(var(--m) / -2) 0 0 calc(var(--m) / -2); border-radius: 22px; background: var(--ink); color: #fff; display: grid; place-items: center; animation: launch-mark .6s var(--ease-out) both; transition: transform .5s var(--ease-out); }
-.launch-mark .icon { width: 36px; height: 36px; }
+.launch-mark { position: absolute; left: 50%; top: calc(50% - 70px); width: var(--m); height: var(--m); margin: calc(var(--m) / -2) 0 0 calc(var(--m) / -2); display: block; mix-blend-mode: multiply; animation: launch-mark .6s var(--ease-out) both; transition: transform .5s var(--ease-out); }
 .launch:not(.first) .launch-mark, .launch.named .launch-mark { animation: none; transform: translateY(49px); }
 .launch-wave { position: absolute; left: 0; right: 0; top: calc(50% + 40px); translate: 0 -50%; margin: 0 auto; width: max-content; display: flex; align-items: center; gap: 5px; height: 110px; padding: 0 8px; cursor: pointer; touch-action: none; animation: skin-rise .45s .45s var(--ease-out) both; }
 .launch-wave b { width: 6px; height: 8px; border-radius: 3px; background: var(--acc); transition: height .12s ease-out; }
@@ -1461,4 +1459,33 @@ h1.mask-in { animation: mask-in .55s var(--ease-out) both; }
   #toast.toast, #toast.toast.shown { clip-path: none; transition: opacity .2s ease; }
   h1.mask-in, .roll > span { animation: none; }
   .roll > span::before { content: none; }
+}
+
+/* Frozen design mock, quick wins: the Reonic logo, the mock's type scale, and its Customers list */
+.brand-logo { display: block; height: 34px; width: auto; margin-left: -6px; mix-blend-mode: multiply; }
+.sidebar .brand { flex-direction: column; align-items: flex-start; gap: 0; }
+.sidebar .brand small { margin: 0 0 0 2px; }
+.mobile-brand .brand-logo { height: 32px; }
+.home-mark { display: block; width: 48px; height: 48px; border-radius: 0; background: none; mix-blend-mode: multiply; }
+.page-head h1 { font-size: 32px; line-height: 1.08; font-weight: 700; letter-spacing: -.022em; }
+.page-head p.muted { font-size: 15px; }
+.kind-date { display: none; }
+.list-head { margin: 22px 2px 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.sample-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 12px 15px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.sample-row > span:not(.initial) { flex: 1; min-width: 0; }
+.sample-row b { display: block; font-weight: 700; }
+.sample-row small { color: var(--muted); font-size: 13px; }
+.sample-row > .icon:last-child { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.sample-row .initial .icon { width: 18px; height: 18px; }
+@media (max-width: 640px) {
+  .topbar { border-bottom-color: transparent; }
+  table.records thead { display: none; }
+  table.records td { padding: 13px 15px; }
+  table.records td.who { width: auto; }
+  table.records td:nth-last-child(2) { width: 132px; text-align: right; }
+  table.records td:nth-last-child(2) > small { display: none; }
+  table.records td.go { display: none; }
+  .initial { width: 36px; height: 36px; font-size: 15px; }
+  .who-row small { color: var(--muted); font-size: 13px; line-height: 1.35; }
+  .kind-date { display: block; }
 }

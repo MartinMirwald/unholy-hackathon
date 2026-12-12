@@ -755,6 +755,8 @@ const staticFiles = {
   '/survey-sw.mjs': ['public/survey-sw.mjs','text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['public/manifest.webmanifest','application/manifest+json'],
   '/survey-icon.svg': ['public/survey-icon.svg','image/svg+xml'],
+  '/reonic-logo.png': ['public/reonic-logo.png','image/png'],
+  '/reonic-mark.png': ['public/reonic-mark.png','image/png'],
   '/survey-icon-192.png': ['public/survey-icon-192.png','image/png'],
   '/survey-icon-512.png': ['public/survey-icon-512.png','image/png'],
   '/vendor/three.module.js': ['node_modules/three/build/three.module.js','text/javascript; charset=utf-8'],
