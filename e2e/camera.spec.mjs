@@ -43,113 +43,63 @@ async function shoot(page) {
   await sheet(page).locator('[data-cam="use"]').click()
 }
 
-test('consultant: one capture button opens the camera; a frame per subject, the level, and an accepted photo moves on', async ({ page }) => {
+test('consultant: one capture button opens one camera with no subject label; the app names what the photo shows', async ({ page }) => {
   const seen = { role: 'cabinet' }
   await stub(page, seen)
   await photoStep(page, 'Camera')
   // One capture button, no per-row Take buttons; the rows are status only.
   await expect(page.locator('[data-action="photo"]')).toHaveCount(1)
   await expect(page.locator('.guide-photo')).toHaveCount(6)
-  await expect(page.locator('#guide-next')).toHaveText('Next: Meter cabinet')
   await page.locator('.guide-capture').getByRole('button', { name: 'Take photo' }).click()
   await expect(sheet(page)).toBeVisible()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Meter cabinet')
-  await expect(sheet(page).locator('.cam-line')).toHaveText('Open the door and fit the whole cabinet in the frame.')
+  // No subject (no "Meter cabinet" at the top): a generic title, a count, one line.
+  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Take a photo')
+  await expect(sheet(page).locator('.cam-subject small')).toContainText('0 of 6 done')
+  await expect(sheet(page).locator('.cam-line')).toHaveText('Show what the planner should see. The app works out what it is.')
+  await expect(sheet(page).getByRole('button', { name: 'Next photo' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.querySelector('.cam-video').videoWidth)).toBeGreaterThan(0)
-  // The meter cabinet's frame is a portrait box.
-  let box = await sheet(page).locator('.cam-frame').boundingBox()
-  expect(box.height).toBeGreaterThan(box.width)
-  // The level: green when upright, amber past 5 degrees.
+  // The level: green when upright.
   await tilt(page, 90, 0)
   await expect(sheet(page).locator('.cam-frame')).toHaveAttribute('data-level', 'level')
-  await expect(sheet(page).locator('.cam-level')).toHaveText('Straight')
-  await tilt(page, 80, -89.9)
-  await expect(sheet(page).locator('.cam-frame')).toHaveAttribute('data-level', 'tilted')
-  await expect(sheet(page).locator('.cam-level')).toHaveText('Hold the phone straight')
-  await tilt(page, 90, 0)
-  // The meter: a small landscape box "fit the display inside"; the roof: wide with a horizon line.
-  await sheet(page).getByRole('button', { name: 'Next photo' }).click()
-  await sheet(page).getByRole('button', { name: 'Next photo' }).click()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Electricity meter')
-  await expect(sheet(page).locator('.cam-line')).toContainText('Fit the display inside')
-  box = await sheet(page).locator('.cam-frame').boundingBox()
-  expect(box.width).toBeGreaterThan(box.height * 1.4)
-  await sheet(page).getByRole('button', { name: 'Next photo' }).click()
-  await sheet(page).getByRole('button', { name: 'Next photo' }).click()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Roof overview')
-  await expect(sheet(page).locator('.cam-horizon')).toBeVisible()
-  for (let i = 0; i < 4; i++) await sheet(page).getByRole('button', { name: 'Previous photo' }).click()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Meter cabinet')
-
-  // Shutter, Retake, shutter again, Use: the frame goes through addPhoto and the verdict.
+  // Shutter, Retake, shutter again, Use: the frame goes through addPhoto and the verdict, which names the slot.
   await sheet(page).getByRole('button', { name: 'Take the photo' }).click()
   await sheet(page).getByRole('button', { name: 'Retake' }).click()
   await expect(sheet(page).locator('.cam-video')).toBeVisible()
   await shoot(page)
   await expect(sheet(page).locator('.cam-result')).toContainText('Meter cabinet, accepted.')
-  // Accepted: on to the next needed subject, with a "Next" chip.
-  await expect(sheet(page).locator('.cam-chip')).toHaveText('Next: Service connection box')
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Service connection box')
+  await expect(sheet(page).locator('.cam-chip')).toHaveText('5 photos still needed')
   await sheet(page).getByRole('button', { name: 'Close camera' }).click()
   await expect(sheet(page)).toHaveCount(0)
   await expect(page.locator('.guide-photo').filter({ hasText: 'Meter cabinet' })).toHaveClass(/done/)
   await expect(page.locator('.guide-verdict .verdict')).toContainText('In: Meter cabinet')
-  // The photo is the camera frame, named for its subject.
-  await expect(page.locator('.guide-verdict .verdict-thumb')).toHaveAttribute('aria-label', /camera-cabinet-\d+\.jpg/)
+  await expect(page.locator('.guide-verdict .verdict-thumb')).toHaveAttribute('aria-label', /camera-other-\d+\.jpg/)
   // The camera is stopped when the sheet closes.
   expect(await page.evaluate(() => document.querySelectorAll('video').length)).toBe(0)
 })
 
-test('consultant: a wrong subject is named with its confidence and stays for a person; the camera stays on the subject', async ({ page }) => {
+test('consultant: a roof photo taken with the free camera goes to the roof slot, not the meter cabinet', async ({ page }) => {
   const seen = { role: 'roof' }
   await stub(page, seen)
   await photoStep(page, 'Wrong subject')
   await page.locator('.guide-capture').getByRole('button', { name: 'Take photo' }).click()
   await shoot(page)
-  await expect(sheet(page).locator('.cam-result')).toHaveText('This looks like a roof, not the meter cabinet (confidence 93 %). It fits “Roof overview”.')
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Meter cabinet')
-  // Take again goes back to the live view; "Decide in the list" closes onto the verdict card and its choices.
-  await sheet(page).getByRole('button', { name: 'Take again' }).click()
-  await expect(sheet(page).locator('.cam-video')).toBeVisible()
-  await shoot(page)
-  await sheet(page).getByRole('button', { name: 'Decide in the list' }).click()
-  await expect(page.locator('.guide-verdict .verdict')).toContainText('Wrong subject')
-  await expect(page.locator('.guide-verdict').getByRole('button', { name: 'Move to Roof overview' })).toBeVisible()
-  await expect(page.locator('.guide-verdict').getByRole('button', { name: 'Delete' })).toBeVisible()
-  // "Take again" on the card opens the camera at that subject.
-  await page.locator('.guide-verdict').getByRole('button', { name: 'Take again' }).click()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Meter cabinet')
-  seen.role = 'cabinet'
-  await shoot(page)
-  await expect(sheet(page).locator('.cam-result')).toContainText('Meter cabinet, accepted.')
-})
-
-test('consultant: a tapped row shows its example, and its button opens the camera at that subject', async ({ page }) => {
-  await stub(page, { role: 'roof' })
-  await photoStep(page, 'Example')
-  await page.locator('.guide-photo').filter({ hasText: 'Roof overview' }).getByRole('button').click()
-  await expect(page.locator('#dialog img.guide-example')).toBeVisible()
-  await page.locator('#dialog').getByRole('button', { name: 'Capture photo' }).click()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Roof overview')
-  await shoot(page)
   await expect(sheet(page).locator('.cam-result')).toContainText('Roof overview, accepted.')
-  await expect(sheet(page).locator('.cam-chip')).toContainText('Next: Heating system')
+  await sheet(page).getByRole('button', { name: 'Close camera' }).click()
+  await expect(page.locator('.guide-photo').filter({ hasText: 'Roof overview' })).toHaveClass(/done/)
+  await expect(page.locator('.guide-photo').filter({ hasText: 'Meter cabinet' })).not.toHaveClass(/done/)
 })
 
 test('German: the sheet speaks German', async ({ page }) => {
   await stub(page, { role: 'cabinet' })
   await photoStep(page, 'Deutsch')
   await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
-  await expect(page.locator('#guide-next')).toHaveText('Als Nächstes: Zählerschrank')
   await expect(page.locator('.guide-capture').getByRole('button', { name: 'Aus der Galerie wählen' })).toBeVisible()
   await page.locator('.guide-capture').getByRole('button', { name: 'Foto aufnehmen' }).click()
-  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Zählerschrank')
-  await expect(sheet(page).locator('.cam-line')).toHaveText('Tür öffnen und den ganzen Schrank in den Rahmen bringen.')
-  await tilt(page, 80, -89.9)
-  await expect(sheet(page).locator('.cam-level')).toHaveText('Halten Sie das Handy gerade')
+  await expect(sheet(page).locator('.cam-subject b')).toHaveText('Foto aufnehmen')
+  await expect(sheet(page).locator('.cam-line')).toHaveText('Zeigen Sie, was die Planung sehen soll. Die App erkennt selbst, was es ist.')
   await shoot(page)
   await expect(sheet(page).locator('.cam-result')).toContainText('Zählerschrank, übernommen.')
-  await expect(sheet(page).locator('.cam-chip')).toHaveText('Als Nächstes: Hausanschlusskasten')
+  await expect(sheet(page).locator('.cam-chip')).toHaveText('Noch 5 Fotos nötig')
 })
 
 test('fallback: without getUserMedia the capture button opens the phone camera (file input) and the list stays', async ({ page }) => {

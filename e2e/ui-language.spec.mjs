@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
+import { openDemo } from './helpers.mjs'
 
 // The main app has one EN | DE switch (i18n.mjs, the .lang-switch in the top bar). The DOM translation layer
 // (ui-language.mjs, its DE/EN button) is used only by the Field Atlas page (survey.html), tested below.
 test('photo controls, retake guidance and capture examples follow the saved language on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: 'Photos' }).click()
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()

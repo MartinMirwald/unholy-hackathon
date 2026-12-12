@@ -1442,3 +1442,8 @@ table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; f
   .home > *, .home-steps li, dialog[open] { animation: none; }
   .btn:active, .guide-option:active, .guide-option:hover, .home-start:hover { transform: none; }
 }
+
+/* Home: only the choice (no hero text, steps, demo or tested link). */
+.home-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; font-size: 1.15rem; }
+.home-brand .home-mark { margin: 0; }
+.home-ask { font-size: clamp(1.5rem, 6vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 14px; }

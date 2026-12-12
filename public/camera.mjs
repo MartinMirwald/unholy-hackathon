@@ -206,7 +206,7 @@ export async function openCamera(options) {
     const subject = me.subject()
     const items = list()
     const index = items.findIndex(item => item.id === me.current)
-    const done = items.filter(item => item.done).length
+    const done = options.count ? options.count().done : items.filter(item => item.done).length
     root.setAttribute('aria-label', say('cam.title', { title: subject?.title || '' }))
     me.video.hidden = me.phase !== 'live' && me.phase !== 'error'
     me.still.hidden = me.phase === 'live' || me.phase === 'error'
@@ -217,7 +217,7 @@ export async function openCamera(options) {
     const switcherNext = options.switchable && items.length > 1
       ? '<button type="button" class="cam-round" data-cam="next" aria-label="' + say('cam.next') + '">' + icon('chevron-right') + '</button>' : ''
     const top = '<div class="cam-top"><button type="button" class="cam-round" data-cam="close" aria-label="' + say('cam.close') + '">' + icon('x') + '</button>' +
-      '<div class="cam-subject">' + switcher + '<div><b>' + esc(subject?.title || '') + '</b><small>' + say('cam.count', { n: done, total: items.length }) + (index >= 0 && subject?.done ? ' · ' + say('cam.alreadyDone') : '') + '</small></div>' + switcherNext + '</div></div>'
+      '<div class="cam-subject">' + switcher + '<div><b>' + esc(subject?.title || '') + '</b><small>' + say('cam.count', { n: done, total: options.count ? options.count().total : items.length }) + (index >= 0 && subject?.done ? ' · ' + say('cam.alreadyDone') : '') + '</small></div>' + switcherNext + '</div></div>'
     const line = '<p class="cam-line">' + esc(subject?.line || '') + '</p><p class="cam-level" aria-live="polite"></p>' +
       '<p class="cam-hint" aria-live="polite">' + (me.phase === 'live' && me.hint ? esc(say(me.hint)) : '') + '</p>'
     const chip = me.nextChip ? '<p class="cam-chip" role="status">' + icon('arrow-right') + esc(me.nextChip) + '</p>' : ''
@@ -303,7 +303,7 @@ export async function openCamera(options) {
       const next = options.pick ? options.pick(me.current) : nextSubject(list(), me.current)
       if (!next) return closeCamera()
       me.current = next
-      me.nextChip = say('cam.nextChip', { title: me.subject()?.title || '' })
+      me.nextChip = options.nextText ? options.nextText() : say('cam.nextChip', { title: me.subject()?.title || '' })
       live()
       me.timers.push(setTimeout(() => { if (sheet === me && me.nextChip) { me.nextChip = ''; const chip = me.ui.querySelector('.cam-chip'); if (chip) chip.remove() } }, 3500))
     }, 1400))

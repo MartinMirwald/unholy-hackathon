@@ -92,13 +92,21 @@ function photos(ctx, state) {
 // The camera for the consultant: every guide subject, starting at `role` or the first one still needed.
 function openGuideCamera(ctx, role = '', replace = '') {
   let first = replace
+  // One camera, no subject labels: the person takes the picture and the app works out what it shows and where it goes
+  // (or says it is the wrong thing, or too dark, tilted, blurred). "Take again" on a refused photo keeps its subject.
+  const rows = () => photoRows(ctx, ctx.state())
+  const free = !role
   openCamera({
-    icon: ctx.icon, switchable: true, start: role,
-    subjects: () => photoRows(ctx, ctx.state()).map(row => ({ id: row.role, role: row.role, title: row.entry.title, line: t('cam.line.' + row.role), done: row.done })),
+    icon: ctx.icon, switchable: !free, start: role,
+    subjects: () => free ? [{ id: 'any', role: 'other', title: t('cam.freeTitle'), line: t('cam.freeLine'), done: false }]
+      : rows().map(row => ({ id: row.role, role: row.role, title: row.entry.title, line: t('cam.line.' + row.role), done: row.done })),
+    count: free ? () => ({ done: rows().filter(row => row.done).length, total: rows().length }) : undefined,
+    pick: free ? () => rows().every(row => row.done) ? null : 'any' : undefined,
+    nextText: free ? () => t('cam.freeNext', { n: rows().filter(row => !row.done).length }) : undefined,
     onPhoto: async (file, subject) => {
       // "Take again" on a poor photo of the right subject: the first new photo replaces it.
       ctx.replaceNext?.(first); first = ''
-      const verdict = await ctx.addPhoto(file, subject.role, '')
+      const verdict = await ctx.addPhoto(file, free ? '' : subject.role, '')
       if (!verdict) return null
       const lang = getLanguage()
       const message = verdict.message?.[lang] || verdict.message?.en || ''

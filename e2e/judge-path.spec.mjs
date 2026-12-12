@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { passTalk, signIn, signOut, startVisit } from './helpers.mjs'
+import { passTalk, signIn, signOut, startVisit, openDemo } from './helpers.mjs'
 
 // What a first-time judge does, found missing in a hostile review on 12 December: the demo is a real button,
 // one demo shows every status and both planner flags, the guided Review step shows those flags, the export
@@ -15,13 +15,14 @@ const entries = images.getEntries().filter(entry => entry.entryName.startsWith('
 const folder = mkdtempSync(join(tmpdir(), 'reonic-judge-'))
 const photoFile = index => { images.extractEntryTo(entries[index], folder, false, true); return join(folder, entries[index].name) }
 
-test('"See a demo" is a button on Home signed out and signed in; the quick tour shows every status and both flags', async ({ page }) => {
+test('Home has no demo button (the demo opens by #demo); the quick tour shows every status and both flags', async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('button.home-demo')).toBeVisible()
+  await expect(page.locator('button.home-demo')).toHaveCount(0)
+  await expect(page.locator('.home-steps')).toHaveCount(0)
   await signIn(page)
-  await expect(page.locator('button.home-demo')).toBeVisible()
+  await expect(page.locator('button.home-demo')).toHaveCount(0)
   await signOut(page)
-  await page.locator('button.home-demo').click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   const followUps = page.locator('#priorities')
   await expect(followUps).toContainText('Possible asbestos roof')
@@ -46,7 +47,7 @@ test('"See a demo" is a button on Home signed out and signed in; the quick tour 
 test('German: the quick tour conflict note and the photo readings are German', async ({ page }) => {
   await page.goto('/')
   await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
-  await page.locator('button.home-demo').click()
+  await openDemo(page)
   await page.getByRole('button', { name: /Kurzer Rundgang/ }).click()
   await page.locator('.record-tabs a[href="#checklist"]').first().click()
   await expect(page.locator('.check-item[open] .note').first()).toContainText('Die Quellen widersprechen sich')

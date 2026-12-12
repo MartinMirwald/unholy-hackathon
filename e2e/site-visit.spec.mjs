@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { openDemo } from './helpers.mjs'
 import { fakeRealtime } from './fake-realtime.mjs'
 
 async function stubNetwork(page) {
@@ -39,7 +40,7 @@ async function stubNetwork(page) {
 // Without a saved visit, record pages lead Home; the sample demo is opened from Home like a person would.
 async function openSampleDemo(page, options) {
   await page.goto('/', options)
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toBeVisible()
 }

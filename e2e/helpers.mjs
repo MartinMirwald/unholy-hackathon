@@ -5,6 +5,8 @@ import { expect } from '@playwright/test'
 /** The launch animation is off in every test (playwright.config.mjs storageState). For a context made by hand: */
 export const noLaunch = page => page.addInitScript(() => { try { localStorage.setItem('reonic-launch', 'off') } catch {} })
 
+/** The demo picker has no button; #demo opens it. */
+export const openDemo = async page => { await page.locator('section.home').waitFor(); await page.evaluate(() => { location.hash = '#demo' }) }
 export const DEMO = { consultant: 'demo@consultant.test', homeowner: 'demo@homeowner.test', password: 'reonic-demo' }
 
 /** Signed in as this role? Reads the account button in the top bar. */
@@ -50,7 +52,7 @@ export async function startOwnCheckIn(page) {
 export async function startDemoCheckIn(page) {
   if (!await signedInAs(page, 'consultant')) await signIn(page, 'consultant')
   if (!page.url().endsWith('#home')) await page.goto('/#home')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Homeowner self check-in' }).click()
 }
 

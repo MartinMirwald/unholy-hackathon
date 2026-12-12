@@ -200,27 +200,21 @@ export function homePage(ctx) {
   const user = ctx.user()
   const [questions, photos] = ctx.checkInSize()
   const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
-  // The hero: what the app does, and the visit as one 1 -> 2 -> 3 path. Below it a white sheet holds the choices.
-  const steps = '<ol class="home-steps" aria-label="' + t('g.steps') + '">' + [['mic', 'g.step1', 'home.s1'], ['camera', 'g.step2', 'home.s2'], ['list-checks', 'g.step3', 'home.s3']].map(([glyph, name, text], index) =>
-    '<li><i>' + icon(glyph) + '</i><b>' + (index + 1) + ' · ' + t(name) + '</b><small>' + t(text) + '</small></li>').join('') + '</ol>'
-  const hero = '<div class="home-hero"><span class="home-mark">' + icon('zap') + '</span><h1>' + t('home.title') + '</h1><p>' + t('home.lead') + '</p>' + steps + '</div>'
-  // "See a demo" is a real secondary button under the main choices (no sign-in needed), not a footer link.
-  const foot = (demo = true) => (demo ? '<button type="button" class="btn outline big home-demo" data-action="demo">' + icon('play') + '<span>' + t('home.demo') + '</span></button><p class="home-demo-note">' + t('home.demoSub') + '</p>' : '') +
-    '<div class="home-foot"><a href="#evaluation">' + t('home.tested') + '</a></div>'
-  if (!user) return '<section class="home">' + hero + '<div class="home-sheet">' + '<p class="home-ask">' + t('home.ask') + '</p><div class="home-actions">' +
+  // Home is only the choice: no hero text, no step strip, no demo button, no "how we tested" link (that is in the menu).
+  const brandRow = '<div class="home-brand"><span class="home-mark">' + icon('zap') + '</span><b>reonic<span>.</span></b></div>'
+  if (!user) return '<section class="home">' + brandRow + '<div class="home-sheet">' + '<h1 class="home-ask">' + t('home.ask') + '</h1><div class="home-actions">' +
     start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
-    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div>' + foot() + '</div></section>'
-  const hello = '<p class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</p>'
+    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div></div></section>'
+  const hello = '<h1 class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</h1>'
   if (user.role === 'homeowner') {
     const own = ownCheckIn()
     const sent = own && finished(own)
-    return '<section class="home">' + hero + '<div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
+    return '<section class="home">' + brandRow + '<div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
       (own && !sent ? start('resume-checkin', 'message-circle', t('home.checkinContinue'), t('home.checkinContinueSub'), true, 'data-id="' + escape(own.id) + '"')
-        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div>' + foot(false) + '</div></section>'
+        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div></div></section>'
   }
-  return '<section class="home">' + hero + '<div class="home-sheet">' + hello + '<div class="home-actions">' +
-    start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) +
-    '<a class="home-start" href="#customers">' + icon('users') + '<span><b>' + t('home.customers') + '</b><small>' + t('home.customersSub', { n: shown().length }) + '</small></span>' + icon('chevron-right') + '</a></div>' + foot() + '</div></section>'
+  return '<section class="home">' + brandRow + '<div class="home-sheet">' + hello + '<div class="home-actions">' +
+    start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) + '</div></div></section>'
 }
 
 /** A sent check-in whose homeowner left points open: "Needs on-site check: N items" and their names, highest cost first. */

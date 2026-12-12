@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { recordWithConsent, startVisit } from './helpers.mjs'
+import { recordWithConsent, startVisit, openDemo } from './helpers.mjs'
 import { finishPhotoReview, photoReadings, planPhotoReview } from '../public/photo-review.mjs'
 
 // The demo story from the challenge brief, end to end in a browser, offline:
@@ -185,7 +185,7 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
 
   // 1. A visit happens: photos and a transcript go in.
   await page.goto('/#home')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   const pipeline = page.getByRole('region', { name: 'Pipeline progress' })
   await expect(pipeline.getByRole('heading')).toHaveText('Checklist filled from this visit')
@@ -268,7 +268,7 @@ test('another checklist built from the same blocks is filled by the same pipelin
   await offline(page)
   await page.goto('/#visit')
   await page.goto('/#home')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   await expect(page.getByRole('region', { name: 'Pipeline progress' }).getByRole('heading')).toHaveText('Checklist filled from this visit')
   await page.locator('.record-tabs a[href=\"#checklist\"]').first().click()

@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { signIn, signOut, startDemoCheckIn, startOwnCheckIn, startVisit, passTalk, markCostly } from './helpers.mjs'
+import { signIn, signOut, startDemoCheckIn, startOwnCheckIn, startVisit, passTalk, markCostly, openDemo } from './helpers.mjs'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
 test('home asks who you are; the consultant is guided through talk, photos and review, and the visit becomes a record', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  await expect(page.locator('section.home')).toBeVisible()
   // Home holds the two roles and nothing else: the customer list lives in the navigation only.
   await expect(page.locator('#main button, #main a')).toHaveCount(4)
   await expect(page.locator('#topbar').getByRole('button', { name: 'New visit' })).toHaveCount(0)
@@ -84,11 +84,11 @@ test('an unfinished visit opens as a record with one way to continue', async ({ 
 test('the demo is labelled as a demo and can be left', async ({ page }) => {
   await page.goto('/')
   const before = await (await page.request.get('/api/survey/customers')).json()
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toContainText('Demo')
   await page.getByRole('button', { name: 'Exit demo' }).click()
-  await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  await expect(page.locator('section.home')).toBeVisible()
   // The demo saved nothing: a consultant who signs in now has no customers.
   await signIn(page)
   await page.goto('/#customers')
@@ -207,7 +207,7 @@ test('customer call: the voice model leads, answers are checked against the opti
 
 test('a record keeps the conversation next to the checklist, photos and handover', async ({ page }) => {
   await page.goto('/#home')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   await page.goto('/#visit')
   const tabs = page.getByRole('navigation', { name: 'Record' })
