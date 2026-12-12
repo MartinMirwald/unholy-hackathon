@@ -3,6 +3,8 @@ const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs
 SHELL.push('/survey-assets.mjs')
 // The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
 SHELL.push('/transcript-rules.mjs', '/home.mjs', '/guide.mjs', '/customer.mjs')
+// customer.mjs imports the answer checks of the homeowner check-in.
+SHELL.push('/answer-check.mjs')
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())))
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const key of await caches.keys()) if (key.startsWith('field-atlas-') && key !== CACHE) await caches.delete(key)

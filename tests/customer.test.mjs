@@ -55,3 +55,57 @@ test('a customer answer lands in the same checklist with the customer\'s own wor
   assert.equal(exportChecklist(result).items[timeline.id].status, 'filled')
   assert.ok(result.items.filter(entry => entry.type === 'Signature').every(entry => !entry.values.length))
 })
+
+test('typed replies are strict too: fillers, "yes" to a choice and counter-questions are never filed', () => {
+  const list = agenda(empty)
+  const size = list.find(item => /Desired system size/.test(item.title)), where = list.find(item => /Meter location/.test(item.title))
+  const next = list[1]
+  for (const message of ['okay', 'hm', 'yes', 'ja', 'mhm genau']) {
+    const turn = localTurn({ focus: size, next, message })
+    assert.equal(turn.intent, 'clarify', message); assert.deepEqual(turn.values, [])
+    assert.match(turn.say, /could not catch an answer/)
+  }
+  for (const message of ['okay', 'yes', 'ähm']) assert.equal(localTurn({ focus: where, next, message }).intent, 'clarify', message)
+  assert.deepEqual(localTurn({ focus: where, next, message: 'In the basement' }).values, ['In the basement'])
+  assert.equal(localTurn({ focus: size, next, message: 'Do I need a battery?' }).intent, 'smalltalk')
+  // The choices are offered once; on the second repeat "I don't know" is offered.
+  assert.match(localTurn({ focus: size, next, message: 'okay', repeats: 0 }).say, /The choices are/)
+  assert.doesNotMatch(localTurn({ focus: size, next, message: 'okay', repeats: 1 }).say, /The choices are/)
+  assert.match(localTurn({ focus: size, next, message: 'okay', repeats: 1 }).say, /I don’t know/)
+})
+
+test('an interpreted answer is read back before it is filed; ambiguous numbers are asked again', () => {
+  const list = agenda(empty)
+  const size = list.find(item => /Desired system size/.test(item.title)), when = list.find(item => /When should the project/.test(item.title)), next = list[1]
+  const eight = localTurn({ focus: size, next, message: 'about 8 kWp' })
+  assert.equal(eight.intent, 'confirm'); assert.deepEqual(eight.values, ['7-10 kWp']); assert.match(eight.say, /Is that right/)
+  assert.equal(localTurn({ focus: size, next, message: 'yes', confirm: { values: ['7-10 kWp'] } }).intent, 'answer')
+  assert.deepEqual(localTurn({ focus: size, next, message: 'yes', confirm: { values: ['7-10 kWp'] } }).values, ['7-10 kWp'])
+  assert.equal(localTurn({ focus: size, next, message: 'no', confirm: { values: ['7-10 kWp'] } }).intent, 'clarify')
+  // 7 sits on the border of two ranges: never guess.
+  assert.equal(localTurn({ focus: size, next, message: '7 kWp' }).intent, 'clarify')
+  assert.deepEqual(localTurn({ focus: when, next, message: 'in 2 to 3 months' }).values, ['In 2-3 months'])
+  assert.equal(localTurn({ focus: when, next, message: 'asap' }).intent, 'confirm')
+})
+
+test('German: questions, options and photo prompts are translated; German replies file the English option', () => {
+  const list = agenda(empty, 'de')
+  const owner = list.find(item => /Ownership/.test(item.title)), when = list.find(item => /When should the project/.test(item.title)), size = list.find(item => /Desired system size/.test(item.title))
+  const smart = list.find(item => /smart energy/.test(item.title)), where = list.find(item => /Meter location/.test(item.title))
+  assert.equal(owner.ask, 'Gehört Ihnen das Haus, und wohnen Sie selbst darin?')
+  assert.deepEqual(smart.labels, ['Ja', 'Nein'])
+  assert.ok(list.filter(item => item.kind === 'question').every(item => item.ask && !/customer/i.test(item.ask)))
+  assert.match(list.find(item => /meter cabinet/i.test(item.title)).words, /fassen Sie bitte nichts/)
+  assert.ok(list.filter(item => item.kind === 'photo').every(item => /[äöüß]|Ihr|den/.test(item.words)))
+  assert.deepEqual(localTurn({ focus: smart, next: null, message: 'Ja, gerne', lang: 'de' }).values, ['Yes'])
+  assert.match(localTurn({ focus: smart, next: null, message: 'Ja', lang: 'de' }).say, /An meinen Installateur senden/)
+  assert.deepEqual(localTurn({ focus: owner, next: size, message: 'Eigentümer und selbst bewohnt', lang: 'de' }).values, ['Owner and primary residence'])
+  assert.deepEqual(localTurn({ focus: when, next: size, message: 'in zwei bis drei Monaten', lang: 'de' }).values, ['In 2-3 months'])
+  assert.equal(localTurn({ focus: when, next: size, message: 'Ich weiß nicht', lang: 'de' }).intent, 'unknown')
+  const explain = localTurn({ focus: size, next: when, message: 'Was heißt das?', lang: 'de' })
+  assert.equal(explain.intent, 'clarify'); assert.match(explain.say, /Kilowatt-Peak/); assert.match(explain.say, /Zur Auswahl stehen/)
+  const unclear = localTurn({ focus: size, next: when, message: 'ja', lang: 'de' })
+  assert.equal(unclear.intent, 'clarify'); assert.match(unclear.say, /Ich habe keine Antwort verstanden, können Sie es mir noch einmal sagen\?/)
+  assert.deepEqual(localTurn({ focus: where, next: null, message: 'im Keller neben der Treppe', lang: 'de' }).values, ['im Keller neben der Treppe'])
+  assert.equal(localTurn({ focus: where, next: null, message: 'okay', lang: 'de' }).intent, 'clarify')
+})
