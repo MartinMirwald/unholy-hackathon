@@ -7,6 +7,7 @@ import { assertSurvey, confirmEvidence, departureIssues, deviceState, newSurvey,
 import { localSurveyStore, supabaseSurveyStore } from '../survey-store.mjs'
 import { surveyAI } from '../survey-ai.mjs'
 import { surveyRoutes } from '../survey-routes.mjs'
+import { attachmentHash, mapAttachments } from '../public/survey-assets.mjs'
 
 const picture = 'data:image/jpeg;base64,AA=='
 function fixture() {
@@ -73,6 +74,16 @@ test('layout boundary validation rejects out-of-bounds rooms, duplicate ids and 
   device.photos.meter.url = 'javascript:alert(1)'; assert.throws(() => assertSurvey(survey))
 })
 
+test('imported conversation audio cannot fetch arbitrary URLs and must belong to the same visit', () => {
+  const { survey } = fixture()
+  survey.conversation = { id: survey.id, segments: [], photos: [], recordings: [{ id: newId(), audioData: 'https://example.test/track' }] }
+  assert.throws(() => assertSurvey(survey))
+  survey.conversation.recordings[0].audioData = 'data:audio/webm;codecs=opus;base64,AAAA'
+  assertSurvey(survey)
+  survey.conversation.id = newId()
+  assert.throws(() => assertSurvey(survey))
+})
+
 test('local persistence survives reopening; concurrent stale updates conflict and retries are idempotent', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'survey-store-'))
   try {
@@ -84,6 +95,24 @@ test('local persistence survives reopening; concurrent stale updates conflict an
     assert.equal(results.filter(item => item.conflict).length, 1)
     const reopened = localSurveyStore(directory)
     assert.equal((await reopened.read(survey.id)).version, 2)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('attachment references round-trip photo and audio bytes separately from versioned metadata', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'survey-assets-'))
+  try {
+    const store = localSurveyStore(directory)
+    const original = { photo: picture, recordings: [{ audioData: 'data:audio/webm;codecs=opus;base64,AAAA' }], transcript: 'Ordinary text' }
+    const packed = await mapAttachments(original, async data => {
+      const hash = await attachmentHash(data)
+      await store.saveAsset(hash, data)
+      return 'asset:' + hash
+    })
+    assert.match(packed.photo, /^asset:[a-f0-9]{64}$/)
+    assert.equal(JSON.stringify(packed).includes('base64'), false)
+    const restored = await mapAttachments(packed, async ref => (await store.readAsset(ref.slice(6))).data)
+    assert.deepEqual(restored, original)
+    assert.equal(await store.readAsset('0'.repeat(64)), null)
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 

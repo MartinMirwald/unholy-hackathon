@@ -1,5 +1,6 @@
 import { assertSurvey, confirmEvidence, departureIssues, deviceState, evidenceKinds, newId, newSurvey, photoState, roomsOf, roomTemplate, statusLabels } from './survey-model.mjs'
 import { mountSurveyScene } from './survey-scene.mjs'
+import { attachmentHash, mapAttachments } from './survey-assets.mjs'
 
 const $ = selector => document.querySelector(selector)
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c])
@@ -9,6 +10,7 @@ let envelope, database, floorId, roomId, deviceId, section = 'space', editing = 
 let disposeScene = () => {}, running = false, syncing = false, storageError = '', syncTimer, captureTarget, drawingStart
 let config = { visionAvailable: false, storage: 'unknown', accessRequired: false }
 let conversationFrame, conversationRecording = false, conversationReady = false
+const uploadedAttachments = new Set()
 const survey = () => envelope.document
 const floor = () => survey().floors.find(item => item.id === floorId) || survey().floors[0]
 const room = () => floor()?.rooms.find(item => item.id === roomId) || floor()?.rooms[0]
@@ -103,7 +105,7 @@ window.addEventListener('beforeunload', event => { if (conversationRecording) { 
 
 async function api(path, data, method = 'POST') {
   if (!navigator.onLine) throw new Error('You are offline. Your local work is kept; reconnect to continue.')
-  const response = await fetch(path, { method: data === undefined ? 'GET' : method, headers: data === undefined ? {} : { 'Content-Type': 'application/json' },
+  const response = await fetch(path, { method: data === undefined ? 'GET' : method, headers: { ...(data === undefined ? {} : { 'Content-Type': 'application/json' }), ...(envelope?.document?.id ? { 'X-Visit-Id': envelope.document.id } : {}) },
     body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(120000) })
   const output = await response.json().catch(() => ({ error: 'The server did not return a usable response. Try again.' }))
   if (!response.ok) {
@@ -132,7 +134,18 @@ async function sync({ force = false } = {}) {
   try {
     assertSurvey(target.document)
     if (!target.pending) {
-      target.pending = { saveId: newId(), expectedVersion: target.baseVersion, document: structuredClone(target.document), change: target.change }
+      const change = target.change
+      const document = await mapAttachments(structuredClone(target.document), async data => {
+        if (data.startsWith('asset:')) return data
+        if (data.length > 27_000_000) throw new Error('One attachment is too large for cloud upload. Download this audio and keep a local backup; use shorter recordings for cloud handover.')
+        const hash = await attachmentHash(data)
+        if (!uploadedAttachments.has(hash)) {
+          await api('/api/survey/assets/' + hash, { data }, 'PUT')
+          uploadedAttachments.add(hash)
+        }
+        return 'asset:' + hash
+      })
+      target.pending = { saveId: newId(), expectedVersion: target.baseVersion, document, change }
       await persist()
       if (storageError) throw new Error(storageError)
     }
@@ -155,6 +168,7 @@ async function sync({ force = false } = {}) {
 
 function render() {
   disposeScene(); disposeScene = () => {}
+  sendConversation('spatial')
   const showConversation = ['conversation', 'handover'].includes(section)
   $('#atlas').hidden = showConversation
   $('#conversation-host').hidden = !showConversation
@@ -224,7 +238,7 @@ function departurePage() {
   const issues = departureIssues(survey())
   const complete = survey().completedAt
   const pending = survey().devices.flatMap(d => evidenceKinds.map(k => d.photos[k])).filter(p => p && !p.review).length
-  return `<section class="departure-heading"><div><p class="eyebrow">Before you leave</p><h2>${complete ? 'Visit ready for handover' : 'Review your site survey'}</h2><p>${complete ? 'All required evidence was checked online and confirmed by a person.' : 'Check the photos and confirm the values before completing this visit.'}</p></div>${button('run-check', running ? 'Checking photos…' : pending ? `Check ${pending} new photo${pending === 1 ? '' : 's'}` : 'Check for new photos', 'primary', running || !navigator.onLine ? 'disabled' : '')}</section>
+  return `<section class="departure-heading"><div><p class="eyebrow">Before you leave</p><h2>${complete ? 'Room and meter evidence ready' : 'Review your site survey'}</h2><p>${complete ? 'Room and meter evidence was checked online and confirmed by a person. Review the full conversation checklist and open planning questions in Handover.' : 'Check the photos and confirm the values before completing this visit.'}</p></div>${button('run-check', running ? 'Checking photos…' : pending ? `Check ${pending} new photo${pending === 1 ? '' : 's'}` : 'Check for new photos', 'primary', running || !navigator.onLine ? 'disabled' : '')}</section>
     ${!navigator.onLine ? '<div class="notice warning">Offline capture is available. Reconnect to analyse photos and complete this visit.</div>' : ''}
     ${!config.visionAvailable ? '<div class="notice">AI photo checks need a server vision key. Saved photos stay pending; they are not marked successful in demo mode.</div>' : ''}
     ${running ? '<p class="notice" role="status">Checking each photo in two passes. You will confirm the result yourself.</p>' : ''}
@@ -308,10 +322,16 @@ async function workspace() {
     const request = database.transaction('visits').objectStore('visits').getAll()
     request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)
   })
+  let cloud = [], cloudError = ''
+  if (navigator.onLine && !config.accessRequired) {
+    try { cloud = (await api('/api/survey/visits')).visits } catch (error) { cloudError = error.message }
+  }
   modal('Your field workspace', `<p class="fine">${escape(config.storage === 'supabase' ? 'Cloud: Supabase' : config.storage === 'local' ? 'Server disk storage · local development' : 'Cloud connection not checked')} · Offline edits remain on this device.</p>
+    <h3>Current visit details</h3><form data-form="visit-details">${field('Visit name', 'name', survey().name, 'text', 'required maxlength="120"')}${field('Property address or location', 'place', survey().place || '', 'text', 'maxlength="300"')}${field('Customer or property label', 'customer', survey().customer || '', 'text', 'maxlength="300"')}<button class="button outline">Save visit details</button></form>
     <form data-form="new-survey">${field('New survey name', 'name', '', 'text', 'required maxlength="120"')}<button class="button primary" ${running || syncing ? 'disabled' : ''}>Create survey</button></form><div class="dialog-actions">${button('export', 'Export current survey', 'outline')}${button('import', 'Import backup', 'subtle')}${button('share', 'Open on another device', 'subtle')}${button('unlock', 'Unlock workspace', 'subtle')}</div>
     <h3>Saved on this device</h3><div class="saved-surveys">${records.map(record => button('open-local', `${escape(record.document.name)} <small>${record.dirty ? 'Local changes pending' : 'Synced'}</small>`, 'subtle', `data-id="${record.document.id}" ${running || syncing ? 'disabled' : ''}`)).join('')}</div>
-    <form data-form="open-remote">${field('Open a synced survey · visit id', 'id', '', 'text', 'required pattern="[a-zA-Z0-9-]{1,64}"')}<button class="button outline" ${running || syncing ? 'disabled' : ''}>Load cloud copy</button></form><p class="fine">Load the visit online before going offline. Keep the app open when reconnecting to upload.</p><a href="/">Open conversation workspace ↗</a>`)
+    <h3>Workspace cloud visits</h3><div class="saved-surveys">${cloud.map(record => button('open-cloud', `${escape(record.name)} <small>Version ${record.version}</small>`, 'subtle', `data-id="${escape(record.id)}" ${running || syncing ? 'disabled' : ''}`)).join('') || `<p class="fine">${escape(cloudError || 'No cloud visits available. Sync this visit to add it.')}</p>`}</div>
+    <form data-form="open-remote">${field('Open a synced survey · visit id', 'id', '', 'text', 'required pattern="[a-zA-Z0-9-]{1,64}"')}<button class="button outline" ${running || syncing ? 'disabled' : ''}>Load cloud copy</button></form><p class="fine">Load the visit online before going offline. Keep the app open when reconnecting to upload.</p>`)
 }
 async function openEnvelope(next) {
   if (conversationRecording) throw new Error('Stop and save the current recording before changing visits.')
@@ -331,6 +351,12 @@ async function loadRemote(id, replace = false) {
     return
   }
   const record = await api('/api/survey/visits/' + id)
+  record.document = await mapAttachments(record.document, async reference => {
+    if (!reference.startsWith('asset:')) return reference
+    const { data } = await api('/api/survey/assets/' + reference.slice(6))
+    if (await attachmentHash(data) !== reference.slice(6)) throw new Error('An attachment failed its integrity check. Your local visit has been kept.')
+    return data
+  })
   await openEnvelope({ document: assertSurvey(record.document), baseVersion: record.version, change: 0, dirty: false, pending: null })
 }
 
@@ -411,13 +437,18 @@ document.addEventListener('click', async event => {
     }
     if (action === 'apply-plan') {
       const proposal = dialog.planProposal, activeFloor = survey().floors.find(f => f.id === proposal?.floorId)
-      if (activeFloor) { activeFloor.rooms.push(...proposal.rooms.map(r => ({ ...r, id: newId(), walk: 'unvisited' }))); floorId = activeFloor.id; editing = true; changed({ layout: true }); dialog.planProposal = null; dialog.close(); render() }
+      if (activeFloor) {
+        const additions = proposal.rooms.filter(r => !activeFloor.rooms.some(existing => existing.name.trim().toLowerCase() === r.name.trim().toLowerCase() && ['x','y','width','depth'].every(k => Math.abs(existing[k] - r[k]) < .5)))
+        if (activeFloor.rooms.length + additions.length > 80) throw new Error('Keep at most 80 rooms on one floor. Remove duplicate proposals or use another floor.')
+        activeFloor.rooms.push(...additions.map(r => ({ ...r, id: newId(), walk: 'unvisited' }))); floorId = activeFloor.id; editing = true; changed({ layout: true }); dialog.planProposal = null; dialog.close(); render()
+      }
     }
     if (action === 'sync') { if (config.accessRequired) return unlock(); await sync({ force: true }); render() }
     if (action === 'unlock') unlock()
     if (action === 'export') exportSurvey()
     if (action === 'import') $('#survey-import').click()
     if (action === 'open-local') { const record = await dbGet('visits', id); if (record) await openEnvelope(record) }
+    if (action === 'open-cloud') await loadRemote(id)
     if (action === 'replace-remote') await loadRemote(id, true)
     if (action === 'export-local') {
       const record = await dbGet('visits', id), url = URL.createObjectURL(new Blob([JSON.stringify(record.document)], { type: 'application/json' })), a = document.createElement('a')
@@ -440,6 +471,12 @@ document.addEventListener('submit', async event => {
   const submit = form.querySelector('button[type="submit"], button:not([type])')
   if (submit) submit.disabled = true
   try {
+    if (type === 'visit-details') {
+      survey().name = String(data.get('name')).trim()
+      survey().place = String(data.get('place')).trim()
+      survey().customer = String(data.get('customer')).trim()
+      changed({ reopen: false }); dialog.close(); render()
+    }
     if (type === 'floor') { const f = { id: newId(), name: String(data.get('name')).trim(), rooms: [] }; survey().floors.push(f); floorId = f.id; changed({ layout: true }); dialog.close(); render() }
     if (type === 'room') {
       const r = floor().rooms.find(r => r.id === form.dataset.id)

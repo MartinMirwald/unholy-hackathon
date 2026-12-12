@@ -140,3 +140,15 @@ test('missing, invalid, disputed or out-of-place readings are not suggested', ()
   assert.equal(readingValue('meterReading', '48.312,7'), '48312.7')
   assert.equal(readingValue('fuseType', 'screw-in fuses'), 'Screw-in fuses')
 })
+
+test('roof suggestions need a matching tile close-up and human confirmation; perspective pitch is ignored', () => {
+  const observation = observed('tile', { tile: reading('Flat tile', .9), material: reading('Clay appearance', .85), pitch: reading('35', .99) })
+  const readings = photoReadings(observation, observation)
+  assert.deepEqual(Object.keys(readings), ['tile','material'])
+  const photo = livePhoto('tile', readings)
+  assert.deepEqual(confirmedPhotoReadings(photo), {})
+  photo.confirmedReadings = { tile: 'Flat tile', material: 'Clay appearance' }
+  assert.deepEqual(confirmedPhotoReadings(photo), photo.confirmedReadings)
+  assert.deepEqual(photoReadings({ ...observation, role: 'roof' }), {})
+  assert.deepEqual(photoReadings(observation, observed('tile', { tile: reading('Pantile', .9) })), {})
+})

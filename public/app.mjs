@@ -33,6 +33,7 @@ const audioUrls = new Map()
 const askedQuestions = new Set()
 let toastTimer
 let database
+let recoveredRecording
 const screen = screenShare($('#visual-copilot'), { request: (...args) => request(...args), saved: note => { state.visualNotes ||= []; state.visualNotes.push(note); save() } })
 const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
 const audioData = new WeakMap()
@@ -80,6 +81,7 @@ window.addEventListener('message', async event => {
   if (message.type === 'init' && !bridgeInitialized) {
     state = { ...(message.document.conversation || blank()), id: embeddedVisit }
     state.recordings ||= []
+    if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
     for (const capture of state.recordings) if (capture.audioData) capture.audio = await (await fetch(capture.audioData)).blob()
     applySpatial(message.document)
     bridgeInitialized = true
@@ -111,7 +113,11 @@ async function loadSaved() {
     open.onsuccess = () => {
       database = open.result
       const read = database.transaction('visit').objectStore('visit').get(embeddedVisit || 'active')
-      read.onsuccess = () => resolve(read.result)
+      read.onsuccess = () => {
+        const draft = database.transaction('visit').objectStore('visit').get('draft:' + (embeddedVisit || 'active'))
+        draft.onsuccess = () => { recoveredRecording = draft.result; resolve(read.result) }
+        draft.onerror = () => resolve(read.result)
+      }
       read.onerror = () => resolve(null)
     }
   })
@@ -551,17 +557,34 @@ async function startRecording() {
     const chunks = []
     askedQuestions.clear()
     setupVoiceMonitor(stream, id, language)
-    media.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data) })
+    let checkpointAt = 0
+    media.addEventListener('dataavailable', event => {
+      if (!event.data.size) return
+      chunks.push(event.data)
+      if (database && media.state !== 'inactive' && Date.now() - checkpointAt >= 5000) {
+        checkpointAt = Date.now()
+        const tx = database.transaction('visit', 'readwrite')
+        tx.objectStore('visit').put({ id, name: 'Recovered visit recording', filename: 'recovered-visit.' + (media.mimeType.includes('mp4') ? 'm4a' : 'webm'), language,
+          duration: Math.round((Date.now() - startedAt) / 1000), audio: new Blob(chunks, { type: media.mimeType }), status: 'pending',
+          error: 'Recovered after recording was interrupted. Review or download this audio before continuing.' }, 'draft:' + (embeddedVisit || 'active'))
+        tx.onerror = () => notify('Audio recovery checkpoint failed. Stop and download your recording before leaving.')
+      }
+    })
     media.addEventListener('stop', async () => {
+      recording = false
+      liveVoice?.voice.close()
+      try { recognition?.stop() } catch {}
+      recognition = null; clearInterval(timer); closeVoiceMonitor()
       stream.getTracks().forEach(track => track.stop())
       const audio = new Blob(chunks, { type: media.mimeType || chunks[0]?.type || 'audio/webm' })
       if (state.id !== visitId) return
       busy = ''
       if (audio.size) await addRecording(audio, { id, language, duration: Math.round((Date.now() - startedAt) / 1000) })
       else { render(); notify('The microphone did not produce an audio recording.') }
+      if (database && audio.size) database.transaction('visit', 'readwrite').objectStore('visit').delete('draft:' + (embeddedVisit || 'active'))
     })
     startedAt = Date.now()
-    media.start()
+    media.start(1000)
     recording = true
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (live && Recognition) {
@@ -786,6 +809,7 @@ function startLiveVoice() {
   try {
     live.voice = realtimeVoice({
       stream: voiceMonitor.stream,
+      visitId: state.id,
       language: voiceMonitor.language,
       onEvent: event => handleLiveEvent(live, event),
       onClose: reason => {
@@ -935,10 +959,13 @@ function handleLiveEvent(live, event) {
       if (live.turn?.requestId === event.response.metadata?.visit_question) live.turn.id = event.response.id
       break
     case 'response.output_audio_transcript.done':
-      if (live.turn?.id === event.response_id) live.turn.text = event.transcript
-      break
     case 'response.output_audio_transcript.delta':
-      if (live.turn?.id === event.response_id) live.turn.text = (live.turn.text || '') + event.delta
+      if (live.turn?.id === event.response_id) {
+        live.turn.transcripts ||= new Map()
+        const key = event.item_id || 'speech'
+        live.turn.transcripts.set(key, event.type.endsWith('.done') ? event.transcript : (live.turn.transcripts.get(key) || '') + event.delta)
+        live.turn.text = [...live.turn.transcripts.values()].join(' ')
+      }
       break
     case 'response.done':
       if (!live.turn || live.turn.id !== event.response.id) return
@@ -946,7 +973,10 @@ function handleLiveEvent(live, event) {
       live.turn.text ||= event.response.output?.flatMap(item => item.content || []).find(part => part.type === 'output_audio')?.transcript
       report('/api/live-turn', { kind: 'question', model: boot.realtime.model, instructions: live.turn.instructions, text: live.turn.text,
         usage: event.response.usage, status: event.response.status, questionId: live.turn.question.id })
-      if (event.response.status !== 'completed') finishLiveTurn(live, false)
+      if (event.response.status !== 'completed') {
+        if (event.response.status === 'incomplete') notify('Copilot response was incomplete. Read the question on screen or request it again.')
+        finishLiveTurn(live, false)
+      }
       break
     case 'output_audio_buffer.stopped':
     case 'output_audio_buffer.cleared':
@@ -1211,6 +1241,7 @@ document.addEventListener('click', async event => {
         '<label class="field">Answer<select name="value"><option value="">Use extracted evidence</option>' + options.map(option => '<option' + (field.values.includes(option) ? ' selected' : '') + '>' + escape(option) + '</option>').join('') + '</select></label>' :
         '<label class="field">Answer<textarea name="value" rows="3">' + escape(field.values[0]) + '</textarea></label>'
     modal('Correct ' + escape(field.title.toLowerCase()), '<form id="edit-form" data-id="' + id + '">' + control +
+      (field.title === 'Roof pitch' ? '<label class="field">Pitch source<select name="pitchSource" required><option value="">Choose source</option><option value="plan">Building plan</option><option value="measurement">Consultant measurement</option></select></label><label class="field">Plan reference or measurement note<input name="pitchReference" required maxlength="300" placeholder="e.g. roof plan sheet 2, or inclinometer measurement"></label><p class="muted">Leave pitch empty when you only have an angled photo.</p>' : '') +
       '<div class="dialog-actions"><button class="btn primary">Save correction</button>' + (state.edits[id] ? action('reset-edit','Use extracted answer',null,'outline','data-id="' + id + '"') : '') + '</div></form>')
   }
   if (kind === 'reset-edit') {
@@ -1240,6 +1271,10 @@ document.addEventListener('submit', async event => {
   }
   if (form.id === 'edit-form') {
     const values = data.getAll('value').map(value => value.trim()).filter(Boolean)
+    if (result.items.find(item => item.id === form.dataset.id)?.title === 'Roof pitch' && values.length) {
+      if (!['plan','measurement'].includes(data.get('pitchSource')) || !String(data.get('pitchReference') || '').trim()) return notify('Roof pitch needs a plan reference or a measurement note.')
+      state.roofPitch = { value: values[0], source: data.get('pitchSource'), reference: String(data.get('pitchReference')).trim() }
+    }
     if (values.length) state.edits[form.dataset.id] = values
     else delete state.edits[form.dataset.id]
     save()
@@ -1333,6 +1368,7 @@ try {
     tellParent('ready')
   }
   state.recordings ||= []
+  if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
   render()
   if (view === 'evaluation') loadEvaluation()
 } catch (error) {

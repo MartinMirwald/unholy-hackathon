@@ -1,6 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 export function localSurveyStore(directory) {
   const locks = new Map()
@@ -11,6 +11,23 @@ export function localSurveyStore(directory) {
   return {
     mode: 'local',
     read,
+    async list() {
+      let names
+      try { names = await readdir(directory) } catch (error) { if (error.code === 'ENOENT') return []; throw error }
+      const rows = await Promise.all(names.filter(name => /^[a-zA-Z0-9-]+\.json$/.test(name)).slice(0,100).map(name => read(name.slice(0,-5))))
+      return rows.filter(Boolean).map(row => ({ id: row.document.id, name: row.document.name, version: row.version }))
+    },
+    async readAsset(hash) {
+      try { return JSON.parse(await readFile(join(directory, 'assets', hash + '.json'), 'utf8')) }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error }
+    },
+    async saveAsset(hash, data) {
+      const folder = join(directory, 'assets')
+      await mkdir(folder, { recursive: true })
+      const temp = join(folder, hash + '.' + randomUUID() + '.tmp')
+      await writeFile(temp, JSON.stringify({ data }), { mode: 0o600 })
+      await rename(temp, join(folder, hash + '.json'))
+    },
     async save(id, document, expectedVersion, saveId) {
       const previous = locks.get(id) || Promise.resolve()
       const operation = previous.catch(() => {}).then(async () => {
@@ -41,6 +58,13 @@ export function supabaseSurveyStore({ url, key, bucket = 'survey-snapshots', fet
   }
   return {
     mode: 'supabase',
+    async list() { return (await checked('/rest/v1/survey_visits?select=id,name,version&order=updated_at.desc&limit=100')).json() },
+    async readAsset(hash) {
+      return (await checked('/storage/v1/object/authenticated/' + bucket + '/assets/' + hash + '.json')).json()
+    },
+    async saveAsset(hash, data) {
+      await checked('/storage/v1/object/' + bucket + '/assets/' + hash + '.json', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-upsert': 'true' }, body: JSON.stringify({ data }) })
+    },
     async read(id) {
       const rows = await (await checked('/rest/v1/survey_visits?id=eq.' + id + '&select=version,save_id,object_path')).json()
       if (!rows.length) return null

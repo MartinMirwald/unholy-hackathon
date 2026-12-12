@@ -121,7 +121,7 @@ function offlineTranscript(segments) {
     if (desired) add('desired', desired[1].replace(/\s/g, ''), .95)
     const pitch = t.match(/\b(?:roof )?pitch\s*(?:of|is|at|:)?\s*(\d{1,2})\s*(?:degrees?|°)/) ||
       t.match(/\bdachneigung\s*(?:beträgt|ist|von|:)?\s*(\d{1,2})\s*(?:grad|°)/)
-    if (pitch) add('pitch', pitch[1] + '°', .95)
+    if (pitch && /\b(?:plan|drawing|measur\w*|inclinometer|bauplan|gemessen|messung)\b/.test(t)) add('pitch', pitch[1] + '°', .95)
     // "There is no hot water tank" makes the heater the complete answer, so a tank photo becomes a conflict.
     const noTank = /\b(?:no|without(?: a)?) (?:hot water )?(?:storage )?tank\b/.test(t)
     if (/instantaneous (?:water )?heater|on-demand water heater/.test(t)) add('hotWater', 'Instantaneous water heater', .85, noTank ? { exclusive: true } : {})

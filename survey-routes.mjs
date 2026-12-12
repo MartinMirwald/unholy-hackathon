@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { assertSurvey, departureIssues } from './public/survey-model.mjs'
 
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(value)
@@ -45,6 +45,25 @@ export function surveyRoutes({ store, ai, visionAvailable, passphrase, productio
       if (!path.startsWith('/api/survey/')) return false
       if (!authorized(request)) throw error('Unlock this workspace with the team passphrase.', 401)
       response.setHeader('Cache-Control', 'no-store')
+      if (path === '/api/survey/visits' && request.method === 'GET') {
+        if (production && store.mode !== 'supabase') throw error('Configure Supabase before listing visits.', 503)
+        send(response, { visits: await store.list() }); return true
+      }
+      const asset = path.match(/^\/api\/survey\/assets\/([a-f0-9]{64})$/)
+      if (asset) {
+        if (production && store.mode !== 'supabase') throw error('Configure Supabase before uploading attachments.', 503)
+        if (request.method === 'GET') {
+          const result = await store.readAsset(asset[1])
+          if (!result) throw error('This attachment is missing. Keep your local backup and retry the upload.', 404)
+          send(response, result); return true
+        }
+        if (request.method === 'PUT') {
+          const { data } = await body(request)
+          if (typeof data !== 'string' || data.length > 27_000_000 || !/^data:(?:image\/(?:jpeg|png|webp)|(?:audio|video)\/[a-z0-9.+-]+)(?:;codecs=[a-z0-9., -]+)?;base64,[a-zA-Z0-9+/=]+$/i.test(data) || createHash('sha256').update(data).digest('hex') !== asset[1]) throw error('Attachment type, size or content hash is invalid.')
+          await store.saveAsset(asset[1], data)
+          send(response, { stored: true }); return true
+        }
+      }
       if (path === '/api/survey/ask-image' && request.method === 'POST') {
         if (!visionAvailable) throw error('Configure a vision API key before asking about an image.', 503)
         const data = await body(request, 4_000_000)

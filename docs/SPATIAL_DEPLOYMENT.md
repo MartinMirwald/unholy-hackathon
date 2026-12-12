@@ -18,8 +18,8 @@ The server defaults to `.data/surveys/` for durable local snapshots. This is a d
 1. In your own Supabase account create a project, preferably in an EU region.
 2. Run [supabase/survey.sql](../supabase/survey.sql) in its SQL editor. This creates the private `survey-snapshots` bucket, RLS-protected metadata table and compare-and-swap RPC. No anonymous table or bucket policies are required.
 3. Copy the project URL and **server-only service-role key** into the deployment environment. Never put the service-role key in frontend code or commit it.
-4. Snapshots include compressed image evidence. Postgres stores only version, name and the private object path. Each save publishes a new snapshot pointer atomically; a stale expected version returns a conflict. Save ids make network retries idempotent.
-5. The free quota is shared by this project. Whole-document snapshots duplicate unchanged images; keep the demo small and remove older/unreferenced objects in the bucket after the event. Do not delete an object currently referenced by `survey_visits.object_path`.
+4. Compressed image/audio attachments are stored separately under content hashes. Snapshots contain references; the client verifies and hydrates attachments before saving an offline copy. Each attachment data URI is limited to 27 MB. Postgres stores only version, name and the private object path. Each save publishes a new snapshot pointer atomically; stale versions conflict and retries are idempotent.
+5. The free quota is shared by this project. There is no automated retention job. Do not remove a current snapshot, or any attachment referenced by a retained snapshot. Keep an exported local backup before manual cleanup.
 
 ## Render (start with Free)
 

@@ -81,8 +81,19 @@ export function assertSurvey(value) {
   const fail = () => { throw new Error('Invalid survey document. Keep a local export and check the file format.') }
   const text = (v, max = 120) => typeof v === 'string' && v.length > 0 && v.length <= max
   const id = v => typeof v === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(v)
-  const image = v => typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v) && v.length <= 3_500_000
+  const image = v => typeof v === 'string' && (/^asset:[a-f0-9]{64}$/.test(v) || /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v) && v.length <= 3_500_000)
   if (!value || value.schemaVersion !== 1 || !id(value.id) || !text(value.name) || typeof value.layoutConfirmed !== 'boolean' || !Array.isArray(value.floors) || value.floors.length > 12 || !Array.isArray(value.devices) || value.devices.length > 100) fail()
+  for (const key of ['place','customer']) if (value[key] !== undefined && (typeof value[key] !== 'string' || value[key].length > 300)) fail()
+  if (value.conversation !== undefined) {
+    const conversation = value.conversation
+    if (!conversation || conversation.id !== value.id || !Array.isArray(conversation.segments) || conversation.segments.length > 10000 || !Array.isArray(conversation.photos) || conversation.photos.length > 200 || !Array.isArray(conversation.recordings) || conversation.recordings.length > 100) fail()
+    for (const segment of conversation.segments) if (!text(segment.speaker, 120) || typeof segment.text !== 'string' || segment.text.length > 200000) fail()
+    for (const photo of conversation.photos) if (!image(photo.url) && !(photo.sample && /^\/photo\/\d+$/.test(photo.url))) fail()
+    for (const recording of conversation.recordings) {
+      if (!id(recording.id) || typeof recording.audioData !== 'string' || !(/^asset:[a-f0-9]{64}$/.test(recording.audioData) || /^data:(audio|video)\/[a-z0-9.+-]+(?:;codecs=[a-z0-9., -]+)?;base64,[a-zA-Z0-9+/=]+$/i.test(recording.audioData))) fail()
+    }
+    if (conversation.visualNotes && (!Array.isArray(conversation.visualNotes) || conversation.visualNotes.length > 200 || conversation.visualNotes.some(note => !image(note.image)))) fail()
+  }
   const ids = new Set([value.id]), rooms = new Set()
   const unique = key => { if (!id(key) || ids.has(key)) fail(); ids.add(key) }
   for (const floor of value.floors) {

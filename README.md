@@ -167,7 +167,9 @@ The repository includes a [Render Blueprint](render.yaml) and [Supabase SQL setu
 
 The health endpoint reports configuration state; an HTTP 200 by itself does not prove database access or a successful model call. Verify an actual save/load and photo check after setup.
 
-Supabase Storage holds complete JSON snapshots, including compressed photos. Postgres stores the current version and snapshot pointer. Stale writes return a conflict instead of silently overwriting newer work. Export local changes before choosing whether to load the cloud copy. Old and unpublished snapshots can consume storage; do not delete objects referenced by `survey_visits.object_path`.
+Supabase Storage holds immutable JSON snapshots and separate content-addressed photo/audio attachments. Snapshots reference attachments by hash; clients verify and restore them for offline use. Each attachment is limited to a 27 MB data URI. Postgres stores the current version and snapshot pointer. Stale writes return a conflict instead of silently overwriting newer work. Export local changes before choosing whether to load the cloud copy. Historical snapshots and orphan attachments are not automatically cleaned up; retain every attachment referenced by a snapshot you keep.
+
+See [the release acceptance report](docs/RELEASE_ACCEPTANCE.md) for implemented fixes, actual API evidence, mocked checks, the repeatable two-minute demo and remaining device/deployment gates. It explicitly distinguishes a controlled pilot from production acceptance.
 
 See [the deployment guide](docs/SPATIAL_DEPLOYMENT.md) for detailed setup, PWA installation and a five-minute demo.
 
