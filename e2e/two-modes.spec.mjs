@@ -21,6 +21,8 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Deutsch' }).click()
   await expect(page.getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Language of the conversation')).toBeVisible()
+  await page.getByRole('button', { name: 'English' }).click()
   // The experimental voice panel and its wording are not part of the guided visit.
   await expect(page.getByText(/next pause|WebRTC/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Skip for now' }).click()
@@ -35,7 +37,7 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.locator('.record-who')).toContainText('Weber')
   await expect(page.locator('.flash-line')).toHaveText('Visit finished and saved.')
   const tabs = page.getByRole('navigation', { name: 'Record' })
-  await expect(tabs.getByRole('link')).toHaveText(['Overview', 'Conversation', 'Checklist', 'Photos', 'Handover'])
+  await expect(tabs.getByRole('link')).toHaveText(['Overview', 'Talk', 'Checklist', 'Photos', 'Handover'])
   await expect(page.locator('.figures .figure')).toHaveCount(3)
   // Each section is reached once, from the tab bar.
   await expect(page.locator('#main a[href="#checklist"], #main a[href="#photos"], #main a[href="#handover"], #main [data-action="transcript"]')).toHaveCount(3)
@@ -58,11 +60,14 @@ test('an unfinished visit opens as a record with one way to continue', async ({ 
   await page.locator('#customer-new-form input[name=name]').fill('Bauer')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
+  // A German conversation makes a German record: its tabs follow.
+  await page.getByRole('button', { name: 'Deutsch' }).click()
   await page.goto('/#customers')
   await expect(page.getByRole('button', { name: /New site visit/ })).toHaveCount(0)
   await page.locator('table.records tr', { hasText: 'Bauer' }).click()
   await expect(page.locator('.record-who')).toContainText('Bauer')
   await expect(page.locator('.continue-card')).toContainText('step 1 of 3')
+  await expect(page.getByRole('navigation', { name: 'Record' }).getByRole('link')).toHaveText(['Übersicht', 'Gespräch', 'Checkliste', 'Fotos', 'Übergabe'])
   await page.getByRole('button', { name: 'Continue visit' }).click()
   await expect(page.getByRole('heading', { name: 'The conversation' })).toBeVisible()
 })
@@ -102,7 +107,8 @@ test('a customer answers alone: explanation on request, "I don\'t know" stays op
   }
   await page.getByRole('button', { name: /Send to my installer/ }).click()
   await expect(page.locator('.customer-done')).toContainText('Sent')
-  await page.getByRole('button', { name: /Installer view/ }).click()
+  await expect(page.getByRole('button', { name: /Installer view/ })).toHaveCount(0)
+  await page.goto('/#checklist')
   await expect(page.locator('.check-item', { hasText: 'smart energy management' }).first()).toContainText('Customer said')
   await expect(page.locator('.check-item', { hasText: 'Desired system size' }).first()).toContainText('missing')
   await page.goto('/#customers')
@@ -183,7 +189,7 @@ test('a record keeps the conversation next to the checklist, photos and handover
   await page.goto('/#visit')
   const tabs = page.getByRole('navigation', { name: 'Record' })
   await expect(tabs).toContainText('Overview')
-  await tabs.getByRole('link', { name: 'Conversation' }).click()
+  await tabs.getByRole('link', { name: 'Talk' }).click()
   await expect(page).toHaveURL(/#conversation$/)
   await expect(page.locator('#dialog')).not.toBeVisible()
   await expect(page.locator('.transcript-lines li').first()).toContainText(/Speaker|Consultant|Homeowner/)
@@ -198,13 +204,14 @@ test('on a small phone the open record tab stays in view and nothing overflows',
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Klein')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByRole('link', { name: 'Record' }).click()
-  for (const tab of ['Overview', 'Conversation', 'Checklist', 'Photos', 'Handover']) {
+  await page.getByRole('link', { name: 'Back' }).click()
+  for (const tab of ['Overview', 'Talk', 'Checklist', 'Photos', 'Handover']) {
     await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: tab }).click()
     const fits = await page.evaluate(() => {
       const bar = document.querySelector('.record-tabs').getBoundingClientRect()
       const active = document.querySelector('.record-tabs .active').getBoundingClientRect()
-      return active.left >= bar.left - 1 && active.right <= bar.right + 1 && document.documentElement.scrollWidth <= innerWidth
+      const tabs = document.querySelector('.record-tabs')
+      return active.left >= bar.left - 1 && active.right <= bar.right + 1 && document.documentElement.scrollWidth <= innerWidth && tabs.scrollWidth <= tabs.clientWidth
     })
     expect(fits, tab).toBe(true)
   }

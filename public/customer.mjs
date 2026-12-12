@@ -47,6 +47,7 @@ const UI = {
     thanks: 'Thanks. ', noted: 'Thanks, noted. ', photoHint: 'Tap “Take photo” below, or “Skip” if you cannot take it right now.',
     photoFail: 'That file could not be opened. Please try again with the camera.', photoRetake: problem => 'Thank you. One thing: ' + problem + '. Could you take it once more? If it is not possible, tap “Skip”.',
     photoGood: 'Perfect, thank you. ', skipped: 'No problem, your consultant will take care of it. ',
+    leaveOpen: 'Let’s leave that one open, your consultant will check it on site. ',
   },
   de: {
     introTitle: 'So funktioniert es', introLead: (q, p) => q + ' kurze Fragen und ' + p + ' Fotos, etwa zehn Minuten.',
@@ -75,6 +76,7 @@ const UI = {
     thanks: 'Danke. ', noted: 'Danke, notiert. ', photoHint: 'Tippen Sie unten auf „Foto aufnehmen“ oder auf „Überspringen“, wenn es gerade nicht geht.',
     photoFail: 'Die Datei ließ sich nicht öffnen. Bitte versuchen Sie es noch einmal mit der Kamera.', photoRetake: problem => 'Danke. Eine Sache: ' + problem + '. Können Sie es noch einmal aufnehmen? Wenn das nicht geht, tippen Sie auf „Überspringen“.',
     photoGood: 'Super, danke. ', skipped: 'Kein Problem, darum kümmert sich Ihr Berater. ',
+    leaveOpen: 'Das lassen wir offen, Ihr Berater prüft es vor Ort. ',
   },
 }
 const words = lang => UI[language(lang)]
@@ -193,10 +195,11 @@ async function reply(ctx, message) {
   const L = words(lang)
   let turn = local
   // A yes or no to a read-back is settled here; everything else may go to the model for wording.
-  if (!(confirm && ['affirm', 'negate', 'mixed'].includes(classify(message)))) {
+  // Without a model key (or after the assistant answered "unavailable" once) the local rules do it all, without calling.
+  if (!(confirm && ['affirm', 'negate', 'mixed'].includes(classify(message))) && ctx.connected() && !assistantOffline) {
     customer.thinking = true; ctx.render()
     let model = null
-    try { model = await ctx.request('/api/customer-turn', { focus, next, message, lang, repeats, history: customer.messages.slice(-7, -1).map(({ from, text }) => ({ from, text })), customer: state.name }) } catch {}
+    try { model = await ctx.request('/api/customer-turn', { focus, next, message, lang, repeats, history: customer.messages.slice(-7, -1).map(({ from, text }) => ({ from, text })), customer: state.name }) } catch { assistantOffline = true }
     customer.thinking = false
     if (model && typeof model === 'object') {
       const modelSay = typeof model.say === 'string' ? model.say.trim().slice(0, 600) : ''
@@ -218,9 +221,18 @@ async function reply(ctx, message) {
     customer.confirm = { id: focus.id, values, segment }
   } else if (turn.intent === 'unknown') {
     customer.skipped.push(focus.id); delete customer.repeats[focus.id]; advance(ctx)
+  } else if (confirm || ['explain', 'question'].includes(readIntent(focus, message)) || turn.intent === 'smalltalk') {
+    // A correction of a read-back, or a question back: not an unclear answer.
+    customer.confirm = null
+  } else if (repeats >= 2) {
+    // The third unclear reply in a row: leave the question open for the consultant. Never a made-up answer.
+    customer.confirm = null
+    customer.skipped.push(focus.id); delete customer.repeats[focus.id]
+    turn = { intent: 'unknown', values: [], say: L.leaveOpen + ask(advance(ctx), lang) }
   } else {
     customer.confirm = null
     customer.repeats[focus.id] = repeats + 1
+    // From the second unclear reply on, offer to leave it open (the local wording already does).
     if (turn !== local && repeats >= 1 && !/consultant|berater/i.test(String(turn.say))) turn = { ...turn, say: String(turn.say || '') + L.offerSkip }
   }
   say(ctx, String(turn.say || ask(list.find(item => item.id === customer.focus), lang)))
@@ -257,6 +269,9 @@ async function photo(ctx, file) {
 // ---- The voice call: OpenAI's live voice model leads the conversation and files answers through tools. ----
 // Every record_answer is checked against what the speech recognition actually heard from the homeowner.
 let call
+// After one failed call to /api/customer-turn the local rules answer for the rest of the session.
+let assistantOffline = false
+const readIntent = (focus, message) => readReply(focus, message).intent
 const brief = item => item && ({ item_id: item.id, kind: item.kind, title: item.title, ...(item.ask ? { question: item.ask } : {}), ...(item.options?.length ? { options: item.options } : {}),
   ...(item.labels?.length && item.labels.some((label, index) => label !== item.options[index]) ? { labels: item.labels } : {}), ...(item.words ? { how_to_ask: item.words } : {}) })
 // A note from the app to the assistant, followed by its spoken reaction.
@@ -479,7 +494,8 @@ export function customerPage(ctx) {
   const focus = list.find(item => item.id === customer.focus)
   const chip = (value, label = value) => '<button type="button" class="btn outline" data-action="customer-chip" data-value="' + escape(value) + '">' + escape(label) + '</button>'
   const confirming = focus && customer.confirm?.id === focus.id
-  const chips = focus?.kind === 'question' && (confirming || focus.options.length)
+  // "I don't know" is always one tap away, also for questions without options.
+  const chips = focus?.kind === 'question'
     ? '<div class="customer-chips">' + (confirming ? chip(L.confirmYes) + chip(L.confirmNo) : labelsOf(focus).map(label => chip(label)).join('')) + chip(L.dontKnow) + '</div>' : ''
   const phase = customer.finished || !focus ? 2 : focus.kind === 'photo' ? 1 : 0
   const stepper = '<ol class="customer-steps" aria-label="' + L.progress + '">' + L.stepNames.map((name, index) => '<li class="' + (index < phase ? 'done' : index === phase ? 'now' : '') + '"' + (index === phase ? ' aria-current="step"' : '') + '><i></i>' + name + '</li>').join('') + '</ol>'
@@ -492,7 +508,7 @@ export function customerPage(ctx) {
   const dropped = customer.dropped && !customer.calling && ctx.realtime() ? '<div class="customer-dropped" role="status">' + icon('wifi-off') + '<span>' + L.dropped + '</span><button type="button" class="btn primary" data-action="customer-call">' + icon('phone') + L.reconnect + '</button></div>' : ''
   const heardLine = customer.calling === 'live' ? '<p class="customer-heard" aria-live="polite"' + (customer.heardLine ? '' : ' hidden') + '><span>' + L.heard + ': </span><q class="customer-heard-text">' + escape(customer.heardLine || '') + '</q><small>' + L.notRight + '</small></p>' : ''
   const controls = customer.finished
-    ? '<div class="customer-done">' + icon('circle-check') + '<div><b>' + L.sentTitle + '</b><p>' + L.sentText(customer.skipped.length) + '</p></div></div>' + ctx.action('customer-open', L.installerView, 'list-checks', 'outline')
+    ? '<div class="customer-done">' + icon('circle-check') + '<div><b>' + L.sentTitle + '</b><p>' + L.sentText(customer.skipped.length) + '</p></div></div>'
     : !focus ? reviewList + ctx.action('customer-finish', L.sendInstaller, 'send', 'primary customer-send')
       : customer.calling && !customer.pendingPhoto ? heardLine + '<div class="customer-live">' + icon('audio-lines') + '<span>' + (customer.calling === 'live' ? L.onCall : L.connecting) + '</span></div>'
       : focus.kind === 'photo'
@@ -543,10 +559,21 @@ export async function customerAction(kind, button, ctx) {
     ctx.save(); ctx.render()
   }
   if (kind === 'customer-finish') { customer.finished = true; state.done = true; window.speechSynthesis?.cancel(); endCall(); ctx.save(); ctx.render() }
-  if (kind === 'customer-open') ctx.navigate('checklist')
   if (kind === 'customer-resume') { ctx.navigate('customer'); return true }
-  if (kind === 'customer-back') { window.speechSynthesis?.cancel(); endCall(); customer.confirm = null; ctx.save(); ctx.notify(customer.finished ? L.sentNote : L.paused); ctx.navigate('home') }
+  if (kind === 'customer-back') {
+    // Leaving through the app's own button; the page change runs customerLeave too, which is safe twice.
+    customerLeave(ctx); ctx.notify(customer.finished ? L.sentNote : L.paused); ctx.navigate('home')
+  }
   return true
+}
+
+/** Leaving the chat any way (button, browser Back): stop speaking and listening, end a call, keep everything saved. */
+export function customerLeave(ctx) {
+  const customer = ctx.state()?.customer
+  window.speechSynthesis?.cancel()
+  try { recognition?.abort() } catch {}
+  endCall()
+  if (customer) { customer.confirm = null; customer.thinking = false; ctx.save() }
 }
 
 export function customerSubmit(form, data, ctx) {

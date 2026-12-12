@@ -55,7 +55,7 @@ test('the intro explains the steps first, then the chat runs strict and ends wit
   await expect(page.locator('.customer-review')).toContainText('open, checked on site')
   await page.getByRole('button', { name: /Send to my installer/ }).click()
   await expect(page.locator('.customer-done')).toContainText('Sent')
-  await page.getByRole('button', { name: /Installer view/ }).click()
+  await page.goto('/#checklist')
   const size = page.locator('.check-item', { hasText: 'Desired system size' }).first()
   await expect(size).toContainText('about 8 kWp')
 })
@@ -206,7 +206,7 @@ test('with a model connected, the homeowner\'s words still decide; a read-back i
   // The stand-in model claims an answer for everything and words its own reply.
   let model = { intent: 'answer', values: ['As much as possible'], say: 'MODEL: noted, next question.' }
   await page.route('**/api/customer-turn', route => route.fulfill({ json: model }))
-  await page.route('**/api/bootstrap', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), realtime: { available: true, model: 'offline-fake', seconds: 900 } } }) })
+  await page.route('**/api/bootstrap', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), connected: true, realtime: { available: true, model: 'offline-fake', seconds: 900 } } }) })
   let offer
   await page.route('**/api/realtime/session', async route => { offer = route.request().postDataJSON(); await route.fulfill({ json: { sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n', seconds: 900, id: '00000000-0000-4000-8000-000000000011' } }) })
   await page.route('**/api/realtime/session/*/end', route => route.fulfill({ json: { closed: true } }))

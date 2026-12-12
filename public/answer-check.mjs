@@ -256,6 +256,8 @@ export function readReply(item, message) {
   // A free answer: real words, or a plain "no" / "nothing" where that is informative. "Okay" or "yes" alone is not.
   if (kind === 'negate') return allowsNone(item) ? { intent: 'answer', values: [text] } : { intent: 'clarify', values: [], reason: 'negate' }
   if (kind !== 'content' || !contentWords(text).length) return { intent: 'clarify', values: [], reason: kind === 'content' ? 'no_content' : kind }
+  // A bare number where words are expected ("120" for "anything else, a battery or a wallbox?") is not an answer.
+  if (allowsNone(item) && !expected(item, text) && contentWords(text).every(isNumber)) return { intent: 'clarify', values: [], reason: 'unexpected' }
   return { intent: expected(item, text) ? 'answer' : 'confirm', values: [text] }
 }
 

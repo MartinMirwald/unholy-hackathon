@@ -3,6 +3,11 @@
 // Nothing here is new machinery: the steps start the same recording, uploads, photo checks and checklist
 // review as the record pages, in the order a visit actually happens.
 import { visitQuestions } from './visit.mjs'
+import { toYou } from './customer-agenda.mjs'
+import { toCheckItems } from './home.mjs'
+
+/** One plain sentence for a recording that has no transcript yet, the same in the guide and in the record. */
+export const NOT_TRANSCRIBED = 'We could not turn this recording into text yet. You can upload a transcript or try again.'
 
 const STEPS = ['Talk', 'Photos', 'Review']
 // Steps fade in once when you arrive, not again on every redraw (a language switch, a timer tick).
@@ -24,7 +29,8 @@ function intro(ctx, state) {
   const title = 'Visit with ' + state.name
   const line = (index, glyph, name, text) => '<li style="--i:' + index + '">' + icon(glyph) + '<div><b>' + name + '</b><small>' + text + '</small></div></li>'
   return '<div class="guide-intro"><span class="guide-mark" aria-hidden="true">' + icon('audio-lines') + '</span>' +
-    '<h1><span class="typed" style="--n:' + title.length + '">' + escape(title) + '</span></h1>' +
+    // A short title types itself; a long one (it would wrap) simply fades in.
+    '<h1><span class="' + (title.length <= 20 ? 'typed' : 'faded') + '" style="--n:' + title.length + '">' + escape(title) + '</span></h1>' +
     '<p class="guide-lead">3 short steps. Everything is saved as you go.</p>' +
     '<ol class="guide-plan">' +
     line(0, 'mic', 'Talk', 'Have the conversation as usual. The copilot listens and fills the checklist.') +
@@ -35,8 +41,8 @@ function intro(ctx, state) {
 
 function languageSwitch(state) {
   const current = state.language === 'de' ? 'de' : 'en'
-  return '<div class="guide-lang segmented" role="group" aria-label="Spoken language">' +
-    [['en', 'English'], ['de', 'Deutsch']].map(([code, label]) => '<button type="button" data-action="guide-lang" data-lang="' + code + '" aria-pressed="' + (current === code) + '"' + (current === code ? ' class="active"' : '') + '>' + label + '</button>').join('') + '</div>'
+  return '<div class="guide-lang-row"><span id="guide-lang-label">Language of the conversation</span><div class="guide-lang segmented" role="group" aria-labelledby="guide-lang-label">' +
+    [['en', 'English'], ['de', 'Deutsch']].map(([code, label]) => '<button type="button" data-action="guide-lang" data-lang="' + code + '" lang="' + code + '" aria-pressed="' + (current === code) + '"' + (current === code ? ' class="active"' : '') + '>' + label + '</button>').join('') + '</div></div>'
 }
 
 function talk(ctx, state) {
@@ -66,7 +72,7 @@ function talk(ctx, state) {
     option(1, 'import-audio', 'upload', 'Upload a recording', 'An audio file from your phone.') +
     option(2, 'upload-transcript', 'file-text', 'Upload a transcript', 'A text or JSON file.') + '</div>' +
     (latest && latest.status !== 'ready'
-      ? '<p class="guide-note">' + icon('info') + 'Your recording is saved. It could not be turned into text yet, so the answers from it are still missing.</p>' +
+      ? '<p class="guide-note">' + icon('info') + NOT_TRANSCRIBED + '</p>' +
         ctx.action('guide-go', 'Continue to photos', 'arrow-right', 'primary big', 'data-step="2"')
       : '<button type="button" class="link guide-skip" data-action="guide-go" data-step="2">Skip for now</button>')
 }
@@ -82,30 +88,42 @@ function photos(ctx, state) {
     const done = Boolean(slot?.values.length) || taken.length > 0
     return '<li class="guide-photo ' + (problem ? 'warn' : done ? 'done' : '') + '"><img src="/photo/' + entry.image + '" alt="Example: ' + escape(entry.title) + '" loading="lazy">' +
       '<div><b>' + escape(entry.title) + '</b><small>' + escape(problem ? problem + ' Please retake.' : done ? 'Done' : entry.hint.split('. ')[0] + '.') + '</small></div>' +
-      '<button type="button" class="btn ' + (done && !problem ? 'outline' : 'primary') + '" data-action="photo" data-role="' + role + '" data-slot="' + escape(slot?.id || '') + '" aria-label="Take photo: ' + escape(entry.title) + '">' + icon(done && !problem ? 'check' : 'camera') + (problem ? 'Retake' : done ? '' : 'Take') + '</button></li>'
+      '<button type="button" class="btn ' + (done && !problem ? 'outline' : 'primary') + '" data-action="photo" data-role="' + role + '" data-slot="' + escape(slot?.id || '') + '" aria-label="' + (problem ? 'Retake' : done ? 'Take another' : 'Take') + ' photo: ' + escape(entry.title) + '">' + icon(problem ? 'camera' : done ? 'check' : 'camera') + '<span>' + (problem ? 'Retake' : done ? 'Again' : 'Take') + '</span></button></li>'
   }
   const count = Object.entries(guide).filter(([role, entry]) => state.photos.some(image => image.role === role) || result.items.find(item => item.type === 'Image' && item.title === entry.field)?.values.length).length
-  return '<h1>The photos</h1><p class="guide-lead">' + count + ' of ' + Object.keys(guide).length + ' taken. The small picture shows what a good one looks like.</p>' +
+  return '<h1>The photos</h1><p class="guide-lead">' + count + ' of ' + Object.keys(guide).length + ' needed photos done. The small picture shows what a good one looks like.</p>' +
     (ctx.busy() ? '<div class="guide-wait" role="status">' + icon('loader-circle') + '<span>' + escape(ctx.busy()) + '</span></div>' : '') +
     '<ul class="guide-photos">' + Object.entries(guide).map(card).join('') + '</ul>' +
     ctx.action('guide-go', 'Continue to review', 'arrow-right', 'primary big', 'data-step="3"') +
     '<div class="guide-more">' + ctx.action('import-photos', 'Add photos from the gallery', 'images', 'outline') + '</div>'
 }
 
-/** What the copilot thinks was missed or unclear, as short suggestions, most important first. */
+// A checklist title as a short topic for a sentence: "Desired system size in kWp" -> "the desired system size".
+const topic = title => {
+  const plain = String(title).replace(/\?$/, '').replace(/\s+in (kwp|kwh|m|cm|°)$/i, '').replace(/^(photos? of|photo of)\s+/i, '').trim()
+  return /^(does|do|is|are|has|have|how|what|when|where|which|who|can|should|would)\b/i.test(plain) ? null : 'the ' + plain.charAt(0).toLowerCase() + plain.slice(1)
+}
+// A question to the customer, as you would say it at the door.
+const askLine = title => {
+  const question = toYou(title, 'en')
+  if (question !== title) return 'Ask: “' + question.replace(/\?*$/, '?') + '”'
+  return topic(title) ? 'Ask the customer about ' + topic(title) + '.' : 'Ask the customer: “' + title.replace(/\?*$/, '?') + '”'
+}
+
+/** What the copilot thinks was missed or unclear, as short sentences, most important first. */
 export function worthAsking(ctx, state) {
   const result = ctx.result()
   const items = result.items.filter(item => item.type !== 'Signature')
   const seen = new Set()
   const once = title => !seen.has(title) && seen.add(title)
   const list = []
-  for (const item of items) if (item.status === 'conflict' && once(item.title)) list.push(['triangle-alert', 'Sources disagree: ' + item.title, 'warn'])
-  for (const item of items) if (item.status === 'needs human' && once(item.title)) list.push(['circle-help', 'Confirm: ' + item.title, 'warn'])
+  for (const item of items) if (item.status === 'conflict' && once(item.title)) list.push(['triangle-alert', 'Two sources disagree on ' + (topic(item.title) || '“' + item.title + '”') + '. Settle it with the customer.', 'warn'])
+  for (const item of items) if (item.status === 'needs human' && once(item.title)) list.push(['circle-help', /photo quality/i.test(item.title) ? 'Check that the photos are sharp and readable.' : 'Check the answer for ' + (topic(item.title) || '“' + item.title + '”') + '.', 'warn'])
   const questions = visitQuestions(result, { photos: state.photos, segments: state.segments, language: 'en', asked: new Set() })
-  for (const question of questions) if (once(question.field)) list.push(['message-circle-question', 'Ask: ' + question.text, ''])
+  for (const question of questions) if (once(question.field)) list.push(['message-circle-question', 'Ask: “' + question.text + '”', ''])
   // Photos have their own step; here only what the conversation can still settle.
-  for (const action of result.actions) if (action.when === 'now' && !action.role && !action.photoId && !questions.some(question => question.id === action.id) && once(action.title.en)) list.push([action.icon || 'circle-alert', action.title.en, ''])
-  for (const item of items) if (answerable(item) && item.status === 'missing' && once(item.title)) list.push(['message-circle-question', 'Ask: ' + item.title, ''])
+  for (const action of result.actions) if (action.when === 'now' && !action.role && !action.photoId && !questions.some(question => question.id === action.id) && once(action.title.en)) list.push([action.icon || 'circle-alert', action.title.en.replace(/\.?$/, '.'), ''])
+  for (const item of items) if (answerable(item) && item.status === 'missing' && once(item.title)) list.push(['message-circle-question', askLine(item.title), ''])
   return list
 }
 
@@ -114,14 +132,13 @@ function review(ctx, state) {
   const result = ctx.result()
   const items = result.items.filter(item => item.type !== 'Signature')
   const filled = items.filter(item => item.status === 'filled').length
-  const seen = new Set()
-  // A question asked in two blocks is one decision.
-  const need = items.filter(item => (item.status === 'conflict' || item.status === 'needs human') && !seen.has(item.title) && seen.add(item.title))
+  // Counted like everywhere else: a question asked in two blocks is one decision.
+  const need = toCheckItems(result)
   const open = new Set(items.filter(item => item.status === 'missing').map(item => item.title)).size
   const ask = worthAsking(ctx, state)
   const stat = (value, label, tone) => '<div class="guide-stat ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
-  return '<h1>Review</h1><p class="guide-lead">' + (need.length ? need.length + ' answer' + (need.length === 1 ? ' needs' : 's need') + ' you. The rest is filled in.' : 'Nothing needs your decision right now.') + '</p>' +
-    '<div class="guide-stats">' + stat(filled, 'answered', 'good') + stat(need.length, 'need you', need.length ? 'warn' : '') + stat(open, 'still open', '') + '</div>' +
+  return '<h1>Review</h1><p class="guide-lead">' + (need.length ? need.length + ' answer' + (need.length === 1 ? '' : 's') + ' to check. The rest is filled in.' : 'Nothing to check right now.') + '</p>' +
+    '<div class="guide-stats">' + stat(filled, 'answered', 'good') + stat(need.length, 'to check', need.length ? 'warn' : '') + stat(open, 'still open', '') + '</div>' +
     (ask.length ? '<h2>Worth asking before you leave</h2><ul class="guide-list guide-ask">' + ask.slice(0, 5).map(([glyph, text, tone]) => '<li class="' + tone + '">' + icon(glyph) + '<span>' + escape(text) + '</span></li>').join('') +
       (ask.length > 5 ? '<li class="more"><a href="#checklist">and ' + (ask.length - 5) + ' more in the checklist</a></li>' : '') + '</ul>' : '') +
     '<div class="guide-end">' + (need.length ? ctx.action('guide-review', 'Check ' + (need.length === 1 ? 'this answer' : 'these ' + need.length), 'list-checks', 'primary big') : '') +
@@ -134,13 +151,14 @@ export function guidePage(ctx) {
   const screen = state.id + ':' + step + ':' + ctx.recording() + ':' + state.segments.length
   const enter = screen !== shown
   shown = screen
-  return '<section class="guide' + (enter ? ' enter' : '') + '"><div class="guide-top"><a class="back" href="#visit">' + ctx.icon('chevron-left') + 'Record</a>' + (step ? progress(ctx, step) : '') + '</div>' +
+  return '<section class="guide' + (enter ? ' enter' : '') + '"><div class="guide-top"><a class="back" href="#visit">' + ctx.icon('chevron-left') + 'Back</a>' + (step ? progress(ctx, step) : '') + '</div>' +
     '<div class="guide-body step-' + step + '">' + [intro, talk, photos, review][step](ctx, state) + '</div></section>'
 }
 
 export function guideAction(kind, button, ctx) {
   const state = ctx.state()
-  if (kind === 'guide-go') { state.guideStep = Number(button.dataset.step) || 0; ctx.save(); ctx.navigate('guide'); ctx.render(); window.scrollTo(0, 0); return true }
+  // Each step has its own address (#guide/2), so the browser's Back button goes to the previous step.
+  if (kind === 'guide-go') { state.guideStep = Math.max(0, Math.min(3, Number(button.dataset.step) || 0)); ctx.save(); ctx.navigate('guide/' + state.guideStep); return true }
   if (kind === 'guide-lang') { state.language = button.dataset.lang === 'de' ? 'de' : 'en'; ctx.save(); ctx.render(); return true }
   if (kind === 'guide-review') { ctx.setFilter('review'); ctx.navigate('checklist'); return true }
   if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.flash('Visit finished and saved.'); ctx.navigate('visit'); return true }

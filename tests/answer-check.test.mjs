@@ -213,3 +213,9 @@ test('long inputs stay fast', () => {
   checkAnswer({ item: where, values: ['x'], quote: 'abcdefgh '.repeat(20000), confidence: 'high', transcripts: ['abcdefgi '.repeat(20000)] })
   assert.ok(Date.now() - started < 500)
 })
+
+test('a bare number is not an answer to the open "anything else" question, words still are', () => {
+  for (const message of ['120', '3', '42 7']) assert.equal(readReply(wishes, message).intent, 'clarify', message)
+  assert.equal(readReply(wishes, 'a wallbox').intent, 'answer')
+  assert.equal(readReply(where, '12').intent, 'confirm')
+})

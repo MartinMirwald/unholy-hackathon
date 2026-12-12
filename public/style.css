@@ -638,7 +638,7 @@ body.customer-mode #main { padding: 0; max-width: none; }
 .guide.enter .guide-plan li, .guide.enter .guide-appear { opacity: 0; animation: rise .24s ease-out forwards; animation-delay: calc(.35s + var(--i, 0) * 140ms); }
 .guide.enter .guide-body > h1, .guide.enter .guide-lead, .guide.enter .guide-rec { animation: fade-in .2s ease-out; }
 .guide-plan li { align-items: center; }
-.guide-plan li::after { counter-increment: step; content: counter(step); margin-left: auto; color: #b5bac6; font-weight: 700; font-size: .85rem; }
+
 .guide-plan li > .icon { margin-top: 0; }
 .guide-lang { align-self: flex-start; margin: 0 0 4px; }
 .guide-lang button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: none; font-weight: 700; font-size: .88rem; color: var(--muted); }
@@ -736,3 +736,64 @@ body.customer-mode #main { padding: 0; max-width: none; }
   .customer-steps i, .customer-progress i { transition: none; }
 }
 /* end customer (voice agent) */
+
+/* Review round 1 */
+:root { --muted: #5d6371; }
+/* Long names and addresses never push the page sideways. */
+#main, .panel, .check-item summary, table.records td, .guide-body, .bubble { overflow-wrap: break-word; }
+table.records td, .guide-body h1, .continue-card, .open-data { overflow-wrap: anywhere; }
+.customer-lang .btn { white-space: nowrap; }
+table.records { table-layout: fixed; }
+table.records th:first-child, table.records td.who { width: 46%; }
+table.records td.go, table.records th:last-child { width: 40px; }
+.record-bar { min-width: 0; }
+.record-who { min-width: 0; flex: 1; }
+.record-who b, .record-who small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.record-bar .back { flex: none; }
+/* Tabs: icon and label. All five fit, on a phone too; no sideways scrolling. */
+.record-tabs { overflow: visible; }
+.record-tabs a { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; color: #4f5563; }
+.record-tabs a .icon { width: 17px; height: 17px; flex: none; }
+.record-tabs a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .record-tabs { gap: 2px; padding: 3px; }
+  .record-tabs a { flex-direction: column; gap: 3px; min-height: 52px; padding: 4px 2px; font-size: 11.5px; letter-spacing: 0; }
+  .record-tabs a .icon { width: 18px; height: 18px; }
+}
+/* Demo: the banner and record bar name the visit; here only the capture buttons. */
+.demo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+@media (max-width: 640px) { .demo-actions .btn { flex: 1 1 auto; } }
+/* Guided visit */
+.guide.enter .faded { display: inline-block; animation: fade-in .25s ease-out .1s both; }
+.guide-lang-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 4px; }
+.guide-lang-row > span { color: var(--muted); font-size: .88rem; font-weight: 600; }
+.guide-lang-row .guide-lang { margin: 0; }
+.guide-lang button { min-height: 44px; }
+.guide-dots button { min-height: 44px; }
+.guide-photo .btn span { font-size: .85rem; }
+/* Address check */
+.open-data-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 19px 16px; color: var(--muted); font-size: .9rem; }
+.open-data-status .icon { width: 18px; height: 18px; }
+.open-data-status .icon.spin { animation: spin 1s linear infinite; }
+.open-data-status .btn { margin-left: auto; }
+/* Handover: label and value never run into each other. */
+.brief > div { column-gap: 16px; }
+.brief dt, .brief dd { min-width: 0; overflow-wrap: anywhere; }
+.brief dd.quote { font-weight: 500; font-style: italic; }
+/* Dialogs: close button first in the tab order, shown on the right. */
+.dialog-head .dialog-close { order: 2; flex: none; min-width: 44px; min-height: 44px; }
+/* Tap targets */
+.home-foot a, .home-foot .link { display: inline-flex; align-items: center; min-height: 44px; }
+.reminder { grid-template-columns: 37px minmax(0,1fr) 44px; }
+.reminder .icon-button, .icon-button { min-width: 44px; min-height: 44px; }
+.field input, .field select, .field textarea { min-height: 44px; }
+.mobile-nav .nav-link { font-size: 11.5px; color: #4f5563; }
+.customer-steps li { color: #4f5563; }
+.customer-lang .btn { min-height: 44px; }
+.customer-input { min-width: 0; }
+.customer-controls { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.customer-input .btn { flex: none; padding: 0; }
+@media (prefers-reduced-motion: reduce) { .guide.enter .faded, .open-data-status .icon.spin { animation: none; } }
+@media (min-width: 641px) { .topbar.quiet { display: none; } }
+.open-data-status { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; }
+.open-data-status .btn { grid-column: 1 / -1; justify-self: start; margin-left: 0; }

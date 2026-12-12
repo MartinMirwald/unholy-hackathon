@@ -32,6 +32,14 @@ async function stubNetwork(page) {
   return calls
 }
 
+// Without a saved visit, record pages lead Home; the sample demo is opened from Home like a person would.
+async function openSampleDemo(page, options) {
+  await page.goto('/', options)
+  await page.getByRole('button', { name: 'See a demo' }).click()
+  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await expect(page.locator('.demo-banner')).toBeVisible()
+}
+
 const panel = page => page.getByRole('region', { name: 'Live copilot' })
 const status = page => panel(page).getByRole('status')
 const sentTypes = page => page.evaluate(() => window.__realtime.sent.map(event => event.type))
@@ -49,7 +57,7 @@ async function finishSpeech(page) {
 test('human interruption stops copilot playback and preserves the human reply separately', async ({ page }) => {
   await page.addInitScript(fakeRealtime)
   await stubNetwork(page)
-  await page.goto('/#visit')
+  await openSampleDemo(page)
   await page.getByRole('button', { name: 'Start recording' }).click()
   await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
   await panel(page).getByRole('button', { name: 'Turn on voice assistant' }).click()
@@ -89,7 +97,7 @@ test('human interruption stops copilot playback and preserves the human reply se
 test('a queued question is dropped when the homeowner answers before playback', async ({ page }) => {
   await page.addInitScript(fakeRealtime)
   await stubNetwork(page)
-  await page.goto('/#visit')
+  await openSampleDemo(page)
   await page.getByRole('button', { name: 'Start recording', exact: true }).click()
   await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
   await panel(page).getByRole('button', { name: 'Turn on voice assistant' }).click()
@@ -109,7 +117,7 @@ test('a queued question is dropped when the homeowner answers before playback', 
 
 test('the visit workspace keeps photo capture and excludes display capture', async ({ page, request }) => {
   await stubNetwork(page)
-  await page.goto('/#visit', { waitUntil: 'domcontentloaded' })
+  await openSampleDemo(page, { waitUntil: 'domcontentloaded' })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'Visual copilot' })).toHaveCount(0)
@@ -123,7 +131,7 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   await page.addInitScript(fakeRealtime)
   const calls = await stubNetwork(page)
 
-  await page.goto('/#visit')
+  await openSampleDemo(page)
   await expect(page.locator('#main')).toHaveAttribute('aria-busy', 'false')
 
   // Start a visit: recording uses Chromium's fake microphone.
@@ -194,7 +202,8 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   await page.getByRole('button', { name: 'Stop recording' }).click()
   await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible()
   await expect(page.locator('#topbar [data-timer]')).toHaveCount(0)
-  await expect(page.getByText('Audio saved. Configure local transcription', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('We could not turn this recording into text yet. You can upload a transcript or try again.').first()).toBeVisible()
+  await expect(page.getByText(/OpenAI key|Configure local/)).toHaveCount(0)
 
   // Only the stylesheet's web fonts try to leave the machine; the app falls back to system fonts.
   expect(calls.blocked.filter(url => !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url))).toEqual([])
