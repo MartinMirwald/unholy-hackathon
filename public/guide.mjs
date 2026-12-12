@@ -208,7 +208,7 @@ export function guidePage(ctx) {
     '<div class="guide-body step-' + step + '">' + [intro, talk, photos, review][step](ctx, state) + '</div></section>'
 }
 
-export function guideAction(kind, button, ctx) {
+export async function guideAction(kind, button, ctx) {
   const state = ctx.state()
   // Each step has its own address (#guide/2), so the browser's Back button goes to the previous step.
   if (talkAction(kind, button, ctx)) return true
@@ -223,7 +223,8 @@ export function guideAction(kind, button, ctx) {
   if (kind === 'guide-finish') {
     const gate = finishReady(ctx)
     if (!gate.ok) { ctx.notify(gateSentence(gate, 'finish')); ctx.render(); return true }
-    state.done = true; ctx.save(); ctx.flash(t('g.finished')); ctx.navigate('visit'); return true
+    // "Saved" only once the save went through (Deyan: no false "saved" when storing failed).
+    state.done = true; if (await ctx.save()) ctx.flash(t('g.finished')); ctx.navigate('visit'); return true
   }
   if (kind === 'guide-open') { ctx.navigate('guide'); return true }
   // In the Photos step the one capture button (and "Take again" on a refused photo) opens the guided camera.

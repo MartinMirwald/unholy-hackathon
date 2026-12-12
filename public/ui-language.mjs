@@ -55,6 +55,42 @@ Departure check|Abschlussprüfung
 Departure check ↗|Abschlussprüfung ↗
 Checklist|Checkliste
 Photos|Fotos
+AI Camera|KI-Kamera
+Close camera|Kamera schließen
+Live camera preview|Live-Kameravorschau
+Track a point in the preview|Einen Punkt in der Vorschau verfolgen
+Opening camera…|Kamera wird geöffnet …
+Find subject with AI|Motiv mit KI finden
+Choose from library|Aus der Fotomediathek wählen
+Use phone camera|Handykamera verwenden
+Keep the 1.8.0 display and meter number inside the guide.|Halten Sie die Anzeige 1.8.0 und die Zählernummer im Rahmen.
+Frame the entire cabinet from normal access.|Fotografieren Sie den gesamten Schrank aus dem normalen Zugangsbereich.
+Tap the subject to track its position.|Tippen Sie auf das Motiv, um seine Position zu verfolgen.
+Tap a visible edge or label to track it.|Tippen Sie auf eine sichtbare Kante oder Beschriftung.
+Add light to the subject.|Beleuchten Sie das Motiv besser.
+Bright areas may hide details. Try a different angle.|Helle Stellen können Details verdecken. Ändern Sie den Aufnahmewinkel.
+Hold the phone steady.|Halten Sie das Handy ruhig.
+Let the camera focus or add light.|Warten Sie auf den Fokus oder sorgen Sie für mehr Licht.
+Pan left to center the subject.|Schwenken Sie nach links, um das Motiv zu zentrieren.
+Pan right to center the subject.|Schwenken Sie nach rechts, um das Motiv zu zentrieren.
+Tilt the camera up.|Neigen Sie die Kamera nach oben.
+Tilt the camera down.|Neigen Sie die Kamera nach unten.
+Subject centered. Check that the required details are visible.|Motiv zentriert. Prüfen Sie, ob alle benötigten Details sichtbar sind.
+Align the subject with the guide.|Richten Sie das Motiv am Rahmen aus.
+Reposition the subject inside the guide.|Bringen Sie das Motiv zurück in den Rahmen.
+Checking a preview frame…|Vorschaubild wird geprüft …
+Subject found. Follow the framing guide.|Motiv gefunden. Folgen Sie dem Rahmen.
+Subject unclear. Tap it in the preview to track it.|Motiv unklar. Tippen Sie in der Vorschau darauf.
+AI preview unavailable. You can still frame and capture the photo.|KI-Vorschau nicht verfügbar. Sie können weiterhin fotografieren.
+Could not capture a photo. Use the phone camera.|Foto konnte nicht aufgenommen werden. Verwenden Sie die Handykamera.
+Live camera unavailable. Use the phone camera or choose a photo from the library.|Live-Kamera nicht verfügbar. Verwenden Sie die Handykamera oder wählen Sie ein Foto aus der Mediathek.
+Related context photos|Zugehörige Kontextfotos
+Link as context for|Als Kontext verknüpfen mit
+Linked checklist field|Verknüpftes Checklistenfeld
+No checklist field|Kein Checklistenfeld
+A context photo leaves the evidence requirement open.|Ein Kontextfoto lässt die Beleganforderung offen.
+Save context link|Kontextverknüpfung speichern
+Context link saved.|Kontextverknüpfung gespeichert.
 Photos stay with this visit even when more evidence is needed for a checklist slot.|Fotos bleiben mit diesem Termin gespeichert, auch wenn für ein Checklistenfeld weitere Belege fehlen.
 Saved as visit context|Als Kontext zum Termin gespeichert
 Visit photo context|Fotokontext zum Termin
@@ -64,6 +100,10 @@ Context note saved.|Kontextnotiz gespeichert.
 Saving photo…|Foto wird gespeichert …
 Photo check pending|Fotoprüfung ausstehend
 Retry photo check|Fotoprüfung erneut starten
+Retry saving photo|Foto erneut speichern
+Photo changes not saved|Fotoänderungen nicht gespeichert
+Photo check failed|Fotoprüfung fehlgeschlagen
+Photo saved|Foto gespeichert
 Photo saved on this device.|Foto auf diesem Gerät gespeichert.
 Could not finish saving this photo.|Dieses Foto konnte nicht vollständig gespeichert werden.
 Photo review finished. Open Photos to see saved images and follow-ups.|Fotoprüfung beendet. Gespeicherte Bilder und Rückfragen finden Sie unter „Fotos“.
@@ -228,6 +268,28 @@ Visible technical text|Sichtbare technische Beschriftung
 Reviewing infrastructure…|Infrastruktur wird geprüft …
 Investigate infrastructure|Infrastruktur untersuchen
 Infrastructure review|Infrastrukturprüfung
+Visible in the photo|Auf dem Foto sichtbar
+What to verify|Was geprüft werden sollte
+Visible evidence|Sichtbarer Hinweis
+Next step|Nächster Schritt
+AI recommendation|KI-Empfehlung
+Keep for now|Vorerst beibehalten
+Monitor first|Zuerst beobachten
+Reorganize first|Zuerst umräumen
+Targeted repair|Gezielt reparieren
+Plan a renovation|Sanierung planen
+Plan a replacement|Austausch planen
+Check first|Zuerst prüfen
+What to do first|Erster sinnvoller Schritt
+When to do more|Wann weitere Maßnahmen sinnvoll sind
+View references|Quellen ansehen
+References|Quellen
+Planning guidance|Hinweise für die Planung
+Published price examples|Veröffentlichte Preisbeispiele
+Web references are unavailable for this review.|Für diese Prüfung sind keine Webquellen verfügbar.
+No web references were used for this review.|Für diese Prüfung wurden keine Webquellen verwendet.
+Refresh in German|Auf Deutsch neu abrufen
+Refresh in English|Auf Englisch neu abrufen
 Include in the planner handover?|In die Planungsübergabe aufnehmen?
 Photo follow-ups for planning|Foto-Prüfpunkte für die Planung
 Planning suggestions for a qualified professional to verify.|Planungsvorschläge zur Prüfung durch eine Fachkraft.

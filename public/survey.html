@@ -6,13 +6,14 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="description" content="A room-by-room site survey. Collect offline, check before leaving, confirm every reading.">
+  <meta name="description" content="A room-by-room site survey. Collect and confirm evidence online.">
   <title>Field Atlas · Reonic Site Survey</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/survey-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/survey-icon-192.png">
   <link rel="stylesheet" href="/survey.css">
   <link rel="stylesheet" href="/ui-language.css">
+  <link rel="stylesheet" href="/camera.css">
   <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
 </head>
 <body>
@@ -31,6 +32,7 @@
   <div id="atlas-toast" role="status" aria-live="polite"></div>
   <input type="file" id="plan-file" accept="image/jpeg,image/png,image/webp" hidden>
   <input type="file" id="evidence-file" accept="image/*" capture="environment" hidden>
+  <input type="file" id="evidence-library" accept="image/*" hidden>
   <input type="file" id="survey-import" accept=".json,application/json" hidden>
   <script type="module" src="/survey.mjs"></script>
 </body>

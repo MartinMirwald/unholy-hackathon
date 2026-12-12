@@ -1,11 +1,13 @@
 import { defineConfig, devices } from '@playwright/test'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const port = Number(process.env.E2E_PORT || 4199)
+const surveyDataDir = mkdtempSync(join(tmpdir(), 'reonic-atlas-e2e-'))
+process.once('exit', () => rmSync(surveyDataDir, { recursive: true, force: true }))
 
-// Offline browser test for the site-visit flow. The browser gets a fake microphone,
-// and every OpenAI call is stubbed inside the test, so no API key or network is needed.
+// Browser tests use a local server, a fake microphone and stubbed OpenAI calls.
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '**/*.spec.mjs',
@@ -36,7 +38,7 @@ export default defineConfig({
       OPENAI_API_KEY: '', REONIC_REALTIME_API_KEY: '', REONIC_VISION_API_KEY: '', REONIC_WHISPER_PYTHON: '',
       LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '',
       NODE_ENV: 'test', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '', SUPABASE_SECRET_KEY: '',
-      SURVEY_DATA_DIR: join(tmpdir(), 'reonic-atlas-e2e'),
+      SURVEY_DATA_DIR: surveyDataDir,
     },
   },
 })

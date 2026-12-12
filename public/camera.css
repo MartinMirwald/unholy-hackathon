@@ -1,0 +1,24 @@
+dialog.guided-camera {
+  width: min(94vw, 580px);
+  max-height: 94dvh;
+  padding: 16px;
+  border: 1px solid #34463f;
+  border-radius: 16px;
+  background: #17231e;
+  color: #fff;
+}
+.guided-camera::backdrop { background: #10211bba; }
+.guided-camera > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.guided-camera h2 { margin: 0; font-size: 1.2rem; color: #fff; }
+.guided-camera button { min-height: 44px; border-radius: 8px; border: 1px solid #64736c; color: #fff; background: #24382e; padding: 5px 10px; }
+.guided-camera button:disabled { opacity: .48; }
+.guided-camera button:focus-visible { outline: 2px solid #c9f174; outline-offset: 2px; }
+.camera-view { --camera-ratio: 1.333; position: relative; margin: 0 auto; width: min(100%, calc(46dvh * var(--camera-ratio))); aspect-ratio: var(--camera-ratio); background: #0b130f; border-radius: 10px; overflow: hidden; }
+.camera-view video { display: block; width: 100%; height: 100%; }
+.camera-frame { position: absolute; inset: 17% 13%; border: 2px dashed #f4f5ec; border-radius: 8px; box-shadow: 0 0 0 80px #0003; pointer-events: none; }
+.guided-camera .camera-target { position: absolute; inset: 0; background: none; padding: 0; border: 0; cursor: crosshair; }
+.camera-marker { position: absolute; width: 16px; height: 16px; border: 2px solid #c9f174; border-radius: 50%; transform: translate(-50%, -50%); background: #14201892; pointer-events: none; }
+.guided-camera .camera-instructions { margin: 9px 0 3px; color: #d2ddd6; }
+.guided-camera .camera-hint { min-height: 3em; margin: 0; font-weight: 650; }
+.camera-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.camera-actions [data-camera="capture"] { background: #c9f174; border-color: #c9f174; color: #142018; font-weight: 750; }

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { fakeRealtime } from './fake-realtime.mjs'
 
 async function stubNetwork(page) {
-  const calls = { session: 0, ended: [], blocked: [] }
+  const calls = { session: 0, ended: [], blocked: [], turns: [] }
   // Anything that is not this local server is refused, so the test is truly offline.
   await page.route(url => !['127.0.0.1', 'localhost'].includes(url.hostname), route => {
     calls.blocked.push(route.request().url())
@@ -25,6 +25,10 @@ async function stubNetwork(page) {
   await page.route('**/api/realtime/session/*/end', route => {
     calls.ended.push(new URL(route.request().url()).pathname)
     return route.fulfill({ json: { closed: true } })
+  })
+  await page.route('**/api/live-turn', route => {
+    calls.turns.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ok: true } })
   })
   for (const path of ['**/api/transcribe**', '**/api/analyze-*', '**/api/model-evaluation']) {
     await page.route(path, route => route.fulfill({ status: 503, json: { error: 'Stubbed in the offline browser test.' } }))
@@ -56,7 +60,7 @@ async function finishSpeech(page) {
 
 test('human interruption stops copilot playback and preserves the human reply separately', async ({ page }) => {
   await page.addInitScript(fakeRealtime)
-  await stubNetwork(page)
+  const calls = await stubNetwork(page)
   await openSampleDemo(page)
   await page.getByRole('button', { name: 'Start recording' }).click()
   await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
@@ -80,18 +84,14 @@ test('human interruption stops copilot playback and preserves the human reply se
   await panel(page).getByRole('button', { name: 'Leave live session' }).click()
   await page.getByRole('button', { name: 'Stop recording' }).click()
   await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible()
-  const saved = await page.evaluate(() => new Promise(resolve => {
-    const open = indexedDB.open('reonic-site-visit', 1)
-    open.onsuccess = () => { const r = open.result.transaction('visit').objectStore('visit').get('active'); r.onsuccess = () => resolve(r.result) }
-  }))
-  expect(saved.segments.some(s => s.speaker === 'Unidentified speaker' && s.text.startsWith('Please wait.'))).toBe(true)
-  expect(saved.segments.find(s => s.text === partial)).toMatchObject({ speaker: 'Copilot', interrupted: true })
-  const promises = await page.evaluate(async state => {
-    const { review } = await import('/visit.mjs')
-    const boot = await (await fetch('/api/bootstrap')).json()
-    return review(boot.fields, state).promises
-  }, saved)
-  expect(promises.some(p => p.quote === partial)).toBe(false)
+  await expect.poll(() => calls.turns.some(turn => turn.text === partial && turn.status === 'interrupted')).toBe(true)
+  await page.locator('.record-tabs a[href="#conversation"]').click()
+  await expect(page.locator('.transcript-lines .copilot').filter({ hasText: partial })).toBeVisible()
+  await expect(page.locator('.transcript-lines .other').filter({ hasText: 'Please wait. We want installation in two to three months.' })).toBeVisible()
+  await page.locator('.record-tabs a[href="#handover"]').click()
+  const promises = page.locator('.handover-card').filter({ has: page.getByRole('heading', { name: 'Consultant promises' }) })
+  await expect(promises).toBeVisible()
+  await expect(promises).not.toContainText(partial)
 })
 
 test('a queued question is dropped when the homeowner answers before playback', async ({ page }) => {

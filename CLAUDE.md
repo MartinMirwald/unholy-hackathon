@@ -65,7 +65,7 @@ None of these make a paid call. `npm run evaluate -- --model` and `npm run evalu
 ## Conventions
 
 - Plain ES modules in the browser and on the server; HTML is built as strings, so data values go through `escape` (check this in every new template).
-- `server.mjs` serves an explicit allowlist (`staticFiles`), and `public/survey-sw.mjs` caches an explicit `SHELL`. A new module under `public/` needs an entry in both; `tests/static-files.test.mjs` walks the import graph and fails otherwise. If a module still fails to load in the browser, `index.html` shows "The app could not load" with a Reload button.
+- `server.mjs` serves an explicit allowlist (`staticFiles`). A new module under `public/` needs an entry there; `tests/static-files.test.mjs` walks the import graph and fails otherwise. `public/survey-sw.mjs` no longer caches anything (it retires old offline installs). If a module still fails to load in the browser, `public/load-guard.js` shows "The app could not load" with a Reload button (a file of its own: `index.html` is served with `script-src 'self'`, so no inline scripts or `on*=` attributes).
 - UI strings go through `public/i18n.mjs` (`t`) or `bilingual(en, de)` in `public/visit.mjs`. Checklist values stay the canonical English options. Known English leftovers in German mode are listed in README "Sign in and languages".
 - Photo and transcript model calls use strict JSON schema output. `tests/pipeline.test.mjs` validates each schema; change the schema and the stand-in together.
 - A rule never fills a field without evidence. Hidden or unreadable means `missing` or `needs human`, never a guess.
@@ -73,7 +73,7 @@ None of these make a paid call. `npm run evaluate -- --model` and `npm run evalu
 
 ## Deliberately not done
 
-- No server-side accounts or database for the main app: accounts, records and the visit live in the browser (IndexedDB, localStorage). Sign-in is a demo of the flow, not security.
+- No server-side accounts for the main app: accounts and the open visit live in the browser (IndexedDB, localStorage). Sign-in is a demo of the flow, not security. Customer records are kept in the browser first and, when the server can keep them (`customerSync` in `/api/bootstrap`: Supabase, or a non-production server's own folder), also saved online (`public/customer-sync.mjs`, `survey-routes.mjs`) with the owner's id. The online list is filtered by owner in the browser only; the server does not check who asks.
 - Nothing is sent to the homeowner automatically; the email is a draft.
 - No native app; camera and microphone on a real phone need HTTPS.
 - Offline rules are English and fitted to the three Reonic transcripts; German conversations need the model.

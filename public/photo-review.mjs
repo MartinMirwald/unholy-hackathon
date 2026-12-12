@@ -152,9 +152,12 @@ export function finishPhotoReview(plan, second, fieldIds) {
 
 export function reviewedPhotoSlots(image) {
   if (image.confirmedSlots?.length) return image.confirmedSlots
+  // A retake keeps its original slot as the target (Deyan): it fills that slot only, never another one it happens to show.
+  const target = slots => image.retakeSlot ? (slots.includes(image.retakeSlot) ? slots : []) : slots
   // A photo with a verdict fills its slot only when accepted. Rejected and unsure photos fill nothing.
-  if (image.verdict) return image.status === 'accepted' && image.verdict.action === 'accept' ? image.verdict.slotIds || [] : []
-  return image.review?.status === 'accepted' ? image.review.slots : []
+  if (image.verdict) return image.status === 'accepted' && image.verdict.action === 'accept' ? target(image.verdict.slotIds || []) : []
+  if (image.review?.status !== 'accepted') return []
+  return image.retakeSlot ? image.review.slots.filter(slot => slot === image.retakeSlot) : image.review.slots
 }
 
 export function photoReviewReason(image) {

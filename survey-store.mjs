@@ -2,6 +2,15 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 
+export const customerPrefix = 'customer-'
+const isCustomer = id => id.startsWith(customerPrefix)
+
+function customerSummary(document) {
+  // ownerId: the signed-in user who made the record (prototype sign-in in the browser); the app lists only its own.
+  const { mode, place, done, created, updated, filled, total, review, ownerId } = document
+  return { mode, place, done, created, updated, filled, total, review, ownerId }
+}
+
 export function localSurveyStore(directory) {
   const locks = new Map()
   const read = async id => {
@@ -11,11 +20,13 @@ export function localSurveyStore(directory) {
   return {
     mode: 'local',
     read,
-    async list() {
+    async list(customers = false) {
       let names
       try { names = await readdir(directory) } catch (error) { if (error.code === 'ENOENT') return []; throw error }
-      const rows = await Promise.all(names.filter(name => /^[a-zA-Z0-9-]+\.json$/.test(name)).slice(0,100).map(name => read(name.slice(0,-5))))
-      return rows.filter(Boolean).map(row => ({ id: row.document.id, name: row.document.name, version: row.version }))
+      const matching = names.filter(name => /^[a-zA-Z0-9-]+\.json$/.test(name) && isCustomer(name) === customers)
+      const rows = await Promise.all((customers ? matching : matching.slice(0, 100)).map(name => read(name.slice(0, -5))))
+      return rows.filter(Boolean).map(row => ({ id: customers ? customerPrefix + row.document.id : row.document.id, name: row.document.name, version: row.version, ...(customers ? customerSummary(row.document) : {}) }))
+        .sort((a, b) => (b.updated || 0) - (a.updated || 0))
     },
     async readAsset(hash) {
       try { return JSON.parse(await readFile(join(directory, 'assets', hash + '.json'), 'utf8')) }
@@ -56,9 +67,27 @@ export function supabaseSurveyStore({ url, key, bucket = 'survey-snapshots', fet
     if (!response.ok) throw Object.assign(new Error('Cloud storage request failed (HTTP ' + response.status + '). Check the server configuration and retry.'), { status: 502 })
     return response
   }
+  const readSnapshot = async path => (await checked('/storage/v1/object/authenticated/' + bucket + '/' + path)).json()
   return {
     mode: 'supabase',
-    async list() { return (await checked('/rest/v1/survey_visits?select=id,name,version&order=updated_at.desc&limit=100')).json() },
+    async list(customers = false) {
+      const filter = customers ? 'like' : 'not.like'
+      const rows = []
+      for (let offset = 0; ; offset += 100) {
+        const select = customers ? 'id,name,version,updated_at,object_path' : 'id,name,version'
+        const page = await (await checked('/rest/v1/survey_visits?select=' + select + '&id=' +
+          filter + '.' + customerPrefix + '*&order=updated_at.desc,id.asc&limit=100&offset=' + offset)).json()
+        for (let start = 0; start < page.length; start += 10) {
+          const batch = page.slice(start, start + 10)
+          rows.push(...await Promise.all(batch.map(async ({ object_path, ...row }) => {
+            if (!customers) return row
+            const document = await readSnapshot(object_path)
+            return { ...row, ...customerSummary(document) }
+          })))
+        }
+        if (!customers || page.length < 100) return rows
+      }
+    },
     async readAsset(hash) {
       return (await checked('/storage/v1/object/authenticated/' + bucket + '/assets/' + hash + '.json')).json()
     },
@@ -69,7 +98,7 @@ export function supabaseSurveyStore({ url, key, bucket = 'survey-snapshots', fet
       const rows = await (await checked('/rest/v1/survey_visits?id=eq.' + id + '&select=version,save_id,object_path')).json()
       if (!rows.length) return null
       const row = rows[0]
-      const document = await (await checked('/storage/v1/object/authenticated/' + bucket + '/' + row.object_path)).json()
+      const document = await readSnapshot(row.object_path)
       return { version: row.version, saveId: row.save_id, document }
     },
     async save(id, document, expectedVersion, saveId) {

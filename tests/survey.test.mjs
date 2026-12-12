@@ -8,6 +8,7 @@ import { localSurveyStore, supabaseSurveyStore } from '../survey-store.mjs'
 import { surveyAI } from '../survey-ai.mjs'
 import { surveyRoutes } from '../survey-routes.mjs'
 import { attachmentHash, mapAttachments } from '../public/survey-assets.mjs'
+import { packAttachments, unpackAttachments } from '../public/customer-sync.mjs'
 
 const picture = 'data:image/jpeg;base64,AA=='
 function fixture() {
@@ -172,6 +173,9 @@ test('production survey routes work without credentials and do not sync to ephem
   assert.deepEqual(responses.shift(), { status: 'accepted' })
   request.method = 'PUT'
   await assert.rejects(routes.handle(request, response, '/api/survey/visits/123'), { status: 503 })
+  await assert.rejects(routes.handle(request, response, '/api/survey/customers/' + newId()), { status: 503 })
+  request.method = 'GET'
+  await assert.rejects(routes.handle(request, response, '/api/survey/customers'), { status: 503 })
 })
 
 test('layout recognition drops invalid rectangles and never creates equipment', async () => {
@@ -183,4 +187,85 @@ test('layout recognition drops invalid rectangles and never creates equipment', 
   assert.equal(proposal.rooms.length, 1)
   assert.equal(proposal.rooms[0].name, 'Utility')
   assert.equal(proposal.devices, undefined)
+})
+
+test('customer snapshots sync independently from spatial surveys and reject stale edits', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'customer-store-'))
+  try {
+    const store = localSurveyStore(directory)
+    const { survey } = fixture()
+    await store.save(survey.id, survey, 0, newId())
+    const id = newId()
+    const name = 'Fictional customer'
+    const document = { id, name, mode: 'consultant', state: { id, name, named: true } }
+    const routes = surveyRoutes({
+      store,
+      readBody: async request => Buffer.from(JSON.stringify(request.data)),
+      send: (response, data, _, status = 200) => Object.assign(response, { data, status }),
+    })
+    async function request(method, path, data) {
+      const response = { setHeader() {} }
+      assert.equal(await routes.handle({ method, data }, response, '/api/survey/' + path), true)
+      return response
+    }
+    const body = { document, expectedVersion: 0, saveId: newId() }
+    assert.equal((await request('PUT', 'customers/' + id, body)).data.version, 1)
+    assert.equal((await request('PUT', 'customers/' + id, body)).data.version, 1)
+    assert.equal((await request('PUT', 'customers/' + id, { ...body, saveId: newId() })).status, 409)
+    assert.deepEqual((await request('GET', 'customers/' + id)).data.document, document)
+    assert.deepEqual((await request('GET', 'customers')).data.records.map(row => row.id), [id])
+    assert.deepEqual((await request('GET', 'visits')).data.visits.map(row => row.id), [survey.id])
+    assert.equal(await routes.handle({ method: 'GET' }, { setHeader() {} }, '/api/survey/visits/customer-' + id), false)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('Supabase customer listing keeps the survey index separate and reads the saved record summary', async () => {
+  const calls = []
+  const store = supabaseSurveyStore({ url: 'https://example.test', key: 'server-key', fetcher: async url => {
+    const request = new URL(url)
+    calls.push(request)
+    if (request.pathname.startsWith('/storage/')) return Response.json({ mode: 'customer', done: true, filled: 3, total: 3 })
+    if (request.searchParams.get('id') === 'like.customer-*') {
+      return Response.json([{ id: 'customer-fixture', name: 'Fictional customer', version: 1, object_path: 'customer-fixture/save.json' }])
+    }
+    return Response.json([{ id: 'spatial-fixture', name: 'Floor plan', version: 1 }])
+  } })
+  assert.equal((await store.list())[0].id, 'spatial-fixture')
+  const [customer] = await store.list(true)
+  assert.equal(customer.mode, 'customer')
+  assert.equal(customer.done, true)
+  assert.equal(customer.filled, 3)
+  assert.equal(customer.object_path, undefined)
+  assert.equal(calls[0].searchParams.get('id'), 'not.like.customer-*')
+  assert.match(calls[2].pathname, /survey-snapshots\/customer-fixture\/save\.json$/)
+})
+
+test('Space-delimited and quoted browser codec parameters survive attachment upload', async () => {
+  const snapshots = new Map()
+  const send = (response, data) => { response.data = data }
+  const store = {
+    mode: 'supabase',
+    async saveAsset(hash, data) { snapshots.set(hash, { data }) },
+    async readAsset(hash) { return snapshots.get(hash) },
+  }
+  const routes = surveyRoutes({ store, readBody: async request => Buffer.from(request.body), send })
+  const fetcher = globalThis.fetch
+  globalThis.fetch = async (path, options = {}) => {
+    const response = { setHeader() {} }
+    try {
+      assert.equal(await routes.handle({ method: options.method || 'GET', body: options.body }, response, path), true)
+      return Response.json(response.data)
+    } catch (error) {
+      return Response.json({ error: error.message }, { status: error.status || 500 })
+    }
+  }
+  try {
+    const gecko = 'data:audio/ogg; codecs=opus;base64,T2dnUw=='
+    const multiCodec = 'data:audio/webm; codecs="opus,vorbis";base64,' + 'AAAA'.repeat(500_001)
+    const document = { recordings: [{ audioData: gecko }, { audioData: multiCodec }] }
+    const packed = await packAttachments(document)
+    assert.match(packed.recordings[0].audioData, /^asset:/)
+    assert.match(packed.recordings[1].audioData, /^asset-parts:/)
+    assert.deepEqual(await unpackAttachments(packed), document)
+  } finally { globalThis.fetch = fetcher }
 })

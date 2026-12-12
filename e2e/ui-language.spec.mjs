@@ -18,6 +18,8 @@ test('photo controls, retake guidance and capture examples follow the saved lang
   await expect(page.getByText(/Die Anzeige blendet/)).toBeVisible()
   await page.getByRole('button', { name: 'Zählerschrank', exact: true }).click()
   await expect(page.getByRole('dialog').getByText(/Fotografieren Sie den ganzen Schrank/)).toBeVisible()
+  // The open demo is kept in this browser (records are saved locally first), so a reload comes back to it, in German.
+  // (On origin/main the reload started a new demo: there nothing was kept in the browser.)
   await page.reload()
   await expect(page.getByRole('button', { name: 'Fotos importieren' })).toBeVisible()
   await languageSwitch.getByRole('button', { name: 'EN', exact: true }).click()

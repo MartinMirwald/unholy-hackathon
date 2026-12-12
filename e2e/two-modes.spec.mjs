@@ -14,9 +14,9 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.getByRole('heading', { name: 'Sign in as consultant' })).toBeVisible()
   await page.getByRole('button', { name: 'Use demo account' }).click()
   await page.getByRole('button', { name: /Start a site visit/ }).click()
-  await page.locator('#customer-new-form input[name=name]').fill('Weber')
+  await page.locator('#customer-new-form input[name=name]').fill('Weber guided visit')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Visit with Weber' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Visit with Weber guided visit' })).toBeVisible()
   await expect(page.getByText('3 short steps. Everything is saved as you go.')).toBeVisible()
   await page.getByRole('button', { name: /Let’s start/ }).click()
   await expect(page.getByRole('button', { name: /Record now/ })).toBeVisible()
@@ -43,7 +43,7 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await markCostly(page)
   await page.getByRole('button', { name: 'Finish visit' }).click()
   // The record: whose it is, one calm line, a summary, and one tab bar as the only way around.
-  await expect(page.locator('.record-who')).toContainText('Weber')
+  await expect(page.locator('.record-who')).toContainText('Weber guided visit')
   await expect(page.locator('.flash-line')).toHaveText('Visit finished and saved.')
   const tabs = page.getByRole('navigation', { name: 'Record' })
   await expect(tabs.getByRole('link')).toHaveText(['Overview', 'Talk', 'Checklist', 'Photos', 'Handover'])
@@ -55,11 +55,11 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.getByRole('heading', { name: 'Checklist' })).toBeVisible()
   await expect(page.locator('.flash-line')).toHaveCount(0)
   await page.locator('.record-bar .back').click()
-  await expect(page.locator('table.records')).toContainText('Weber')
+  await expect(page.locator('table.records')).toContainText('Weber guided visit')
   await expect(page.locator('table.records')).toContainText('Done')
   // A customer in the list always opens the record, never the guided flow.
-  await page.locator('table.records tr', { hasText: 'Weber' }).click()
-  await expect(page.locator('.record-who')).toContainText('Weber')
+  await page.locator('table.records tr', { hasText: 'Weber guided visit' }).click()
+  await expect(page.locator('.record-who')).toContainText('Weber guided visit')
   await expect(page.locator('.guide')).toHaveCount(0)
 })
 
@@ -83,6 +83,7 @@ test('an unfinished visit opens as a record with one way to continue', async ({ 
 
 test('the demo is labelled as a demo and can be left', async ({ page }) => {
   await page.goto('/')
+  const before = await (await page.request.get('/api/survey/customers')).json()
   await page.getByRole('button', { name: 'See a demo' }).click()
   await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toContainText('Demo')
@@ -91,8 +92,8 @@ test('the demo is labelled as a demo and can be left', async ({ page }) => {
   // The demo saved nothing: a consultant who signs in now has no customers.
   await signIn(page)
   await page.goto('/#customers')
-  await expect(page.getByText('No customers yet')).toBeVisible()
-  await expect(page.getByText('Start a visit from Home.')).toBeVisible()
+  const after = await (await page.request.get('/api/survey/customers')).json()
+  expect(after.records.map(record => record.id)).toEqual(before.records.map(record => record.id))
 })
 
 test('a customer answers alone: explanation on request, "I don\'t know" stays open, the checklist shows their words', async ({ page }) => {
@@ -131,14 +132,14 @@ test('a customer answers alone: explanation on request, "I don\'t know" stays op
 test('a self check-in can be paused and continues where it stopped', async ({ page }) => {
   await page.goto('/')
   await startOwnCheckIn(page)
-  await page.locator('#customer-new-form input[name=name]').fill('Huber')
+  await page.locator('#customer-new-form input[name=name]').fill('Huber paused check-in')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.getByRole('button', { name: /Let’s get started/ }).click()
   await page.locator('.customer-chips button').first().click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
   await page.getByRole('button', { name: 'Pause and go back' }).click()
   // Records never show on Home: the homeowner gets one way back into their own check-in.
-  await expect(page.getByText(/Continue with Huber/)).toHaveCount(0)
+  await expect(page.getByText(/Continue with Huber paused check-in/)).toHaveCount(0)
   await page.getByRole('button', { name: /Continue your self check-in/ }).click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
   await expect(page.locator('.bubble.you')).toHaveCount(1)
@@ -237,4 +238,44 @@ test('on a small phone the open record tab stays in view and nothing overflows',
     })
     expect(fits, tab).toBe(true)
   }
+})
+
+// Martin's online saving, with sign-in: records are kept per user, so "another device" is this user's browser with
+// its local record store gone (the account stays). The record comes back from the server and opens.
+test('online customer records open in a fresh browser without a local data store', async ({ page, context }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /I’m the consultant/ }).waitFor()
+  await context.setOffline(true)
+  await expect(page.getByRole('dialog', { name: 'Connection required' })).toBeVisible()
+  await context.setOffline(false)
+  await expect(page.getByRole('dialog', { name: 'Connection required' })).toBeHidden()
+
+  const name = 'Fictional customer from another device ' + Date.now()
+  await startVisit(page)
+  await page.locator('#customer-new-form input[name=name]').fill(name)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page).toHaveURL(/#guide/)
+  const online = async () => (await (await page.request.get('/api/survey/customers')).json()).records.find(record => record.name === name)
+  await expect.poll(online).toBeTruthy()
+  const { id, ownerId } = await online()
+  expect(ownerId).toBeTruthy()
+
+  // The browser's copy of the records is gone (the sign-in stays): nothing of this customer is on the device.
+  await page.goto('/load-guard.js')
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const remove = indexedDB.deleteDatabase('reonic-site-visit')
+    remove.onsuccess = resolve
+    remove.onerror = () => reject(remove.error)
+    remove.onblocked = () => reject(new Error('blocked'))
+  }))
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map(row => row.name))).not.toContain('reonic-site-visit')
+  await page.goto('/#customers')
+  await page.getByText(name, { exact: true }).click()
+  await expect(page.locator('.record-who')).toContainText(name)
+  // Opened from the server, then kept on this device again under the same owner.
+  const local = await page.evaluate(key => new Promise(resolve => {
+    const open = indexedDB.open('reonic-site-visit', 1)
+    open.onsuccess = () => { const read = open.result.transaction('visit').objectStore('visit').get(key); read.onsuccess = () => resolve(read.result) }
+  }), 'record:' + id)
+  expect(local.ownerId).toBe(ownerId)
 })

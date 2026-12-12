@@ -1,11 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { startVisit } from './helpers.mjs'
-import { photoReadings, planPhotoReview } from '../public/photo-review.mjs'
+import { recordWithConsent, startVisit } from './helpers.mjs'
+import { finishPhotoReview, photoReadings, planPhotoReview } from '../public/photo-review.mjs'
 
 // The demo story from the challenge brief, end to end in a browser, offline:
 // 1. a visit happens, 2. the checklist fills itself, 3. gaps and conflicts are flagged, fixed, and the
@@ -14,11 +12,7 @@ import { photoReadings, planPhotoReview } from '../public/photo-review.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const images = new AdmZip(join(root, '2026_12_11_munich_csse_Hackathon', 'Hackathon Images (1).zip'))
 const entries = images.getEntries().filter(entry => entry.entryName.startsWith('Hackathon Images/') && entry.name.endsWith('.jpeg'))
-const folder = mkdtempSync(join(tmpdir(), 'reonic-photos-'))
-const photoFile = index => {
-  images.extractEntryTo(entries[index], folder, false, true)
-  return join(folder, entries[index].name)
-}
+const photoFile = index => ({ name: entries[index].name, mimeType: 'image/jpeg', buffer: entries[index].getData() })
 
 async function offline(page, overrides = {}) {
   await page.route(url => !['127.0.0.1', 'localhost'].includes(url.hostname), route => route.abort())
@@ -33,8 +27,11 @@ test('a heating overview is kept before analysis, and stays available in planner
   await offline(page, { visionAvailable: true })
   await page.goto('/#home')
   await startVisit(page)
-  await page.getByLabel('Customer name').fill('Basement context')
+  // Unique: records are also saved online, on a server shared by every test run.
+  const customerName = 'Basement context ' + Date.now()
+  await page.getByLabel('Customer name').fill(customerName)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   await page.goto('/#photos')
 
   let release
@@ -50,17 +47,22 @@ test('a heating overview is kept before analysis, and stays available in planner
   await page.locator('#photos-input').setInputFiles(photoFile(39))
   await expect(page.locator('.photo-card').getByText('Checking photo…')).toBeVisible()
   await expect(page.locator('.photo-card').getByText('Saved as visit context')).toBeVisible()
+  const checked = page.waitForResponse('**/api/analyze-photo')
   release()
+  await checked
   // The verdict decides (a new photo is needed); the check's own reason says what to take next. It fills no slot.
   const card = page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Open photo: Basement heating overview' }) })
   await expect(card).toContainText('Take a separate close-up of the nameplate.')
   await expect(page.locator('.slot.filled')).toHaveCount(0)
   await card.getByRole('button', { name: 'Open photo: Basement heating overview' }).click()
+  await expect(page.getByRole('dialog').getByText('A heating appliance and flue are visible.')).toBeVisible()
   await page.getByLabel('Context note').fill('Heating room layout for the planner.')
   await page.getByRole('button', { name: 'Save note' }).click()
   await expect(page.locator('#toast')).toContainText('Context note saved.')
-  await page.goto('/#handover')
   await page.reload()
+  await page.goto('/#customers')
+  await page.locator('[data-action="open-record"]').filter({ hasText: customerName }).click()
+  await page.locator('.record-tabs a[href="#handover"]').click()
   const context = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Visit photo context' }) })
   await expect(context.getByText('Heating room layout for the planner.')).toBeVisible()
   await expect(context.getByText('A heating appliance and flue are visible.')).toBeVisible()
@@ -86,6 +88,7 @@ test('a readable display can be confirmed directly from its incomplete meter che
   await startVisit(page)
   await page.getByLabel('Customer name').fill('Meter evidence')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   await page.goto('/#visit')
   await page.locator('#photos-input').setInputFiles(photoFile(11))
   await page.locator('.record-tabs a[href="#checklist"]').first().click()
@@ -96,12 +99,83 @@ test('a readable display can be confirmed directly from its incomplete meter che
   await row.locator('summary').click()
   await expect(row.getByText(/Keep this close-up/)).toBeVisible()
   await row.getByRole('button', { name: 'Review photo' }).click()
+  await page.getByLabel('Link as context for').selectOption(slot)
+  await page.getByRole('button', { name: 'Save context link' }).click()
+  await expect(page.locator('#toast')).toContainText('Context link saved.')
   const readings = page.getByRole('dialog').locator('.summary-row').filter({ hasText: 'Meter reading 1.8.0' })
   await expect(readings).toContainText('48312.7')
   await readings.getByRole('button', { name: 'Yes', exact: true }).click()
   await expect(readings.getByRole('button', { name: 'Yes', exact: true })).toHaveAttribute('aria-pressed', 'true')
   // The confirmed reading is the consultant's decision; the photo slot still needs the serial number photo.
   await expect(row.locator('summary')).toContainText('missing')
+  // Linked as context to this field (Deyan): the row lists it under the related context photos.
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  if (!await row.evaluate(node => node.open)) await row.locator('summary').click()
+  await expect(row.getByText('Related context photos')).toBeVisible()
+})
+
+// Deyan's retake test on our verdict flow: the retake replaces the refused photo, is linked to it, targets its field,
+// and is checked in the background while the recording keeps running. Our app opens the phone's own camera outside
+// the guided visit (the guided camera belongs to the Photos step), so the retake comes through the file chooser.
+test('a meter retake stays with its checklist field while recording and photo analysis overlap', async ({ page }) => {
+  const title = 'Photo of meter 1.8.0 (readable meter number and reading)'
+  await offline(page, { visionAvailable: true })
+  const boot = await (await page.request.get('/api/bootstrap')).json()
+  const slot = boot.fields.find(item => item.title === title).id
+  const clear = { role: 'meter', clarity: 'clear', issues: [],
+    markers: ['electricity_meter', 'separately_readable_meter_serial', 'consumption_180_and_value'] }
+  let release
+  const retakeWaiting = new Promise(resolve => { release = resolve })
+  let checks = 0
+  await page.route('**/api/analyze-photo', async route => {
+    expect(route.request().postDataJSON().expected).toBe('meter')
+    if (++checks === 1) {
+      const first = planPhotoReview({ ...clear, issues: ['glare'] }, 'meter')
+      return route.fulfill({ json: { ...first, findings: { caption: 'Meter with glare' } } })
+    }
+    await retakeWaiting
+    const result = finishPhotoReview(planPhotoReview(clear, 'meter'), clear, [slot])
+    return route.fulfill({ json: { ...result, findings: { caption: 'Verified meter retake' },
+      meterText: { meterReading: { value: '48312.7', status: 'verified' } } } })
+  })
+
+  await page.goto('/#home')
+  await startVisit(page)
+  await page.getByLabel('Customer name').fill('Meter retake ' + Date.now())
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
+  await page.getByRole('button', { name: /Let’s start/ }).click()
+  await recordWithConsent(page)
+  await expect(page.getByRole('button', { name: /Stop recording/ }).first()).toBeEnabled()
+
+  await page.goto('/#checklist')
+  const row = field(page, title)
+  await row.locator('summary').click()
+  const importPhoto = page.waitForEvent('filechooser')
+  await row.getByRole('button', { name: 'Import from library' }).click()
+  await (await importPhoto).setFiles(photoFile(11))
+  await expect(row.getByText(/glare/i).first()).toBeVisible()
+  await expect(row.locator('summary')).not.toContainText('filled')
+  await row.getByRole('button', { name: 'Review photo' }).click()
+  const importRetake = page.waitForEvent('filechooser')
+  await page.getByRole('dialog').getByRole('button', { name: 'Take again' }).first().click()
+  await (await importRetake).setFiles({ ...photoFile(11), name: 'meter-retake.jpg' })
+  await expect(row.getByText('Checking photo…', { exact: true })).toBeVisible()
+
+  await page.goto('/#guide/1')
+  await page.getByRole('button', { name: /Stop recording/ }).first().click()
+  await page.goto('/#conversation')
+  await expect(page.getByLabel('Download Visit recording 1')).toBeVisible()
+  release()
+  await page.goto('/#checklist')
+  await expect(row.locator('summary')).toContainText('filled')
+  await page.goto('/#photos')
+  // Retakes replace: the refused photo is gone, the retake carries its link and the verified reading.
+  await expect(page.getByRole('button', { name: 'Open photo: Meter with glare' })).toHaveCount(0)
+  const retake = page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Open photo: Verified meter retake' }) })
+  await expect(retake).toContainText('48312.7')
+  await retake.getByRole('button', { name: 'Open photo: Verified meter retake' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Retake for: ' + title)
 })
 
 test('a visit happens, the checklist fills itself, a conflict is flagged and fixed, the result is exported', async ({ page }) => {
@@ -172,6 +246,7 @@ test('unsorted photos go in together; the asbestos roof and the half-timbered ho
   await startVisit(page)
   await page.getByLabel('Customer name').fill('Batch import')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   // A new visit opens the guided flow; these tests work on the record pages.
   await page.goto('/#visit')
   await page.locator('#photos-input').setInputFiles([25, 27, 19, 35, 20].map(photoFile))
@@ -229,14 +304,19 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     await route.fulfill({ json: replies[bodies.length - 1] })
   })
   await page.route('**/api/investigate-photo', route => route.fulfill({ json: {
-    observations: ['A wooden meter board is visible.'], searchStatus: 'sourced',
-    concerns: [{ possibility: 'Review adaptation options', visibleBasis: 'The meter is mounted on a wooden board.', nextStep: 'Ask the electrician whether it can be retained or adapted.' }],
-    research: [{ text: 'The site needs a professional check.', sources: [{ title: 'VDE guidance', url: 'https://www.vde.com/example' }] }],
+    observations: ['A wooden meter board is visible.'], searchStatus: 'sourced', language: 'en',
+    concerns: [{ possibility: 'Review adaptation options', visibleBasis: 'The meter is mounted on a wooden board.', recommendation: 'check_first',
+      nextStep: 'Take a straight-on photo of the cabinet and visible label.', whenToEscalate: 'Request a cabinet assessment before adding new equipment.' }],
+    research: [
+      { text: 'The site needs a professional check.', kind: 'guidance', sources: [{ title: 'VDE guidance', url: 'https://www.vde.com/example' }] },
+      { text: 'A published inspection example is €120.', sources: [{ title: 'Inspection price list', url: 'https://example.com/price' }] },
+    ],
   } }))
   await page.goto('/#home')
   await startVisit(page)
   await page.getByLabel('Customer name').fill('Photo step')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   // A new visit opens the guided flow; these tests work on the record pages.
   await page.goto('/#visit')
 
@@ -252,16 +332,39 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
 
   await page.locator('#photos-input').setInputFiles(photoFile(13))
   await page.locator('.record-tabs a[href="#photos"]').first().click()
+  await page.setViewportSize({ width: 375, height: 812 })
   await page.getByRole('button', { name: 'Open photo: Old meter cabinet' }).click()
   await expect(page.getByText('A wooden meter board is visible.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'VDE guidance' })).toHaveAttribute('href', 'https://www.vde.com/example')
+  await expect(page.getByRole('heading', { name: 'Visible in the photo' })).toBeVisible()
+  await expect(page.getByText('Check first', { exact: true })).toBeVisible()
+  await expect(page.getByText('What to do first', { exact: true })).toBeVisible()
+  await expect(page.getByText('When to do more', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'View references' }).click()
+  await expect(page.getByRole('heading', { name: 'References', exact: true })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Planning guidance' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Published price examples' })).toBeVisible()
+  const source = page.getByRole('link', { name: /VDE guidance/ })
+  await expect(source).toHaveAttribute('href', 'https://www.vde.com/example')
+  expect(await page.getByRole('dialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true)
+  await page.context().route('https://www.vde.com/example', route => route.fulfill({ body: 'Source opened' }))
+  const sourceTab = page.waitForEvent('popup')
+  await source.click()
+  const popup = await sourceTab
+  await expect(popup.locator('body')).toContainText('Source opened')
+  await popup.close()
   await page.getByRole('dialog').getByRole('button', { name: 'Yes', exact: true }).click()
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.locator('.record-tabs a[href="#handover"]').first().click()
   await expect(page.getByRole('heading', { name: 'Photo follow-ups for planning' })).toBeVisible()
   await expect(page.locator('#main').getByText('Review adaptation options', { exact: true })).toBeVisible()
+  await expect(page.locator('#main').getByText('Take a straight-on photo of the cabinet and visible label.', { exact: true })).toBeVisible()
   await page.locator('.record-tabs a[href="#photos"]').first().click()
   await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
+  // The research was written in English: the German dialog offers it again in German (Deyan).
+  await page.getByRole('button', { name: 'Foto öffnen: Old meter cabinet' }).click()
+  await expect(page.getByRole('heading', { name: 'Quellen', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Auf Deutsch aktualisieren' })).toBeVisible()
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
   const slot = page.locator('.slot').filter({ hasText: 'Aufstellort der Wärmepumpe im Außenbereich' })
   await expect(slot).toHaveClass(/suggested/)
   await expect(page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Foto öffnen: Lawn beside the house' }) })).toContainText('Bitte bestätigen')

@@ -1,7 +1,8 @@
-// Every browser module must be served. server.mjs serves an explicit allowlist (staticFiles), and the Field Atlas
-// service worker (public/survey-sw.mjs) caches an explicit SHELL for offline use. A module that is imported but
-// missing from either list loads fine on a developer's machine with a warm cache and fails for a first-time visitor
+// Every browser module must be served. server.mjs serves an explicit allowlist (staticFiles). A module that is imported
+// but missing from it loads fine on a developer's machine with a warm cache and fails for a first-time visitor
 // ("Loading visit…" forever). This test walks the real import graph from the HTML entry points and every file in public/.
+// The Field Atlas service worker (public/survey-sw.mjs) used to cache an offline SHELL; since the online workspace
+// (Supabase saving) it only retires old installations. If a SHELL comes back, it must again cover both module graphs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -34,16 +35,23 @@ function graph(entry, seen = new Set()) {
 }
 
 const scripts = html => [...read(html).matchAll(/<script[^>]*type="module"[^>]*src="([^"]+)"/g)].map(([, src]) => src)
+const classicScripts = html => [...read(html).matchAll(/<script(?![^>]*type="module")[^>]*src="([^"]+)"/g)].map(([, src]) => src)
 
 test('the allowlist is read from server.mjs and the service worker', () => {
   assert.ok(staticFiles.size > 20 && staticFiles.has('/app.mjs'))
-  assert.ok(shell.has('/app.mjs') && shell.has('/talk.mjs'))
+  // Either a caching worker with the app in its SHELL, or a worker that only retires old caches and unregisters.
+  if (shell.size) assert.ok(shell.has('/app.mjs') && shell.has('/talk.mjs'))
+  else {
+    assert.doesNotMatch(worker, /addEventListener\('fetch'/)
+    assert.match(worker, /registration\.unregister\(\)/)
+  }
 })
 
 test('every module the HTML pages load, and everything they import, is in server.mjs staticFiles', () => {
   for (const html of ['public/index.html', 'public/survey.html']) {
     const entries = scripts(html)
     assert.ok(entries.length, html + ' loads a module')
+    for (const src of classicScripts(html)) assert.ok(staticFiles.has(src), src + ' (a script of ' + html + ') is missing in staticFiles in server.mjs')
     for (const entry of entries) for (const path of graph(entry)) assert.ok(staticFiles.has(path), path + ' (reached from ' + html + ') is missing in staticFiles in server.mjs')
   }
 })
@@ -58,6 +66,7 @@ test('every module imported by a file in public/ is served', () => {
 })
 
 test('the service worker caches the whole module graph of both pages, so offline reloads work', () => {
+  if (!shell.size) return // retired worker: nothing is cached, so nothing can be missing
   for (const entry of ['/app.mjs', '/survey.mjs']) {
     for (const path of graph(entry)) assert.ok(shell.has(path), path + ' (reached from ' + entry + ') is missing in SHELL in public/survey-sw.mjs')
   }
@@ -66,7 +75,13 @@ test('the service worker caches the whole module graph of both pages, so offline
 })
 
 test('the main page shows a reload button when its modules cannot load', () => {
+  // The guard is its own file (the page's CSP, script-src 'self', blocks inline scripts and onerror attributes)
+  // and loads before the app module.
   const html = read('public/index.html')
-  assert.match(html, /onerror="[^"]*reonicLoadFailed/)
-  assert.match(html, /data-reload/)
+  assert.doesNotMatch(html, /<script>|\son[a-z]+="/)
+  assert.ok(html.indexOf('src="/load-guard.js"') > -1 && html.indexOf('src="/load-guard.js"') < html.indexOf('src="/app.mjs"'))
+  const guard = read('public/load-guard.js')
+  assert.match(guard, /reonicLoadFailed/)
+  assert.match(guard, /data-reload/)
+  assert.match(guard, /addEventListener\('error'[\s\S]*true\)/)
 })

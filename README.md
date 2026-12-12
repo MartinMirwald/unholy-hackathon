@@ -241,7 +241,7 @@ How it works and its limits, honestly: `public/auth.mjs` hashes passwords with W
 
 ## Field Atlas (spatial workspace)
 
-`/survey` is a second workspace by the team: room layouts in 3D, meter evidence per room, a departure check, offline use. It is outside Reonic's brief and not part of the checklist demo. Details: `docs/FIELD_ATLAS.md`. The workspaces and API are public. Keep customer visits out of any Supabase project connected to a public demo.
+`/survey` is a second workspace by the team: room layouts in 3D, meter evidence per room and a departure check. It requires an internet connection. It is outside Reonic's brief and not part of the checklist demo. Details: `docs/FIELD_ATLAS.md`. The workspaces and API are public. Keep customer visits out of any Supabase project connected to a public demo.
 
 ## Documents
 
