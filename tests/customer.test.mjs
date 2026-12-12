@@ -105,7 +105,26 @@ test('German: questions, options and photo prompts are translated; German replie
   const explain = localTurn({ focus: size, next: when, message: 'Was heißt das?', lang: 'de' })
   assert.equal(explain.intent, 'clarify'); assert.match(explain.say, /Kilowatt-Peak/); assert.match(explain.say, /Zur Auswahl stehen/)
   const unclear = localTurn({ focus: size, next: when, message: 'ja', lang: 'de' })
-  assert.equal(unclear.intent, 'clarify'); assert.match(unclear.say, /Ich habe keine Antwort verstanden, können Sie es mir noch einmal sagen\?/)
+  assert.equal(unclear.intent, 'clarify'); assert.match(unclear.say, /Das habe ich leider nicht verstanden\. Können Sie es bitte noch einmal sagen\?/)
   assert.deepEqual(localTurn({ focus: where, next: null, message: 'im Keller neben der Treppe', lang: 'de' }).values, ['im Keller neben der Treppe'])
   assert.equal(localTurn({ focus: where, next: null, message: 'okay', lang: 'de' }).intent, 'clarify')
+})
+
+test('review round: German wording, shared bounds named both, and the read-back always in the app\'s own words', () => {
+  const de = agenda(empty, 'de')
+  assert.equal(de.find(item => /When should the project/.test(item.title)).ask, 'Wann soll die Anlage ungefähr installiert werden?')
+  assert.ok(de.find(item => /Tile type/.test(item.title)).labels.includes('Etwas anderes'))
+  assert.match(de.find(item => /roof surfaces/.test(item.title)).words, /^ein Foto von Ihrem Dach/)
+  assert.match(de.find(item => /heating system/.test(item.title)).words, /^ein Foto von Ihrer Heizung \(dem Heizkessel\)/)
+  assert.match(de.find(item => /Desired system size/.test(item.title)).help, /etwa 5 bis 10 kWp/)
+  assert.ok(de.every(item => !/, oder/.test([item.ask, item.help, item.words].join(' '))))
+  const size = agenda(empty).find(item => /Desired system size/.test(item.title))
+  const seven = localTurn({ focus: size, next: null, message: '7 kWp' })
+  assert.equal(seven.intent, 'clarify'); assert.deepEqual(seven.choices, ['5-7 kWp', '7-10 kWp']); assert.match(seven.say, /5-7 kWp” or “7-10 kWp/)
+  assert.match(localTurn({ focus: size, next: null, message: 'sieben kilowatt', lang: 'de' }).say, /Meinen Sie „5-7 kWp“ oder „7-10 kWp“\?/)
+  // "okay" never skips a question, whatever a model might say.
+  assert.equal(localTurn({ focus: size, next: null, message: 'okay' }).intent, 'clarify')
+  // A read-back is only settled by a clear yes; "okay" is not one.
+  assert.equal(localTurn({ focus: size, next: null, message: 'okay', confirm: { values: ['7-10 kWp'] } }).intent, 'clarify')
+  assert.equal(localTurn({ focus: size, next: null, message: 'ja', confirm: { values: ['7-10 kWp'] }, lang: 'de' }).intent, 'answer')
 })

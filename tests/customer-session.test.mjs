@@ -35,7 +35,7 @@ test('audio: a fixed language, domain words for the recogniser, and turn detecti
   assert.ok(input.turn_detection.silence_duration_ms >= 700 && input.turn_detection.silence_duration_ms <= 900)
   assert.ok(input.turn_detection.prefix_padding_ms >= 400)
   assert.match(session.instructions, /Always speak German/)
-  assert.match(session.instructions, /Ich habe keine Antwort verstanden/)
+  assert.match(session.instructions, /Das habe ich leider nicht verstanden\. Können Sie es bitte noch einmal sagen\?/)
   // The German wording reaches the model next to the English option values it must file.
   assert.match(session.instructions, /"say_options_as":\["unter 5 kWp"/)
   assert.match(session.instructions, /"options":\["< 5 kWp"/)

@@ -156,10 +156,10 @@ test('customer call: the voice model leads, answers are checked against the opti
   const smart = offer.agenda.find(item => /smart energy/.test(item.title)), size = offer.agenda.find(item => /Desired system size/.test(item.title))
   await emit({ type: 'response.output_audio_transcript.done', transcript: 'Hi! Would you like the system to manage your energy automatically?' })
   // The model files an answer before the transcript of the sentence arrives.
-  await emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_1', arguments: JSON.stringify({ item_id: smart.id, values: ['Yes'], quote: 'yes that sounds good' }) })
+  await emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_1', arguments: JSON.stringify({ item_id: smart.id, values: ['Yes'], quote: 'yes that sounds good', confidence: 'high' }) })
   await emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Yes, that sounds good.' })
   // An option that does not exist is refused, so the model has to ask again.
-  await emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_2', arguments: JSON.stringify({ item_id: size.id, values: ['Huge'], quote: 'huge' }) })
+  await emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_2', arguments: JSON.stringify({ item_id: size.id, values: ['Huge'], quote: 'huge', confidence: 'high' }) })
   await emit({ type: 'response.function_call_arguments.done', name: 'skip_item', call_id: 'call_3', arguments: JSON.stringify({ item_id: size.id }) })
   const outputs = (await sent()).filter(event => event.type === 'conversation.item.create' && event.item.type === 'function_call_output').map(event => JSON.parse(event.item.output))
   expect(outputs[0].ok).toBe(true)

@@ -73,7 +73,7 @@ test('German end to end: intro, questions, chips and strictness, and the languag
   await expect(page.getByRole('button', { name: 'So viel wie möglich' })).toBeVisible()
   await page.locator('#customer-form input').fill('ja')
   await page.locator('#customer-form button.primary').click()
-  await expect(last).toContainText('Ich habe keine Antwort verstanden, können Sie es mir noch einmal sagen?')
+  await expect(last).toContainText('Das habe ich leider nicht verstanden. Können Sie es bitte noch einmal sagen?')
   await page.locator('#customer-form input').fill('Was heißt das?')
   await page.locator('#customer-form button.primary').click()
   await expect(last).toContainText('Kilowatt-Peak')
@@ -111,7 +111,8 @@ test('voice call: only answers the homeowner said are filed, the heard words are
   expect(offers[0].language).toBe('en')
   expect(offers[0].resumed).toBe(false)
   const size = offers[0].agenda.find(item => /Desired system size/.test(item.title)), smart = offers[0].agenda.find(item => /smart energy/.test(item.title))
-  expect(size.question).toBe('Roughly how big should the solar system be?')
+  // Only ids (with titles for reading) go to the server; it builds the wording itself.
+  expect(Object.keys(size)).toEqual(['id', 'title'])
   await emit({ type: 'session.created' })
   await expect(page.locator('.customer-live')).toContainText('On a call')
 
@@ -187,8 +188,7 @@ test('a German call asks the model for German, with German wording next to the o
   await page.getByRole('button', { name: 'Lieber sprechen' }).click()
   await expect.poll(() => offer?.language).toBe('de')
   const smart = offer.agenda.find(item => /smart energy/.test(item.title))
-  expect(smart.labels).toEqual(['Ja', 'Nein'])
-  expect(smart.options).toEqual(['Yes', 'No'])
+  expect(Object.keys(smart)).toEqual(['id', 'title'])
   await page.evaluate(() => window.__realtime.emit({ type: 'session.created' }))
   await expect(page.locator('.customer-live')).toContainText('Im Gespräch')
   await page.evaluate(() => window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Ja, gerne.' }))
@@ -198,4 +198,56 @@ test('a German call asks the model for German, with German wording next to the o
   await page.getByRole('button', { name: 'Auflegen' }).click()
   await page.goto('/#checklist')
   await expect(page.locator('.check-item', { hasText: 'smart energy management' }).first()).toContainText('Ja, gerne.')
+})
+
+test('with a model connected, the homeowner\'s words still decide; a read-back is not carried into a call', async ({ page }) => {
+  const { fakeRealtime } = await import('./fake-realtime.mjs')
+  await page.addInitScript(fakeRealtime)
+  // The stand-in model claims an answer for everything and words its own reply.
+  let model = { intent: 'answer', values: ['As much as possible'], say: 'MODEL: noted, next question.' }
+  await page.route('**/api/customer-turn', route => route.fulfill({ json: model }))
+  await page.route('**/api/bootstrap', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), realtime: { available: true, model: 'offline-fake', seconds: 900 } } }) })
+  let offer
+  await page.route('**/api/realtime/session', async route => { offer = route.request().postDataJSON(); await route.fulfill({ json: { sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n', seconds: 900, id: '00000000-0000-4000-8000-000000000011' } }) })
+  await page.route('**/api/realtime/session/*/end', route => route.fulfill({ json: { closed: true } }))
+  await startCheckIn(page)
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
+  const last = page.locator('.bubble.them').last()
+  const send = async text => { await page.locator('#customer-form input').fill(text); await page.locator('#customer-form button.primary').click() }
+  await send('the weather is nice today')
+  await expect(last).not.toContainText('MODEL')
+  await expect(page.locator('.customer-count')).toContainText('0 of')
+  model = { intent: 'unknown', values: [], say: 'MODEL: fine, skipping.' }
+  await send('okay')
+  await expect(last).toContainText('I could not catch an answer')
+  await expect(page.locator('.customer-count')).toContainText('0 of')
+  // An interpreted answer is read back in the app's own words, never the model's.
+  model = { intent: 'confirm', values: ['7-10 kWp'], say: 'MODEL: I filed 7-10 kWp for you.' }
+  await send('about 8 kWp')
+  await expect(last).toContainText('Just to check: “7-10 kWp”. Is that right?')
+  await expect(page.getByRole('button', { name: 'Yes, that’s right' })).toBeVisible()
+  // Starting a call drops the pending read-back: a "yes" in the call does not file it.
+  await page.getByRole('button', { name: 'Talk instead' }).click()
+  await expect.poll(() => offer?.mode).toBe('customer')
+  await page.evaluate(() => window.__realtime.emit({ type: 'session.created' }))
+  const size = offer.agenda.find(item => /Desired system size/.test(item.title))
+  await page.evaluate(() => window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Yes.' }))
+  await page.evaluate(id => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'c1', arguments: JSON.stringify({ item_id: id, values: ['7-10 kWp'], quote: 'yes', confidence: 'high' }) }), size.id)
+  // The same tool call delivered twice is answered once.
+  await page.evaluate(id => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'c1', arguments: JSON.stringify({ item_id: id, values: ['7-10 kWp'], quote: 'yes', confidence: 'high' }) }), size.id)
+  const outputs = await page.evaluate(() => window.__realtime.sent.filter(event => event.type === 'conversation.item.create' && event.item.type === 'function_call_output').map(event => JSON.parse(event.item.output)))
+  expect(outputs).toHaveLength(1)
+  expect(outputs[0].ok).toBe(false)
+  await expect(page.locator('.customer-count')).toContainText('0 of')
+  // Two answers for the same item waiting for words: the older one is closed quietly, so the assistant speaks once.
+  const creates = () => page.evaluate(() => window.__realtime.sent.filter(event => event.type === 'response.create').length)
+  const before = await creates()
+  for (const id of ['c2', 'c3']) await page.evaluate(([callId, item]) => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: callId, arguments: JSON.stringify({ item_id: item, values: ['5-7 kWp'], quote: 'five to seven kWp', confidence: 'high' }) }), [id, size.id])
+  await page.evaluate(() => window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Five to seven kWp.' }))
+  const late = await page.evaluate(() => window.__realtime.sent.filter(event => event.type === 'conversation.item.create' && event.item.type === 'function_call_output').map(event => [event.item.call_id, JSON.parse(event.item.output)]))
+  expect(late.map(([id]) => id)).toEqual(['c1', 'c2', 'c3'])
+  expect(late[1][1].error).toMatch(/Replaced by a newer record_answer/)
+  expect(late[2][1].ok).toBe(true)
+  expect(await creates()).toBe(before + 1)
+  await expect(page.locator('.customer-count')).toContainText('1 of')
 })

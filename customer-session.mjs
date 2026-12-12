@@ -1,7 +1,7 @@
 // The realtime session of the homeowner's voice call (customer mode). Kept apart from server.mjs so it can be tested
 // without a server or a key: tests/customer-session.test.mjs checks the rules, the tool schema and the audio settings.
 
-// The voice call of customer mode. The agenda comes from the app; the model leads the conversation,
+// The voice call of customer mode. The server builds the agenda from known item ids; the model leads the conversation,
 // and every answer goes back to the app through a tool call. The app files it only if the homeowner's
 // transcribed words contain it (public/answer-check.mjs), so the rules below are the first of three guards.
 export function customerCallSession(offer, transcription, realtimeModel) {
@@ -19,7 +19,7 @@ export function customerCallSession(offer, transcription, realtimeModel) {
   const text = { type: 'string' }
   const tool = (name, description, properties, required) => ({ type: 'function', name, description, parameters: { type: 'object', properties, required, additionalProperties: false } })
   const speak = german ? 'German (Sie form)' : 'English'
-  const notCaught = german ? '"Ich habe keine Antwort verstanden, können Sie es mir noch einmal sagen?"' : '"I could not catch an answer, could you tell me again?"'
+  const notCaught = german ? '"Das habe ich leider nicht verstanden. Können Sie es bitte noch einmal sagen?"' : '"I could not catch an answer, could you tell me again?"'
   return {
     type: 'realtime',
     model: realtimeModel,
@@ -32,9 +32,9 @@ export function customerCallSession(offer, transcription, realtimeModel) {
       offer.resumed ? 'This call continues an earlier conversation: say a short welcome back, do not repeat the introduction, and continue with the first agenda item.'
         : 'Start with a short hello, say it takes about ten minutes and that "I don\'t know" is always fine, then ask the first item.',
       // Strict answer capture.
-      'STRICT ANSWERS. File an answer only if the homeowner\'s own words contain it. These are NOT answers: "okay", "ok", "hm", "mhm", "ja" or "yes" to a question that is not a yes/no question, silence, filler, noise, a counter-question, or words that do not fit the question. Never assume, never pick an option for them, never complete a half answer yourself.',
+      'STRICT ANSWERS. File an answer only if the homeowner\'s own words contain it. These are NOT answers: "okay", "ok", "hm", "mhm", "ja" or "yes" to a question that is not a yes/no question, silence, filler, noise, a counter-question, words that do not fit the question, or an option they rule out ("not 5 to 7", "ja, ich glaube nicht"). Never assume, never pick an option for them, never complete a half answer yourself.',
       'If you could not catch an answer, say plainly ' + notCaught + ' and ask the item again, naming the choices once. At most two repeats; after that kindly offer to leave it open ("I don\'t know is fine, the consultant checks it on site") and call skip_item if they agree.',
-      'record_answer: item_id; values = the exact option texts from options (one for type Radio, one or more for type Checkbox), or for items without options their answer in their own short words; quote = the homeowner\'s exact words from their last reply that contain the answer, verbatim, in the language they spoke, not translated or paraphrased; confidence = high only if they said it clearly and unambiguously, medium if you interpreted everyday words, low if you are unsure.',
+      'record_answer: item_id; values = the exact option texts from options (one for type Radio, one or more for type Checkbox), or for items without options their answer in their own short words; quote = the homeowner\'s exact words from their last reply that contain the answer, verbatim, in the language they spoke, not translated or paraphrased; confidence = high only if they named it clearly and unambiguously, medium if you interpreted everyday words, low if you are unsure. Only clear, high-confidence answers are filed at once; the app asks you to read anything else back first. Each reply of theirs answers one question unless they clearly answered several.',
       'For numbers, ranges and choices you interpreted (for example "about 8" for a size range, or "next spring" for a timeline), read the answer back in one short sentence and let them confirm before you file it. If the app answers that the answer was not filed, follow its note: ask again, never insist and never file something different.',
       'If they do not know or want to skip, call skip_item and tell them that is fine, the consultant will check it on site. If they do not understand, rephrase the question simply with the everyday example in explain_simply, then ask again.',
       'Photos: ask them to take the photo as described in how_to_ask, then call request_photo. For a meter or a meter cabinet tell them to photograph only and not to touch anything inside. Then wait: the app tells you whether the photo arrived and whether it has to be retaken.',

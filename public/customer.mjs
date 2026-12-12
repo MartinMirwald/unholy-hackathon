@@ -11,111 +11,10 @@
 // the homeowner's own words contain it (answer-check.mjs): "okay", "hm" or a counter-question are not answers.
 
 import { realtimeVoice } from './realtime.mjs'
-import { canonical, checkAnswer, classify, isYesNo, normalize, recentWords, repeatNote, replyCanAnswer } from './answer-check.mjs'
+import { agenda, language, toYou } from './customer-agenda.mjs'
 
-const EXPERT = /photo quality|14a|control box|merg|apply for|cabinet|meter change|scaffold|passage|fuse|date of birth|meter number|both meter|module|details of|pitch|more information|anything else noticeable/i
-// The photos a homeowner can take safely, in a sensible order, each in words they understand.
-const PHOTO_PLAN = [
-  [/^Photos of the roof surfaces/i, 'your roof, taken from the garden or the street so the whole roof side is visible',
-    'Ihr Dach, vom Garten oder von der Straße aus, so dass die ganze Dachseite zu sehen ist'],
-  [/^Photos of the meter cabinet/i, 'your meter cabinet. Open the door if it opens by hand, and please do not touch anything inside',
-    'Ihr Zählerschrank. Öffnen Sie die Tür, wenn sie sich von Hand öffnen lässt, und fassen Sie bitte nichts darin an'],
-  [/^Photo of meter 1\.8\.0/i, 'your electricity meter, close up, so the numbers on the display and the meter number are readable',
-    'Ihr Stromzähler, aus der Nähe, so dass die Zahlen im Display und die Zählernummer lesbar sind'],
-  [/^Photos of the current heating system/i, 'your heating system, the boiler, from the front', 'Ihre Heizung, also den Heizkessel, von vorne'],
-  [/^Heat pump location outdoors/i, 'the place outside where a heat pump could stand, with some of the surroundings',
-    'den Platz draußen, an dem eine Wärmepumpe stehen könnte, mit etwas Umgebung'],
-]
-const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
-const options = item => (item.parts || []).map(part => part.text ?? part.title ?? '').filter(Boolean)
-const language = value => value === 'de' ? 'de' : 'en'
-
-// A consultant's checklist wording, turned towards the person answering: [pattern, English, German, help EN, help DE].
-// The help line is what the assistant says when someone does not understand: simple words and an everyday example.
-const PLAIN = [
-  [/^Desired system size/i, 'Roughly how big should the solar system be', 'Wie groß soll die Solaranlage ungefähr werden',
-    'This is the size of the solar system, in kilowatt peak (kWp). A typical family home has somewhere between 5 and 10.',
-    'Das ist die Größe der Solaranlage, in Kilowatt-Peak (kWp). Ein typisches Einfamilienhaus hat etwa 5 bis 10.'],
-  [/^Competing offer/i, 'Have you already received an offer from another company', 'Haben Sie schon ein Angebot von einer anderen Firma bekommen',
-    'I mean whether another company has already sent you a price offer for this.', 'Ich meine, ob Ihnen schon eine andere Firma ein Preisangebot dafür geschickt hat.'],
-  [/^Other customer wishes/i, 'Is there anything else you would like us to plan for, for example a battery or a wallbox',
-    'Gibt es noch etwas, das wir einplanen sollen, zum Beispiel einen Batteriespeicher oder eine Wallbox',
-    'For example a battery to store solar power, a wallbox to charge an electric car, or anything else you have in mind.',
-    'Zum Beispiel ein Batteriespeicher für den Solarstrom, eine Wallbox zum Laden eines E-Autos, oder etwas anderes, das Sie sich wünschen.'],
-  [/^Ownership/i, 'Do you own the house, and do you live in it yourself', 'Gehört Ihnen das Haus, und wohnen Sie selbst darin',
-    'I mean whether the house belongs to you, and whether you live there yourself or rent it out.',
-    'Ich meine, ob das Haus Ihnen gehört, und ob Sie selbst darin wohnen oder es vermieten.'],
-  [/^Property type|^What type of property/i, 'What kind of building is it', 'Was für ein Gebäude ist es',
-    'For example a detached family house, a semi-detached house or an apartment.', 'Zum Beispiel ein Einfamilienhaus, eine Doppelhaushälfte oder eine Wohnung.'],
-  [/^Annual (electricity )?consumption/i, 'Roughly how much electricity do you use per year, in kWh', 'Wie viel Strom verbrauchen Sie ungefähr im Jahr, in kWh',
-    'It is on your yearly electricity bill, in kilowatt hours. A family of four often uses about 4000.', 'Das steht auf Ihrer Jahresabrechnung, in Kilowattstunden. Eine vierköpfige Familie braucht oft etwa 4000.'],
-  [/^Tile type/i, 'Do you know what kind of roof tiles you have', 'Wissen Sie, welche Dachziegel Sie haben',
-    'The type of roof tiles, for example flat tiles or curved pantiles. If you are not sure, the roof photo later is enough.',
-    'Die Art der Dachziegel, zum Beispiel flache Ziegel oder gewellte Pfannen. Wenn Sie es nicht wissen, reicht später das Foto vom Dach.'],
-  [/^How is hot water supplied/i, 'How do you get your hot water today', 'Wie bekommen Sie heute Ihr warmes Wasser',
-    'For example a hot water tank, often in the basement, or a small device that heats the water only when you turn on the tap.',
-    'Zum Beispiel ein Warmwasserspeicher, oft im Keller, oder ein Durchlauferhitzer, der das Wasser erst beim Aufdrehen erwärmt.'],
-  [/^Year of construction|^Build(ing)? year/i, 'Do you know roughly when the house was built', 'Wissen Sie ungefähr, wann das Haus gebaut wurde',
-    'Just the rough year or decade the house was built, for example the 1980s.', 'Nur ungefähr das Baujahr oder Jahrzehnt, zum Beispiel die 1980er.'],
-  [/^Is there a solar thermal/i, 'Do you have solar thermal panels on the roof, the kind that heat water', 'Haben Sie Solarthermie auf dem Dach, also Kollektoren, die Wasser erwärmen',
-    'These are panels on the roof that heat water, not panels that make electricity.', 'Das sind Kollektoren auf dem Dach, die Wasser erwärmen, keine Module, die Strom machen.'],
-  [/^How far is the heat pump/i, 'Roughly how far is it from where a heat pump could stand outside to the nearest neighbouring building',
-    'Wie weit ist es ungefähr von dem Platz draußen, an dem eine Wärmepumpe stehen könnte, bis zum nächsten Nachbargebäude',
-    'A heat pump stands outside, a bit like an air conditioner. Roughly how many metres is it from there to the next neighbour\'s house?',
-    'Eine Wärmepumpe steht draußen, ähnlich wie ein Klimagerät. Wie viele Meter sind es ungefähr von dort bis zum nächsten Nachbarhaus?'],
-  [/^Existing PV/i, 'Do you already have solar panels, including a small balcony kit', 'Haben Sie schon eine Solaranlage, auch ein kleines Balkonkraftwerk',
-    'Any solar panels that make electricity, including a small plug-in kit on the balcony.', 'Jede Solaranlage, die Strom macht, auch ein kleines Balkonkraftwerk zum Einstecken.'],
-  [/^Meter location/i, 'Where in the house is your electricity meter', 'Wo im Haus ist Ihr Stromzähler',
-    'The meter is the device that counts your electricity, often in the basement, the hallway or a cabinet. For example: in the basement next to the stairs.',
-    'Der Zähler ist das Gerät, das Ihren Strom zählt, oft im Keller, im Flur oder in einem Schrank. Zum Beispiel: im Keller neben der Treppe.'],
-  [/smart energy management/i, 'Would you like the system to manage your energy automatically, for example charge a car when the sun shines',
-    'Möchten Sie, dass die Anlage Ihren Strom automatisch steuert, zum Beispiel das Auto lädt, wenn die Sonne scheint',
-    'This means the system decides by itself when to use the solar power, for example to charge a car or run the heat pump while the sun shines.',
-    'Das heißt, die Anlage entscheidet selbst, wann der Solarstrom genutzt wird, zum Beispiel zum Laden des Autos oder für die Wärmepumpe, wenn die Sonne scheint.'],
-  [/^Is the building listed/i, 'Is your house a listed building, under heritage protection', 'Steht Ihr Haus unter Denkmalschutz',
-    'Some old houses are protected as monuments, so changes to them need a permit.', 'Manche alten Häuser stehen unter Denkmalschutz, dann brauchen Änderungen eine Genehmigung.'],
-  [/^When should the project/i, 'When would you like the work to be done', 'Wann soll die Arbeit ungefähr gemacht werden',
-    'Just roughly when you would like the installation to happen.', 'Nur ungefähr, wann die Installation stattfinden soll.'],
-]
-// German wording of the checklist's options. The filed value is always the English option text.
-const OPTION_DE = {
-  'Yes': 'Ja', 'No': 'Nein', '< 5 kWp': 'unter 5 kWp', 'As much as possible': 'So viel wie möglich', 'As soon as possible': 'So bald wie möglich',
-  'In 2-3 months': 'In 2-3 Monaten', 'In 4-6 months': 'In 4-6 Monaten', 'In 6-12 months': 'In 6-12 Monaten',
-  'Owner and primary residence': 'Eigentümer und selbst bewohnt', 'Owner only': 'Eigentümer, aber nicht selbst bewohnt', 'Not the owner': 'Nicht Eigentümer',
-  'Beaver tail': 'Biberschwanz', 'Flat tile': 'Flachziegel', 'Pantile': 'Hohlpfanne', 'Frankfurt pan tile': 'Frankfurter Pfanne', 'Other': 'Andere',
-  'Hot water storage tank': 'Warmwasserspeicher', 'Instantaneous water heater': 'Durchlauferhitzer',
-  'Detached (> 50 m)': 'Frei stehend (über 50 m)', '< 5 m': 'unter 5 m',
-  'Single-family house': 'Einfamilienhaus', 'Multi-family house': 'Mehrfamilienhaus', 'Semi-detached house': 'Doppelhaushälfte', 'Apartment': 'Wohnung', 'Barn': 'Scheune',
-}
-// Everyday words that point at one option. A hint is never filed directly: it is read back first.
-const SYNONYMS = {
-  'As soon as possible': ['asap', 'as soon as', 'right away', 'immediately', 'sofort', 'so schnell', 'so bald', 'möglichst bald', 'schnellstmöglich'],
-  'As much as possible': ['as much as', 'as big as', 'as large as', 'maximum', 'so viel wie', 'so groß wie', 'möglichst groß', 'möglichst viel', 'maximal'],
-  'Hot water storage tank': ['tank', 'storage', 'speicher'],
-  'Instantaneous water heater': ['instant', 'tankless', 'on demand', 'durchlauf'],
-  'Single-family house': ['detached house', 'einfamilien', 'freistehend'],
-  'Semi-detached house': ['semi', 'doppelhaus'],
-  'Multi-family house': ['apartment building', 'mehrfamilien'],
-  'Apartment': ['flat', 'eigentumswohnung'],
-  'Detached (> 50 m)': ['no neighbours', 'no neighbors', 'keine nachbarn', 'alleinstehend', 'allein stehend'],
-}
-const plain = title => PLAIN.find(([pattern]) => pattern.test(title))
-const toYou = (title, lang = 'en') => plain(title)?.[lang === 'de' ? 2 : 1] || title.replace(/^Does the customer want/i, 'Would you like').replace(/the customer's|customer's/gi, 'your').replace(/the customer/gi, 'you').replace(/^Is the building/i, 'Is your building')
-
-/** What the homeowner is asked, in order: questions first, then a handful of photos. Twin questions once. */
-export function agenda(result, lang = 'en') {
-  lang = language(lang)
-  const seen = new Set()
-  const once = item => !seen.has(item.title) && seen.add(item.title)
-  const questions = result.items.filter(item => ['Radio', 'Checkbox', 'Freetext'].includes(item.type) && !EXPERT.test(item.title) && once(item))
-  const photos = PHOTO_PLAN.map(([pattern, en, de]) => { const item = result.items.find(entry => entry.type === 'Image' && pattern.test(entry.title)); return item && { ...item, words: lang === 'de' ? de : en } }).filter(Boolean)
-  return [...questions.map(item => {
-    const list = options(item)
-    const ask = toYou(item.title, lang)
-    return { kind: 'question', id: item.id, title: item.title, type: item.type, options: list, labels: list.map(option => lang === 'de' ? OPTION_DE[option] || option : option),
-      ask: /\?$/.test(ask) ? ask : ask + '?', help: plain(item.title)?.[lang === 'de' ? 4 : 3] || '' }
-  }), ...photos.map(item => ({ kind: 'photo', id: item.id, title: item.title, words: item.words, options: [], labels: [] }))]
-}
+export { agenda }
+import { checkAnswer, classify, judgeReply, readReply, recentWords, repeatNote } from './answer-check.mjs'
 
 // ---- Words of the homeowner screens, in English and German. ----
 const quote = (lang, text) => lang === 'de' ? '„' + text + '“' : '“' + text + '”'
@@ -144,20 +43,20 @@ const UI = {
     notCaught: 'I could not catch an answer, could you tell me again? ', tapChoice: ' You can tap one of the choices below.',
     offerSkip: ' If you are not sure, that is completely fine: tap “I don’t know” and your consultant checks it on site.',
     sideQuestion: 'Good question. Your consultant will answer that at the visit. ',
-    confirm: label => 'Just to check: ' + label + '. Is that right?', corrected: 'Okay, thank you for correcting me. ',
+    confirm: label => 'Just to check: ' + label + '. Is that right?', which: list => 'Just to check, is that ' + list + '? Tap the one that fits.', corrected: 'Okay, thank you for correcting me. ',
     thanks: 'Thanks. ', noted: 'Thanks, noted. ', photoHint: 'Tap “Take photo” below, or “Skip” if you cannot take it right now.',
     photoFail: 'That file could not be opened. Please try again with the camera.', photoRetake: problem => 'Thank you. One thing: ' + problem + '. Could you take it once more? If it is not possible, tap “Skip”.',
     photoGood: 'Perfect, thank you. ', skipped: 'No problem, your consultant will take care of it. ',
   },
   de: {
     introTitle: 'So funktioniert es', introLead: (q, p) => q + ' kurze Fragen und ' + p + ' Fotos, etwa zehn Minuten.',
-    steps: [['message-circle', 'Mit dem Assistenten sprechen', 'Ein ganz normales Gespräch. Fragen Sie alles zu den Fragen, per Sprache oder per Text.'],
+    steps: [['message-circle', 'Mit dem Assistenten sprechen', 'Ein ganz normales Gespräch, per Sprache oder per Text. Fragen Sie ruhig nach, wenn etwas unklar ist.'],
       ['camera', 'Fotos direkt hier teilen', 'Der Assistent prüft jedes Foto und sagt Ihnen, wenn eines noch einmal nötig ist.'],
-      ['send', 'Prüfen und an Ihren Installateur senden', 'Sie sehen Ihre Antworten, dann sendet ein Tipp alles ab.']],
+      ['send', 'Prüfen und an Ihren Installateur senden', 'Sie sehen Ihre Antworten, und mit einem Tippen senden Sie alles ab.']],
     savedNote: 'Alles wird laufend gespeichert. Sie können jederzeit pausieren.', begin: 'Los geht’s', languageLabel: 'Sprache',
     stepNames: ['Gespräch', 'Fotos', 'Senden'], progress: 'Fortschritt', saved: 'Wird automatisch gespeichert', count: (d, n) => d + ' von ' + n + ' erledigt',
     talk: 'Lieber sprechen', endCall: 'Auflegen', voiceOn: 'Ton an', voiceOff: 'Ton aus', onCall: 'Im Gespräch. Sprechen Sie einfach, ich höre zu.', connecting: 'Verbindung wird aufgebaut…',
-    heard: 'Ich habe verstanden', notRight: 'Nicht richtig? Sagen Sie es einfach noch einmal.', dropped: 'Die Verbindung ist abgebrochen. Ihre Antworten sind gespeichert.', reconnect: 'Neu verbinden',
+    heard: 'Ich habe gehört', notRight: 'Nicht richtig? Sagen Sie es einfach noch einmal.', dropped: 'Die Verbindung ist abgebrochen. Ihre Antworten sind gespeichert.', reconnect: 'Neu verbinden',
     takePhoto: 'Foto aufnehmen', skip: 'Überspringen', placeholder: 'Ihre Antwort eingeben', answerLabel: 'Ihre Antwort', speak: 'Antwort sprechen', send: 'Senden',
     dontKnow: 'Ich weiß es nicht', confirmYes: 'Ja, stimmt', confirmNo: 'Nein', sendInstaller: 'An meinen Installateur senden', review: 'Ihre Antworten', open: 'offen, wird vor Ort geprüft', photoAdded: 'Foto hinzugefügt',
     sentTitle: 'Gesendet. Vielen Dank!', sentText: open => 'Ihr Installateur hat Ihre Antworten und Fotos. ' + (open ? (open === 1 ? 'Ein offener Punkt wird' : open + ' offene Punkte werden') + ' vor Ort geprüft.' : 'Nichts ist offen.'),
@@ -166,14 +65,14 @@ const UI = {
     tapScreen: 'Tippen Sie einmal auf den Bildschirm, damit Sie den Assistenten hören.', droppedTyping: 'Die Verbindung ist abgebrochen. Ihre Antworten sind gespeichert. Tippen Sie auf „Neu verbinden“ oder schreiben Sie weiter.',
     hello: (name, q, p) => 'Hallo' + (name ? ' ' + name : '') + '! Ich helfe Ihnen, den Besuch Ihres Installateurs vorzubereiten. ' + q + ' kurze Fragen und ' + p + ' Fotos, etwa zehn Minuten. Wenn Sie etwas nicht wissen, sagen Sie es einfach. ',
     allDone: 'Das war alles. Vielen Dank! Tippen Sie auf „An meinen Installateur senden“, dann hat Ihr Berater alles.',
-    photoAsk: words => 'Jetzt bitte ein Foto: ' + words + '. Tippen Sie auf „Foto aufnehmen“, wenn Sie so weit sind.',
-    explain: 'Kein Problem. ', asking: 'Ich frage: ', choices: list => ' Zur Auswahl stehen: ' + list + '. Tippen Sie auf das, was am besten passt, oder auf „Ich weiß es nicht“.', ownWords: ' Eine kurze Antwort in Ihren eigenen Worten reicht.',
+    photoAsk: words => 'Jetzt bitte ' + words + '. Tippen Sie auf „Foto aufnehmen“, wenn Sie so weit sind.',
+    explain: 'Kein Problem. ', asking: 'Ich frage: ', choices: list => ' Zur Auswahl stehen: ' + list + '. Tippen Sie auf das Passende oder auf „Ich weiß es nicht“.', ownWords: ' Eine kurze Antwort in Ihren eigenen Worten reicht.',
     unknown: 'Kein Problem, Ihr Berater prüft das vor Ort. ',
-    notCaught: 'Ich habe keine Antwort verstanden, können Sie es mir noch einmal sagen? ', tapChoice: ' Sie können auch unten eine Auswahl antippen.',
+    notCaught: 'Das habe ich leider nicht verstanden. Können Sie es bitte noch einmal sagen? ', tapChoice: ' Sie können auch unten eine Auswahl antippen.',
     offerSkip: ' Wenn Sie unsicher sind, ist das völlig in Ordnung: Tippen Sie auf „Ich weiß es nicht“, dann prüft Ihr Berater das vor Ort.',
     sideQuestion: 'Gute Frage. Das beantwortet Ihnen Ihr Berater beim Termin. ',
-    confirm: label => 'Nur zur Sicherheit: ' + label + '. Stimmt das?', corrected: 'Gut, danke für die Korrektur. ',
-    thanks: 'Danke. ', noted: 'Danke, notiert. ', photoHint: 'Tippen Sie unten auf „Foto aufnehmen“, oder auf „Überspringen“, wenn es gerade nicht geht.',
+    confirm: label => 'Nur zur Sicherheit: ' + label + '. Stimmt das?', which: list => 'Nur zur Sicherheit: Meinen Sie ' + list + '? Tippen Sie auf das Passende.', corrected: 'Gut, danke für die Korrektur. ',
+    thanks: 'Danke. ', noted: 'Danke, notiert. ', photoHint: 'Tippen Sie unten auf „Foto aufnehmen“ oder auf „Überspringen“, wenn es gerade nicht geht.',
     photoFail: 'Die Datei ließ sich nicht öffnen. Bitte versuchen Sie es noch einmal mit der Kamera.', photoRetake: problem => 'Danke. Eine Sache: ' + problem + '. Können Sie es noch einmal aufnehmen? Wenn das nicht geht, tippen Sie auf „Überspringen“.',
     photoGood: 'Super, danke. ', skipped: 'Kein Problem, darum kümmert sich Ihr Berater. ',
   },
@@ -192,77 +91,30 @@ const ask = (item, lang = 'en') => {
 const labelsOf = item => item.labels?.length === item.options.length ? item.labels : item.options
 const labelFor = (item, value) => labelsOf(item)[item.options.indexOf(value)] ?? value
 
-// ---- Reading one typed (or browser-recognised) reply without a model. ----
-const UNIT = { kwp: /\bkwp?\b|kilowatt/, month: /\bmonths?\b|\bmonat/, m: /\b\d+\s*m\b|\bmeters?\b|\bmetres?\b|\bmeter\b/ }
-function range(option) {
-  const unit = /kwp/i.test(option) ? 'kwp' : /month/i.test(option) ? 'month' : /\bm\b|\d\s*m\)?$/i.test(option) ? 'm' : null
-  if (!unit) return null
-  let match
-  if ((match = option.match(/<\s*(\d+)/))) return { unit, min: -Infinity, max: +match[1], open: true }
-  if ((match = option.match(/>\s*(\d+)/))) return { unit, min: +match[1], max: Infinity, open: true }
-  if ((match = option.match(/(\d+)\s*-\s*(\d+)/))) return { unit, min: +match[1], max: +match[2] }
-  return null
-}
-const inRange = (r, n) => r.open ? (r.max === Infinity ? n > r.min : n < r.max) : n >= r.min && n <= r.max
-const has = (text, phrase) => (' ' + text + ' ').includes(' ' + phrase + ' ')
-// Common words that say nothing about which option is meant.
-const STOP = new Set(['über', 'unter', 'aber', 'nicht', 'oder', 'sehr', 'etwa', 'ungefähr', 'with', 'than', 'more', 'less', 'only', 'about', 'house', 'haus'])
-const hintWords = text => normalize(text).split(' ').flatMap(word => /\d/.test(word) ? (/\d-\d/.test(word) ? [word] : []) : word.split('-')).filter(word => (word.length > 3 && !STOP.has(word)) || /\d-\d/.test(word))
-
-/** Which options a reply names: { values, sure } where sure means named in full, otherwise read back first. */
-export function matchOptions(focus, message) {
-  const text = normalize(message)
-  const labels = labelsOf(focus)
-  const forms = focus.options.map((option, index) => [option, normalize(option), normalize(labels[index])])
-  // An exact option (a tapped chip) wins, then an option named in full.
-  const exact = forms.filter(([, en, local]) => text === en || text === local).map(([option]) => option)
-  if (exact.length) return { values: exact, sure: true }
-  const named = forms.filter(([, en, local]) => [en, local].some(form => form.length >= 6 && has(text, form))).map(([option]) => option)
-  if (named.length) return { values: named, sure: true }
-  // A distinctive word or everyday synonym of exactly one option, or a number with its unit inside one option's range.
-  const hint = option => [...hintWords(option), ...hintWords(labelFor(focus, option)), ...(SYNONYMS[option] || []).map(normalize)]
-  const all = focus.options.map(hint)
-  const hinted = focus.options.filter((option, index) => all[index].some(word => (word.includes(' ') ? has(text, word) : (' ' + text).includes(' ' + word)) && all.filter(other => other.includes(word)).length === 1))
-  const numbers = (text.match(/(?:^|\s)(\d+(?:\.\d+)?)(?=\s|$|[a-z])/g) || []).map(Number)
-  const ranged = numbers.length === 1 ? focus.options.filter(option => { const r = range(option); return r && UNIT[r.unit].test(text) && inRange(r, numbers[0]) }) : []
-  const values = [...new Set([...hinted, ...ranged])]
-  return { values, sure: false }
-}
+// ---- Reading one typed (or browser-recognised) reply without a model: answer-check.mjs decides, this words it. ----
+const labelList = (item, values, lang) => values.map(value => quote(lang, labelFor(item, value))).join(lang === 'de' ? ' oder ' : ' or ')
 
 /** Local stand-in for the model: understand one reply, then word the next sentence. Strict: unclear means ask again. */
 export function localTurn({ focus, next, message, lang = 'en', confirm = null, repeats = 0 }) {
   lang = language(lang)
   const L = words(lang)
-  const kind = classify(message)
   const again = () => repeats >= 1 ? L.offerSkip : ''
   const notCaught = () => ({ intent: 'clarify', values: [], say: L.notCaught + ask(focus, lang) + (focus.options.length ? (repeats === 0 ? L.choices(labelsOf(focus).join(', ')) : L.tapChoice) : '') + again() })
   const answer = values => ({ intent: 'answer', values, say: (focus.options.length ? L.thanks : L.noted) + ask(next, lang) })
-  // A read-back is waiting: yes files it, no asks again, anything else is read as a new answer.
+  // A read-back is waiting: a clear yes files it, a no asks again, anything else is read as a new answer.
   if (confirm?.values?.length) {
+    const kind = classify(message)
     if (kind === 'affirm') return answer(confirm.values)
-    if (kind === 'negate') return { intent: 'clarify', values: [], say: L.corrected + ask(focus, lang) }
+    if (kind === 'negate' || kind === 'mixed') return { intent: 'clarify', values: [], say: L.corrected + ask(focus, lang) }
   }
-  if (kind === 'explain') return { intent: 'clarify', values: [], say: L.explain + (focus.help ? focus.help + ' ' : '') + L.asking + ask(focus, lang) + (focus.options.length ? L.choices(labelsOf(focus).join(', ')) : L.ownWords) }
-  if (kind === 'unknown') return { intent: 'unknown', values: [], say: L.unknown + ask(next, lang) }
-  if (kind === 'question') return { intent: 'smalltalk', values: [], say: L.sideQuestion + ask(focus, lang) }
-  if (focus.options.length) {
-    if (isYesNo(focus)) {
-      const text = normalize(message)
-      const yes = kind === 'affirm' || (kind === 'content' && /^(yes|yeah|yep|sure|of course|ja|jawohl|klar|genau|natürlich|gerne)\b/.test(text))
-      const no = kind === 'negate' || (kind === 'content' && /^(no|nope|nah|nein|nee|nö|not really|nicht wirklich)\b/.test(text))
-      const exact = matchOptions(focus, message)
-      if (exact.sure && exact.values.length === 1) return answer(exact.values)
-      if (yes !== no) return answer([yes ? 'Yes' : 'No'])
-      return notCaught()
-    }
-    if (kind !== 'content') return notCaught()
-    const { values, sure } = matchOptions(focus, message)
-    if (!values.length || (focus.type === 'Radio' && values.length > 1)) return notCaught()
-    if (sure) return answer(values)
-    return { intent: 'confirm', values, say: L.confirm(values.map(value => quote(lang, labelFor(focus, value))).join(', ')) }
-  }
-  // A free answer: real words, or a plain "no" / "nothing" (that is informative here). "Okay" or "yes" alone is not.
-  if (kind === 'content' || kind === 'negate') return answer([String(message).trim()])
+  const read = readReply(focus, message)
+  if (read.intent === 'explain') return { intent: 'clarify', values: [], say: L.explain + (focus.help ? focus.help + ' ' : '') + L.asking + ask(focus, lang) + (focus.options.length ? L.choices(labelsOf(focus).join(', ')) : L.ownWords) }
+  if (read.intent === 'unknown') return { intent: 'unknown', values: [], say: L.unknown + ask(next, lang) }
+  if (read.intent === 'question') return { intent: 'smalltalk', values: [], say: L.sideQuestion + ask(focus, lang) }
+  if (read.intent === 'answer') return answer(read.values)
+  if (read.intent === 'confirm') return { intent: 'confirm', values: read.values, say: L.confirm(labelList(focus, read.values, lang)) }
+  // A number on the border of two options: name both and let them choose.
+  if (read.reason === 'ambiguous' && read.choices?.length) return { intent: 'clarify', values: [], choices: read.choices, say: L.which(labelList(focus, read.choices, lang)) }
   return notCaught()
 }
 
@@ -338,21 +190,26 @@ async function reply(ctx, message) {
   const confirm = customer.confirm?.id === focus.id ? customer.confirm : null
   const repeats = customer.repeats[focus.id] || 0
   const local = localTurn({ focus, next, message, lang, confirm, repeats })
-  let turn
-  // A yes or no to a read-back is settled here; everything else may go to the model.
-  if (confirm && ['affirm', 'negate'].includes(classify(message))) turn = local
-  else {
+  const L = words(lang)
+  let turn = local
+  // A yes or no to a read-back is settled here; everything else may go to the model for wording.
+  if (!(confirm && ['affirm', 'negate', 'mixed'].includes(classify(message)))) {
     customer.thinking = true; ctx.render()
-    try {
-      turn = await ctx.request('/api/customer-turn', { focus, next, message, lang, repeats, history: customer.messages.slice(-7, -1).map(({ from, text }) => ({ from, text })), customer: state.name })
-    } catch { turn = local }
+    let model = null
+    try { model = await ctx.request('/api/customer-turn', { focus, next, message, lang, repeats, history: customer.messages.slice(-7, -1).map(({ from, text }) => ({ from, text })), customer: state.name }) } catch {}
     customer.thinking = false
+    if (model && typeof model === 'object') {
+      const modelSay = typeof model.say === 'string' ? model.say.trim().slice(0, 600) : ''
+      // The safety net: the model may word the reply, but only the homeowner's own words decide what is filed.
+      const judged = judgeReply(focus, message, Array.isArray(model.values) ? model.values : [])
+      if (judged.intent === 'answer') turn = { intent: 'answer', values: judged.values, say: model.intent === 'answer' && modelSay ? modelSay : (focus.options.length ? L.thanks : L.noted) + ask(next, lang) }
+      else if (judged.intent === 'confirm') turn = { intent: 'confirm', values: judged.values, say: L.confirm(labelList(focus, judged.values, lang)) }
+      else if (judged.intent === 'unknown') turn = { intent: 'unknown', values: [], say: model.intent === 'unknown' && modelSay ? modelSay : local.say }
+      else if (local.intent === 'answer' || local.intent === 'confirm') turn = { intent: 'confirm', values: local.values, say: L.confirm(labelList(focus, local.values, lang)) }
+      else if (['clarify', 'smalltalk'].includes(model.intent) && modelSay && !local.choices) turn = { intent: 'clarify', values: [], say: modelSay }
+    }
   }
-  const clean = list => focus.options.length ? canonical(focus, list || []) : (list || []).map(String).map(text => text.trim()).filter(Boolean)
-  let values = clean(Array.isArray(turn.values) ? turn.values : [])
-  // The safety net: whatever the model decided, an answer needs words of the homeowner that hold it.
-  if (turn !== local && ['answer', 'confirm'].includes(turn.intent) && (!values.length || (focus.type === 'Radio' && values.length > 1) || !replyCanAnswer(focus, message, values))) turn = local
-  if (turn === local) values = clean(local.values)
+  const values = (turn.values || []).map(String).filter(Boolean)
   if (turn.intent === 'answer' && values.length) {
     // The answer is filed as a fact that points at the homeowner's own sentence: that is the evidence.
     file(state, focus, values, confirm && classify(message) === 'affirm' ? confirm.segment : segment)
@@ -364,7 +221,7 @@ async function reply(ctx, message) {
   } else {
     customer.confirm = null
     customer.repeats[focus.id] = repeats + 1
-    if (turn !== local && repeats >= 1 && !/consultant|berater/i.test(String(turn.say))) turn = { ...turn, say: String(turn.say || '') + words(lang).offerSkip }
+    if (turn !== local && repeats >= 1 && !/consultant|berater/i.test(String(turn.say))) turn = { ...turn, say: String(turn.say || '') + L.offerSkip }
   }
   say(ctx, String(turn.say || ask(list.find(item => item.id === customer.focus), lang)))
   ctx.save(); ctx.render()
@@ -425,15 +282,17 @@ async function startCall(ctx) {
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }) }
   catch { return ctx.notify(L.needMic) }
   window.speechSynthesis?.cancel(); customer.voice = false
-  customer.calling = 'connecting'; customer.dropped = false; customer.heardLine = ''; ctx.render()
+  // A read-back from before the call (or a dropped call) is not carried over: the new call asks again.
+  customer.calling = 'connecting'; customer.dropped = false; customer.heardLine = ''; customer.confirm = null; ctx.render()
   const list = open(state, agenda(ctx.result(), customer.lang))
   const resumed = customer.answered.length + customer.skipped.length > 0 || Boolean(customer.calls)
   customer.calls = (customer.calls || 0) + 1
   // Only what the homeowner says during this call counts as evidence for this call's answers.
-  call = { stream, since: state.segments.length, used: {}, waiting: [], partial: '', ended: false }
+  call = { stream, since: state.segments.length, used: {}, waiting: [], seen: new Set(), assistant: '', partial: '', ended: false }
   call.voice = realtimeVoice({
     stream, language: customer.lang, visitId: state.id, speaks: true,
-    extra: { mode: 'customer', customer: state.name, resumed, agenda: list.map(item => ({ id: item.id, kind: item.kind, title: item.title, type: item.type, options: item.options, labels: item.labels, question: item.ask, help: item.help, words: item.words })) },
+    // The server builds the agenda's wording itself from these ids; the titles are only for reading the request.
+    extra: { mode: 'customer', customer: state.name, resumed, agenda: list.map(item => ({ id: item.id, title: item.title })) },
     onEvent: event => callEvent(ctx, event),
     onClose: () => {
       const ended = call?.ended
@@ -489,14 +348,14 @@ function callEvent(ctx, event) {
   } else if (event.type === 'conversation.item.input_audio_transcription.failed') { call.partial = ''; customer.heardLine = ''; settleWaiting(ctx); ctx.render() }
   else if (event.type === 'response.output_audio_transcript.done') {
     const text = String(event.transcript || '').trim()
-    if (text) { customer.messages.push({ from: 'copilot', text }); state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text }]; ctx.save(); ctx.render() }
+    if (text) { call.assistant = text; customer.messages.push({ from: 'copilot', text }); state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text }]; ctx.save(); ctx.render() }
   } else if (event.type === 'response.function_call_arguments.done') tool(ctx, event)
   else if (event.type === 'error') console.warn('Live voice:', event.error?.message || event.error?.code || 'error')
 }
 
-function respond(ctx, event, output) {
+function respond(ctx, event, output, speak = true) {
   call?.voice.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: JSON.stringify(output) } })
-  call?.voice.send({ type: 'response.create' })
+  if (speak) call?.voice.send({ type: 'response.create' })
   ctx.save(); ctx.render()
 }
 
@@ -517,17 +376,26 @@ function record(ctx, event, input, waited = false) {
   if (!call || !item) return
   const pool = recentWords(customer.messages, { since: call.since, used: call.used, itemId: item.id })
   const pending = customer.confirm?.id === item.id ? { item_id: item.id, values: customer.confirm.values } : null
-  const check = checkAnswer({ item, values: input.values ?? input.value, quote: input.quote, confidence: input.confidence, transcripts: pool.map(entry => entry.text), pending })
+  const check = checkAnswer({ item, values: input.values, quote: input.quote, confidence: input.confidence, transcripts: pool, assistant: call.assistant, pending })
   if (!check.ok && ['not_heard', 'no_words'].includes(check.code) && !waited) {
+    // Only one waiting answer per item: an older one is closed quietly, so the assistant does not speak twice.
+    for (const old of call.waiting.filter(entry => entry.input.item_id === item.id)) {
+      clearTimeout(old.timer)
+      respond(ctx, old.event, { ok: false, filed: false, item_id: item.id, error: 'Replaced by a newer record_answer for this item.' }, false)
+    }
+    call.waiting = call.waiting.filter(entry => entry.input.item_id !== item.id)
     const waiter = { event, input }
     waiter.timer = setTimeout(() => { if (!call) return; call.waiting = call.waiting.filter(entry => entry !== waiter); record(ctx, event, input, true) }, WAIT_MS)
     call.waiting.push(waiter)
     return
   }
   if (check.ok) {
-    const segment = pending && classify(input.quote) === 'affirm' ? customer.confirm.segment : pool[check.index].segment
-    call.used[pool[check.index].segment] = item.id
-    file(state, item, check.values, segment, String(input.confidence).toLowerCase() === 'high' || pending ? .9 : .8)
+    const evidence = pool[check.index]
+    const confirmed = pending && classify(evidence.text) === 'affirm'
+    const segment = confirmed ? customer.confirm.segment : evidence.segment
+    // These words now belong to this item: they cannot be quoted again for another question.
+    call.used[evidence.segment] = [...(call.used[evidence.segment] || []), { item: item.id, positions: check.positions }]
+    file(state, item, check.values, segment, confirmed ? .9 : .85)
     return respond(ctx, event, { ok: true, filed: { item_id: item.id, values: check.values }, next: brief(advance(ctx)), open: open(state, list).length })
   }
   if (check.code === 'confirm') {
@@ -542,8 +410,12 @@ function tool(ctx, event) {
   const state = ctx.state()
   const customer = state.customer
   const list = agenda(ctx.result(), customer.lang)
+  // Each tool call is answered once, even if its event arrives twice.
+  if (!call || call.seen.has(event.call_id)) return
+  call.seen.add(event.call_id)
   let input = {}
   try { input = JSON.parse(event.arguments || '{}') } catch {}
+  if (!input || typeof input !== 'object') input = {}
   const item = list.find(entry => entry.id === input.item_id)
   if (event.name === 'finish') { customer.callDone = true; setTimeout(() => endCall(), 9000); return respond(ctx, event, { ok: true }) }
   if (!item) return respond(ctx, event, { ok: false, error: 'Unknown item_id. Use an item_id from the agenda.', next: brief(open(state, list)[0] || null) })
@@ -673,7 +545,7 @@ export async function customerAction(kind, button, ctx) {
   if (kind === 'customer-finish') { customer.finished = true; state.done = true; window.speechSynthesis?.cancel(); endCall(); ctx.save(); ctx.render() }
   if (kind === 'customer-open') ctx.navigate('checklist')
   if (kind === 'customer-resume') { ctx.navigate('customer'); return true }
-  if (kind === 'customer-back') { window.speechSynthesis?.cancel(); endCall(); ctx.save(); ctx.notify(customer.finished ? L.sentNote : L.paused); ctx.navigate('home') }
+  if (kind === 'customer-back') { window.speechSynthesis?.cancel(); endCall(); customer.confirm = null; ctx.save(); ctx.notify(customer.finished ? L.sentNote : L.paused); ctx.navigate('home') }
   return true
 }
 
