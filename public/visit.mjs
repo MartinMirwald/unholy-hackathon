@@ -92,8 +92,12 @@ function offlineTranscript(segments) {
       /\b(?:wir parken|wallbox soll)\b[^.!?]*\b(?:garage|einfahrt|carport|straße)\b/.test(t)) {
       add('wallboxLocation', segment.text, .9)
     }
-    if (/\b(?:no|not have any|never had)\s+(?:existing\s+)?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'No', .9)
-    else if (/\b(?:already have|there (?:are|is) (?:some |an? )?existing)\s+(?:some |an? )?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'Yes', .9)
+    const previous = segments[index - 1]
+    const answeringPV = previous?.speaker === 'Copilot' && previous.reference === 'Existing PV system (incl. balcony solar)'
+    if (/\b(?:no|not have any|never had)\s+(?:existing\s+)?(?:solar panels?|(?:pv|photovoltaic) (?:system|panels?)|balcony solar)\b/.test(t) ||
+        (answeringPV && /^no\b/.test(t))) add('existingPV', 'No', .9)
+    else if (/\b(?:already have|there (?:are|is) (?:some |an? )?existing)\s+(?:some |an? )?(?:solar panels?|(?:pv|photovoltaic) (?:system|panels?)|balcony solar)\b/.test(t) ||
+        (answeringPV && /^yes\b/.test(t))) add('existingPV', 'Yes', .9)
     const annual = t.match(/([0-9][0-9,. ]{2,7})\s*kwh\b/)
     if (annual && /last year|annual|per year|a year/.test(t)) add('annual', annual[1].replace(/\D/g, ''), .95)
     if (/twenty-seven hundred kilowatt hours/.test(t)) add('annual', '2700', .85)
@@ -103,7 +107,9 @@ function offlineTranscript(segments) {
       t.match(/\bdachneigung\s*(?:beträgt|ist|von|:)?\s*(\d{1,2})\s*(?:grad|°)/)
     if (pitch) add('pitch', pitch[1] + '°', .95)
     if (/instantaneous (?:water )?heater|on-demand water heater/.test(t)) add('hotWater', 'Instantaneous water heater')
-    if (/\bhot water (?:storage )?tank\b/.test(t) && !/\b(?:no|without|need|new)\b[^.]*hot water (?:storage )?tank/.test(t)) add('hotWater', 'Hot water storage tank')
+    const answeringHotWater = previous?.speaker === 'Copilot' && previous.reference === 'How is hot water supplied?'
+    if ((/\bhot water (?:storage )?tank\b/.test(t) && !/\b(?:no|without|need|new)\b[^.]*hot water (?:storage )?tank/.test(t)) ||
+        (answeringHotWater && /^(?:with |we use )?(?:a |the )?storage tank[.!]?$/.test(t))) add('hotWater', 'Hot water storage tank')
     if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
     const timeline = t.match(/\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/)
     if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
@@ -257,23 +263,19 @@ export function visitQuestions(result, { photos, segments, language, asked, incl
   const hasPhoto = (...roles) => photos.some(photo => roles.includes(photo.role))
   const heatPump = hasPhoto('heating') || /\b(?:heat pump|wärmepumpe)\b/i.test(scope)
   const solar = hasPhoto('roof', 'tile') || /\b(?:solar|pv|photovoltaik)\b/i.test(scope)
-  const electricCar = result.facts.wallbox.value !== 'No' &&
-    (result.facts.wallbox.value === 'Yes' || /\b(?:electric car|wall\s?box|e-auto|elektroauto)\b/i.test(scope))
   const missing = title => result.items.some(item => item.title === title && item.status === 'missing')
   const questions = [
-    ['timeline', result.actions.some(item => item.id === 'timeline'),
+    ['timeline', 'When should the project be carried out?', result.actions.some(item => item.id === 'timeline'),
       'When would you like the installation completed?', 'Wann soll die Anlage fertig installiert sein?'],
-    ['wallbox-location', electricCar && !result.facts.wallboxLocation,
-      'Where do you usually park the car you would charge?', 'Wo parken Sie normalerweise das Auto, das Sie laden möchten?'],
-    ['hot-water', heatPump && !result.facts.hotWater.value,
-      'How do you currently heat your hot water?', 'Wie wird Ihr Warmwasser aktuell erzeugt?'],
-    ['pitch', solar && !result.facts.pitch.value,
-      'Do you have a building plan or measurement that shows the roof pitch?', 'Steht die Dachneigung in einem Bauplan oder haben Sie einen Messwert?'],
-    ['existing-pv', solar && missing('Existing PV system (incl. balcony solar)'),
-      'Do you already have solar panels, including a plug-in balcony system?', 'Haben Sie bereits Solarmodule, auch ein Balkonkraftwerk?'],
+    ['hot-water', 'How is hot water supplied?', heatPump && !result.facts.hotWater.value,
+      'Is your hot water supplied by a storage tank, an instantaneous water heater, or another system?', 'Kommt Ihr Warmwasser aus einem Speicher, einem Durchlauferhitzer oder einem anderen System?'],
+    ['pitch', 'Roof pitch', solar && !result.facts.pitch.value,
+      'What roof pitch in degrees is shown on the building plan or was measured on site?', 'Welche Dachneigung in Grad steht im Bauplan oder wurde vor Ort gemessen?'],
+    ['existing-pv', 'Existing PV system (incl. balcony solar)', solar,
+      'Is there already a photovoltaic system at this property, including a plug-in balcony system?', 'Ist an diesem Gebäude bereits eine Photovoltaikanlage oder ein Balkonkraftwerk installiert?'],
   ]
-  return questions.filter(([id, eligible]) => eligible && (includeAsked || !asked.has(id)))
-    .map(([id, , en, de]) => ({ id, text: language === 'de' ? de : en }))
+  return questions.filter(([id, field, eligible]) => eligible && missing(field) && (includeAsked || !asked.has(id)))
+    .map(([id, field, , en, de]) => ({ id, field, text: language === 'de' ? de : en }))
 }
 
 const handWritten = [
