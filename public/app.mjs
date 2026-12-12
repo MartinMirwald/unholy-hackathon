@@ -1,6 +1,6 @@
 import { parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
-import { photoReviewReason, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
+import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
 
 const $ = selector => document.querySelector(selector)
@@ -297,7 +297,26 @@ function showPhotoDetail(id) {
     slots.map(field => '<option value="' + field.id + '"' + (field.id === (suggestions[0] || image.slots?.[0]) ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') + '</select></label>' +
     '<label class="field inline"><input type="checkbox" name="confirmed" required>I can see the requested subject and read the details required by this slot.</label>' +
     '<div class="dialog-actions"><button class="btn primary" type="submit">Confirm and assign</button>' +
-    action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>')
+    action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>' +
+    photoReadingsForm(image))
+}
+
+// Fuse type, board material and the 1.8.0 reading suggested by the photo model. They stay out of the
+// checklist rules until the consultant confirms them here; uncertain values are not pre-filled.
+function photoReadingsForm(image) {
+  const suggestions = photoReadingSuggestions(image)
+  if (!suggestions.length) return ''
+  const confirmed = confirmedPhotoReadings(image)
+  const control = item => photoReadingChoices[item.key]
+    ? '<select name="' + item.key + '"><option value="">Not confirmed</option>' + photoReadingChoices[item.key].map(choice => '<option' + (choice === item.prefill ? ' selected' : '') + '>' + escape(choice) + '</option>').join('') + '</select>'
+    : '<input name="' + item.key + '" inputmode="decimal" placeholder="' + escape(item.level === 'confident' ? '' : 'Read it from the photo') + '" value="' + escape(item.prefill) + '">'
+  return '<form id="photo-readings-form" data-id="' + escape(image.id) + '"><h3>Values read from the photo</h3>' +
+    '<p class="muted">Suggestions only. They feed the checklist rules once you confirm them.</p>' +
+    suggestions.map(item => '<label class="field">' + escape(item.title) + ' <small>' +
+      escape(confirmed[item.key] ? 'Confirmed' : 'Suggested: ' + item.value + ' · ' + Math.round(item.confidence * 100) + '%' + (item.level === 'confident' ? '' : ' · uncertain, check carefully')) +
+      '</small>' + control(item) + '</label>').join('') +
+    '<label class="field inline"><input type="checkbox" name="confirmed" required>I checked these values on the photo.</label>' +
+    '<div class="dialog-actions"><button class="btn primary" type="submit">Confirm values</button></div></form>'
 }
 
 // What the homeowner can still send after the visit, in their words. Only open items they can actually help with.
@@ -1134,6 +1153,19 @@ document.addEventListener('submit', async event => {
     const slot = data.get('slot')
     if (!image || !data.has('confirmed') || !boot.fields.some(field => field.id === slot && field.type === 'Image')) return
     image.confirmedSlots = [slot]
+    save()
+    dialog.close()
+    render()
+  }
+  if (form.id === 'photo-readings-form') {
+    const image = state.photos.find(photo => photo.id === form.dataset.id)
+    if (!image || !data.has('confirmed')) return
+    const readings = {}
+    for (const { key } of photoReadingSuggestions(image)) {
+      const value = readingValue(key, data.get(key))
+      if (value) readings[key] = value
+    }
+    image.confirmedReadings = readings
     save()
     dialog.close()
     render()

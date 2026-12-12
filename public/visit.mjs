@@ -1,4 +1,4 @@
-import { photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
+import { confirmedPhotoReadings, photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
 import { meterReading, parseNumber, sameReading } from './numbers.mjs'
 import { photoLabels } from './photo-labels.mjs'
 
@@ -169,6 +169,10 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], evidence, .95))
     }
     if (labeledExample) for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
+    // Live uploads: fuse type, board material and the 1.8.0 reading count only once a person confirmed them.
+    const readings = Object.entries(confirmedPhotoReadings(image))
+    const readingEvidence = source('photo', image.name + ' · Consultant confirmed reading', { url: image.url })
+    for (const [key, value] of readings) add(key, candidate([value], readingEvidence, .9))
   }
 
   // Electrical and building rules (ported from the Python prototype). They add answers with the

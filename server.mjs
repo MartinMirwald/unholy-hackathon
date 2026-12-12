@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { caseVisit, demo, guide, reonicCases, runSuite, simulatedVisits } from './public/visit.mjs'
-import { finishPhotoReview, photoMarkers, photoQualityCodes, photoRoles, planPhotoReview } from './public/photo-review.mjs'
+import { finishPhotoReview, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, planPhotoReview } from './public/photo-review.mjs'
 import { traceGeneration } from './langfuse.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -67,6 +67,13 @@ const photoObservation = schema({
   clarity: { type: 'string', enum: ['clear', 'uncertain'] },
   markers: array({ type: 'string', enum: photoMarkers }),
   issues: array({ type: 'string', enum: photoQualityCodes }),
+  // The only technical values the photo model may report. Each is a suggestion with its own
+  // confidence and stays unconfirmed until a person confirms it in the photo dialog.
+  readings: schema({
+    fuseType: schema({ value: { type: ['string', 'null'], enum: [...photoReadingChoices.fuseType, null] }, confidence: number }),
+    board: schema({ value: { type: ['string', 'null'], enum: [...photoReadingChoices.board, null] }, confidence: number }),
+    meterReading: schema({ value: { type: ['string', 'null'] }, confidence: number }),
+  }),
 })
 
 async function openAI(path, body, key = apiKey) {
@@ -215,7 +222,12 @@ function observePhoto(image, verification = false) {
     'tile: a close view of visible individual tiles and their exposed edges, overlap or profile. Corrugated sheets are not tiles. roof: a visible roof plane with enough boundaries and property context to document the target roof.',
     'heating: an identifiable main space-heating appliance with visible connections or a nameplate. Mark space_heating_context only with visible evidence of central heating, such as boiler distribution pipework or an explicit space-heating label. An under-sink point-of-use water heater, isolated pipework, a tank of unclear purpose and generic service rooms are unknown.',
     'Mark blur, darkness, glare, occlusion or cropping only when it hides a required detail, not for incidental defects outside the subject. Use clarity uncertain when the subject or any asserted marker is ambiguous.',
-    'Describe visibility using the listed markers only. Do not return numbers, dimensions, identities, replacement needs, material or safety conclusions.',
+    'Describe visibility using the listed markers only.',
+    'readings are the only exception, and only three values are allowed. Set each to null unless it is directly and unambiguously visible; confidence is 0 to 1 and 0 when null.',
+    'readings.fuseType: on a cabinet or meter photo (never the sealed service connection box), Screw-in fuses (ceramic screw-in fuse holders, Schmelzsicherungen), Circuit breakers (DIN-rail breakers with toggles) or Screw-in fuses and circuit breakers when both are visible.',
+    'readings.board: on a cabinet or meter photo, Wooden board when the meters or fuses are mounted on visible wood, or Plastic or metal for a modern enclosure or mounting plate.',
+    'readings.meterReading: on a meter or cabinet photo, the consumption value shown next to the literal register 1.8.0, as digits with a dot as decimal mark and no thousands separators or unit. Null if 1.8.0 is not visible or any digit is unreadable. Never return another register, the serial number or a rating here.',
+    'Apart from these three readings, do not return numbers, dimensions, identities, ratings, replacement needs, material or safety conclusions.',
   ].join(' '), [{ type: 'input_image', image_url: image, detail: 'high' }], photoKey)
 }
 
@@ -226,7 +238,7 @@ async function reviewPhoto(image, expected) {
   const expectedRole = Object.hasOwn(guide, expected) ? expected : Object.keys(guide).find(role => guide[role].field === expected)
   const first = await observePhoto(image)
   const plan = planPhotoReview(first, expectedRole)
-  if (plan.status !== 'verify') return finishPhotoReview(plan)
+  if (plan.status !== 'verify') return { ...finishPhotoReview(plan), readings: photoReadings(first) }
   const fieldIds = activeFields.filter(field => field.type === 'Image' && field.title === guide[plan.role].field).map(field => field.id)
   let second
   try {
@@ -234,7 +246,7 @@ async function reviewPhoto(image, expected) {
   } catch (error) {
     console.warn('Photo verification unavailable:', error.message)
   }
-  return finishPhotoReview(plan, second, fieldIds)
+  return { ...finishPhotoReview(plan, second, fieldIds), readings: photoReadings(first, second) }
 }
 
 async function modelSuite() {
