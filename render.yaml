@@ -14,8 +14,6 @@ services:
         value: production
       - key: BIND_HOST
         value: 0.0.0.0
-      - key: SURVEY_ACCESS_PASSPHRASE
-        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SECRET_KEY

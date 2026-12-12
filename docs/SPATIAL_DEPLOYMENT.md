@@ -33,20 +33,19 @@ The [render.yaml](../render.yaml) Blueprint configures one Node web service in F
    | --- | --- |
    | `NODE_ENV` | `production` |
    | `BIND_HOST` | `0.0.0.0` |
-   | `SURVEY_ACCESS_PASSPHRASE` | A long, unique team passphrase |
    | `SUPABASE_URL` | Your project URL |
    | `SUPABASE_SECRET_KEY` | Existing backend Secret key (`sb_secret_…`); legacy JWTs can instead use `SUPABASE_SERVICE_ROLE_KEY` |
    | `REONIC_VISION_API_KEY` | A project API key with text/image model access |
    | `OPENAI_MODEL` | A vision-capable Responses model available to your project; the repository default is inherited |
 
 4. Optional Langfuse: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`; use `LANGFUSE_REDACT=1` for customer material. Survey model generations inherit the existing structured-call tracing. The spatial workflow does not start Realtime voice or local Whisper.
-5. Open the HTTPS `/survey` link, unlock with the team passphrase, and test cloud sync. The shared passphrase is a demo access mechanism, not individual customer accounts. Production refuses unprotected API actions when it is absent.
+5. Open the HTTPS `/survey` link and test cloud sync with a demo visit. Anyone can access a visit stored in the Supabase project connected to this public deployment.
 6. The Free web service sleeps after inactivity and can take about a minute to wake. Open it before the pitch. A paid compute instance is optional and must be explicitly approved after checking current price, tax and the €10 total budget. No paid upgrade is included.
 
 ## Phone / iPad installation
 
 1. Open the HTTPS `/survey` URL in Safari, add to the Home Screen and enable Open as Web App.
-2. Launch **from that Home Screen icon**, unlock the workspace there, and open the synced visit while online. Safari and the installed app may have separate local state/session storage; do not assume a visit opened in Safari is already cached in the installed app.
+2. Launch **from that Home Screen icon**, and open the synced visit while online. Safari and the installed app may have separate local storage; do not assume a visit opened in Safari is already cached in the installed app.
 3. Wait for “App ready for offline collection”. Open the visit and test airplane mode: take photos, change rooms, close/reopen the app, and verify the evidence persists.
 4. Reconnect with the app open and press Sync now. Upload progress or errors appear in the header. Locking or closing the app is not a background upload guarantee.
 5. Use the actual demo devices to test camera permissions, storage capacity and 3D touch gestures. Automated Chromium tests do not establish iOS camera or standalone-app reliability.

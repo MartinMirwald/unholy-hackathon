@@ -157,23 +157,21 @@ test('matching photo observations produce suggestions, not human confirmation', 
   assert.equal(result.status, 'accepted'); assert.equal(result.serial, '001ABC'); assert.equal(result.confirmedAt, undefined)
 })
 
-test('production routes require team access and never silently sync to ephemeral disk', async () => {
-  const responses = [], headers = {}
-  const routes = surveyRoutes({ store: { mode: 'local' }, ai: {}, visionAvailable: false, production: true, passphrase: 'example-team-secret',
+test('production survey routes work without credentials and do not sync to ephemeral disk', async () => {
+  const responses = []
+  const ai = { inspect: async () => ({ status: 'accepted' }) }
+  const routes = surveyRoutes({ store: { mode: 'local' }, ai, visionAvailable: true, production: true,
     readBody: async request => Buffer.from(JSON.stringify(request.data)), send: (_, data) => responses.push(data) })
-  const request = { method: 'POST', headers: {}, socket: { remoteAddress: '127.0.0.1' }, data: { passphrase: 'wrong' } }
-  const response = { setHeader: (name, value) => { headers[name] = value } }
-  await assert.rejects(routes.handle(request, response, '/api/survey/access'), { status: 401 })
-  request.data.passphrase = 'example-team-secret'
-  await routes.handle(request, response, '/api/survey/access')
-  assert.match(headers['Set-Cookie'], /HttpOnly; SameSite=Strict/)
-  assert.match(headers['Set-Cookie'], /Secure$/)
-  request.headers.cookie = headers['Set-Cookie'].split(';')[0]
-  assert.equal(routes.authorized(request), true)
+  const request = { method: 'GET', headers: {} }
+  const response = { setHeader() {} }
+  await routes.handle(request, response, '/api/survey/config')
+  assert.deepEqual(responses.shift(), { visionAvailable: true, storage: 'local', configured: false })
+  request.method = 'POST'
+  request.data = { image: picture, kind: 'meter' }
+  await routes.handle(request, response, '/api/survey/inspect')
+  assert.deepEqual(responses.shift(), { status: 'accepted' })
   request.method = 'PUT'
   await assert.rejects(routes.handle(request, response, '/api/survey/visits/123'), { status: 503 })
-  request.headers.cookie = request.headers.cookie.replace(/.$/, 'X')
-  assert.equal(routes.authorized(request), false)
 })
 
 test('layout recognition drops invalid rectangles and never creates equipment', async () => {

@@ -1,49 +1,18 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { assertSurvey, departureIssues } from './public/survey-model.mjs'
 
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(value)
 const image = value => typeof value === 'string' && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(value) && value.length <= 3_500_000
 const error = (message, status = 400) => Object.assign(new Error(message), { status })
 
-export function surveyRoutes({ store, ai, visionAvailable, passphrase, production = false, readBody, send }) {
-  const digest = value => createHmac('sha256', passphrase).update(value).digest()
-  const equal = (a, b) => timingSafeEqual(digest(a), digest(b))
-  const cookieValue = () => {
-    const expiry = Math.floor(Date.now() / 1000) + 86400 * 7
-    return expiry + '.' + digest('session:' + expiry).toString('hex')
-  }
-  const authorized = request => {
-    if (!passphrase) return !production
-    const value = request.headers.cookie?.split(';').map(x => x.trim()).find(x => x.startsWith('survey_access='))?.slice(14) || ''
-    const [expiry, signature] = value.split('.')
-    return /^\d+$/.test(expiry || '') && Number(expiry) > Date.now() / 1000 && typeof signature === 'string' && equal(signature, digest('session:' + expiry).toString('hex'))
-  }
-  const attempts = new Map()
+export function surveyRoutes({ store, ai, visionAvailable, production = false, readBody, send }) {
   const body = async (request, limit = 28_000_000) => JSON.parse((await readBody(request, limit)).toString('utf8'))
   return {
-    authorized,
     async handle(request, response, path) {
       if (path === '/api/survey/config' && request.method === 'GET') {
-        send(response, { visionAvailable, storage: store.mode, accessRequired: !authorized(request), configured: !production || Boolean(passphrase && store.mode === 'supabase') }); return true
-      }
-      if (path === '/api/survey/access' && request.method === 'POST') {
-        if (production && !passphrase) throw error('Set SURVEY_ACCESS_PASSPHRASE before exposing this service.', 503)
-        const ip = request.socket.remoteAddress
-        const attempt = attempts.get(ip)
-        if (attempt?.until > Date.now() && attempt.count >= 8) throw error('Too many attempts. Try again in one minute.', 429)
-        const data = await body(request, 2048)
-        if (passphrase && (typeof data.passphrase !== 'string' || !equal(data.passphrase, passphrase))) {
-          if (!attempt || attempt.until < Date.now()) attempts.set(ip, { count: 1, until: Date.now() + 60000 })
-          else attempt.count++
-          if (attempts.size > 1000) for (const [key, value] of attempts) if (value.until < Date.now()) attempts.delete(key)
-          throw error('The team passphrase is incorrect.', 401)
-        }
-        if (passphrase) response.setHeader('Set-Cookie', 'survey_access=' + cookieValue() + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800' + (production || request.socket.encrypted ? '; Secure' : ''))
-        attempts.delete(ip)
-        send(response, { authorized: true }); return true
+        send(response, { visionAvailable, storage: store.mode, configured: !production || store.mode === 'supabase' }); return true
       }
       if (!path.startsWith('/api/survey/')) return false
-      if (!authorized(request)) throw error('Unlock this workspace with the team passphrase.', 401)
       response.setHeader('Cache-Control', 'no-store')
       if (path === '/api/survey/visits' && request.method === 'GET') {
         if (production && store.mode !== 'supabase') throw error('Configure Supabase before listing visits.', 503)

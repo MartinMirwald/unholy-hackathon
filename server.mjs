@@ -564,7 +564,7 @@ const surveyStore = process.env.SUPABASE_URL && supabaseKey
   ? supabaseSurveyStore({ url: process.env.SUPABASE_URL, key: supabaseKey })
   : localSurveyStore(process.env.SURVEY_DATA_DIR || join(root, '.data', 'surveys'))
 const spatial = surveyRoutes({ store: surveyStore, ai: surveyAI(structured, photoKey), visionAvailable: Boolean(photoKey),
-  passphrase: process.env.SURVEY_ACCESS_PASSPHRASE, production: process.env.NODE_ENV === 'production', readBody, send })
+  production: process.env.NODE_ENV === 'production', readBody, send })
 
 const server = createServer((request, response) => withTraceAttributes({
   sessionId: request.headers['x-visit-id'], tags: ['site-visit-copilot'],
@@ -575,10 +575,6 @@ async function handle(request, response) {
   const path = url.pathname
   try {
     if (path.startsWith('/api/survey/') && await spatial.handle(request, response, path)) return
-    // Public shell/config may be cached; customer data and paid API actions require team access.
-    if (path.startsWith('/api/') && path !== '/api/bootstrap' && !spatial.authorized(request)) {
-      return send(response, { error: 'Unlock the team workspace at /survey before using this action.' }, 'application/json', 401)
-    }
     if (request.method === 'GET' && Object.hasOwn(staticFiles, path)) {
       const [file, type] = staticFiles[path]
       return send(response, await readFile(join(root, file)), type)
