@@ -1171,3 +1171,32 @@ details.talk-group[open] > summary::after { transform: rotate(-135deg); }
 @media (max-width: 420px) { .talk-row .talk-actions .btn .icon { display: none; } .talk-row .talk-actions .btn { font-size: .8rem; } }
 .onsite-card { padding: 16px; }
 .onsite-card .customer-tiers > li { padding-left: 12px; }
+
+/* Guided Review: the planner flags (cabinet cost, asbestos roof, conflicts) at the top of the step. */
+.guide-flags { margin: 4px 0 6px; }
+.guide-flags h2 { margin-bottom: 2px; }
+.guide-flags > .muted { margin: 0 0 10px; font-size: .9rem; }
+.guide-list li.guide-flag { align-items: flex-start; }
+.guide-list li.guide-flag > div { display: grid; gap: 3px; min-width: 0; }
+.guide-list li.guide-flag small { color: var(--muted); font-size: .85rem; line-height: 1.35; }
+.guide-list li.guide-flag.high { border-color: #e2b48f; background: #fff7f0; }
+.guide-list li.guide-flag.high .icon { color: #b3541e; }
+.guide-list li.guide-flag .pill { margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
+
+/* Home: "See a demo" as a clear secondary button under the role choices. */
+.home .home-demo { display: flex; width: 100%; min-height: 54px; margin-top: 14px; border: 1.5px solid var(--green); color: var(--green); background: #fff; border-radius: 14px; font-size: 1rem; }
+.home .home-demo .icon { width: 19px; height: 19px; }
+.home-demo-note { margin: 6px 0 0; text-align: center; color: var(--muted); font-size: .84rem; }
+.home .home-demo + .home-demo-note + .home-foot { margin-top: 14px; }
+.demo-list .demo-hint { display: block; margin: -2px 2px 8px; color: var(--muted); font-size: .82rem; line-height: 1.35; }
+
+/* Shown by index.html (or app.mjs) when the app's modules or its data cannot load: one sentence and a Reload button. */
+.load-failed { max-width: 460px; margin: 12vh auto 0; padding: 24px; text-align: center; }
+.load-failed h1 { font-size: 1.3rem; margin: 0 0 8px; }
+.load-failed p { color: var(--muted); margin: 0 0 18px; }
+.guide-flags .guide-list li.more { border: 0; padding: 4px 2px; }
+.guide-flags .guide-list li.more a { color: var(--green); font-weight: 700; min-height: 44px; display: inline-flex; align-items: center; }
+/* Example photo buttons: a long German subject ("Hausanschlusskasten") wraps instead of running under the chevron. */
+.guide-grid button { min-width: 0; }
+.guide-grid button > span:not(.icon) { min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+.guide-grid .icon { flex: none; }

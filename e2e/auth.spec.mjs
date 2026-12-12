@@ -63,7 +63,7 @@ test('the demo accounts get a judge in with one tap; the demo stays public', asy
   await signOut(page)
   // Signed out, "See a demo" still works and saves nothing.
   await page.getByRole('button', { name: 'See a demo' }).click()
-  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toBeVisible()
   await page.locator('.record-tabs a[href="#checklist"]').click()
   await expect(page.getByRole('heading', { name: 'Checklist' })).toBeVisible()

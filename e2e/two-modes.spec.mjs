@@ -84,7 +84,7 @@ test('an unfinished visit opens as a record with one way to continue', async ({ 
 test('the demo is labelled as a demo and can be left', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'See a demo' }).click()
-  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toContainText('Demo')
   await page.getByRole('button', { name: 'Exit demo' }).click()
   await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()

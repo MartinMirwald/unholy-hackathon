@@ -44,14 +44,14 @@ The four steps from Reonic's brief, for a live round or a longer recording.
 | Time | Screen | Say |
 |---|---|---|
 | 0:00 | Title | "After every home visit a consultant fills this checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. Our copilot fills it from the photos and the conversation." |
-| 0:20 | New visit → Visit 1 | "A visit happens. A real 30-minute conversation with anonymous speakers, and nine unsorted photos." Let the pipeline panel run. "Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
+| 0:20 | See a demo → Visit 1 | "A visit happens. A real 30-minute conversation with anonymous speakers, and nine unsorted photos." Let the pipeline panel run. "Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
 | 1:00 | Checklist, open "Tile type" | "The checklist filled itself. Every answer has its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. The guess is still there, marked superseded." |
 | 1:30 | "When should the project be carried out?" | "At minute one he says as soon as possible. At minute 27 he says four to six months, not before. We take the correction." |
 | 1:50 | "Meter number", "Customer's date of birth" | "The number was spelled out digit by digit; a parser checks the model. The date of birth is the wife's, because the contract is in her name. It is prefilled and waits for a person." |
 | 2:15 | Photos → upload slots | "Photos are in their slots. Several slots say: taken on site, not uploaded. The consultant mentioned those photos in the conversation, so nobody needs to drive back." |
-| 2:40 | Visit overview → Before you leave | "Flags: old meter cabinet with the €3,500 he quoted. The reading he read aloud does not match the photographed meter. A finger in a photo." |
+| 2:40 | Overview → Follow-ups | "Flags: old meter cabinet with the €3,500 he quoted. The reading he read aloud does not match the photographed meter. A finger in a photo." |
 | 3:10 | Import photos: corrugated roof, half-timbered house | "Two more photos. Possible asbestos roof. Possible heritage protection." |
-| 3:30 | Open transcript → Add email → "In 2-3 months would suit us after all." | "A second source disagrees. The field turns into a conflict, shows both sources, one tap settles it, and the checklist marks what changed." |
+| 3:30 | Talk → Add an email → "In 2-3 months would suit us after all." | "A second source disagrees. The field turns into a conflict, shows both sources, one tap settles it, and the checklist marks what changed." |
 | 4:00 | Evaluation | "How we know it works. Answer keys for all three Reonic conversations, including the traps. N of 79 with the model. Here is what still fails." Show the misses. |
 | 4:30 | Other checklist → electrical pre-check; Export JSON | "Any checklist from the same blocks, conditional items included. And the output in Reonic's format." |
 | 4:50 | Close | "Voice on site, emails, a homeowner follow-up and the public monument register are in the product too. Thank you." |

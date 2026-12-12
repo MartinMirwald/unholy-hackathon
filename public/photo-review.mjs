@@ -1,4 +1,14 @@
 const message = (en, de) => ({ en, de })
+// What a photo reading names (photo-labels.mjs facts, describePhoto codes), as the German photo card says it.
+const FACTS_DE = {
+  'Beaver tail': 'Biberschwanz', 'Frankfurt pan tile': 'Frankfurter Pfanne', 'Digital': 'Digital', 'Circuit breakers': 'Leitungsschutzschalter',
+  'Gas': 'Gas', 'Oil': 'Öl', 'Hot water storage tank': 'Warmwasserspeicher', 'Instantaneous water heater': 'Durchlauferhitzer',
+  'Plastic or metal': 'Kunststoff oder Metall', 'Screw-in fuses': 'Schraubsicherungen', 'Screw-in fuses and circuit breakers': 'Schraubsicherungen und Leitungsschutzschalter',
+  'Wooden board': 'Holzbrett', 'Ferraris (rotating disc)': 'Ferraris (Drehscheibe)', 'Yes': 'Ja', 'No': 'Nein',
+  'Possible fibre cement': 'möglicher Faserzement', 'Clay appearance': 'Tonoptik', 'Concrete appearance': 'Betonoptik',
+}
+/** A photo fact as the German screens show it (the data keeps the English code). */
+export const factDe = value => FACTS_DE[value] || (/^\d+(\.\d+)?$/.test(String(value)) ? Number(value).toLocaleString('de-DE') : String(value))
 
 export const photoRequirements = {
   cabinet: ['cabinet_layout', 'installed_meter', 'breaker_or_fuse_layout'],
@@ -379,7 +389,7 @@ export function photoVerdict(observation = {}, target = null, slots = []) {
     return result('confirm', 'This may be ' + name.the.en + ' ' + sure + '. Please confirm.', 'Das ist vielleicht ' + name.the.de + ' ' + sicher + '. Bitte bestätigen.', { suggested: slot.title })
   }
   const read = obs.read.length ? ' Read: ' + obs.read.join(', ') + '.' : ''
-  return result('accept', name.title.en + ', accepted.' + read, name.title.de + ', übernommen.' + (obs.read.length ? ' Gelesen: ' + obs.read.join(', ') + '.' : ''))
+  return result('accept', name.title.en + ', accepted.' + read, name.title.de + ', übernommen.' + (obs.read.length ? ' Gelesen: ' + obs.read.map(factDe).join(', ') + '.' : ''))
 }
 
 /** Map our hand labels' quality sentences to issue codes. */

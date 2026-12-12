@@ -36,7 +36,7 @@ async function stubNetwork(page) {
 async function openSampleDemo(page, options) {
   await page.goto('/', options)
   await page.getByRole('button', { name: 'See a demo' }).click()
-  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toBeVisible()
 }
 

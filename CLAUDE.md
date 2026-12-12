@@ -65,7 +65,7 @@ None of these make a paid call. `npm run evaluate -- --model` and `npm run evalu
 ## Conventions
 
 - Plain ES modules in the browser and on the server; HTML is built as strings, so data values go through `escape` (check this in every new template).
-- `server.mjs` serves an explicit allowlist (`staticFiles`). A new file under `public/` needs an entry there, or the app stays on "Loading visit…".
+- `server.mjs` serves an explicit allowlist (`staticFiles`), and `public/survey-sw.mjs` caches an explicit `SHELL`. A new module under `public/` needs an entry in both; `tests/static-files.test.mjs` walks the import graph and fails otherwise. If a module still fails to load in the browser, `index.html` shows "The app could not load" with a Reload button.
 - UI strings go through `public/i18n.mjs` (`t`) or `bilingual(en, de)` in `public/visit.mjs`. Checklist values stay the canonical English options. Known English leftovers in German mode are listed in README "Sign in and languages".
 - Photo and transcript model calls use strict JSON schema output. `tests/pipeline.test.mjs` validates each schema; change the schema and the stand-in together.
 - A rule never fills a field without evidence. Hidden or unreadable means `missing` or `needs human`, never a guess.

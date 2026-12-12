@@ -6,7 +6,7 @@ test('photo controls, retake guidance and capture examples follow the saved lang
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
   await page.getByRole('button', { name: 'See a demo' }).click()
-  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: 'Photos' }).click()
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
   const languageSwitch = page.locator('.lang-switch')

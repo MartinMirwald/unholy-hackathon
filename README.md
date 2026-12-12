@@ -7,10 +7,11 @@ Reonic track · CSEE x OpenAI Hackathon, Munich, December 2026.
 ## Quick start for reviewers
 
 1. `npm ci && npm start` (Node 22+), then open http://localhost:4173. No API key needed: local rules and photo labels.
-2. Fastest path, no sign-in: Home → **See a demo** → **Visit 1** → tabs **Overview** (flags), **Checklist** (evidence per answer), **Talk** → **Add an email** (creates a conflict).
-3. Consultant: **I'm the consultant** → **Use demo account** (`demo@consultant.test` / `reonic-demo`) → **Start a site visit**.
-4. Homeowner: **I'm the homeowner** → **Use demo account** (`demo@homeowner.test` / `reonic-demo`) → **Start your self check-in**.
-5. Tests, offline: `npm test`, `npm run evaluate`, `npx playwright install chromium && npm run test:e2e`. Requirement map: `REQUIREMENTS.md`; code tour: `CLAUDE.md`, `ARCHITECTURE.md`.
+2. Fastest path, no sign-in: Home → **See a demo** (the outlined button under the two role choices) → **Quick tour: every status and flag**. Overview → *Follow-ups*: "Review meter cabinet replacement · €3,500 quoted", "Possible asbestos roof: verify the material" and "Resolve conflicting evidence" (the heating photo shows a tank, the homeowner said "There is no hot water tank"). Tab **Checklist**: filters *Conflicts 1*, *To check*, *Still open*, *Answered*; **Export JSON** gives the brief's format.
+3. A real Reonic conversation: **See a demo** → **Visit 1 · Heat pump and PV** → tabs **Overview**, **Checklist** (evidence per answer), **Talk** → **Add an email** → "In 2-3 months would suit us after all." → **Add and analyze**: the Checklist opens with a conflict. The **Talk** tab also has **Add recording** and **Upload transcript**.
+4. Consultant: **I'm the consultant** → **Use demo account** (`demo@consultant.test` / `reonic-demo`) → **Start a site visit** → name → **Continue** → **Let's start** → **Replay sample visit** (or **Skip to the end**) or **Upload a transcript** → settle the costly questions → **Continue to photos** → **Take photo** or **Choose from gallery** → **Continue to review** (*Flags for the planner* at the top) → **Finish visit** → the record with Overview, Talk, Checklist, Photos, Handover.
+5. Homeowner: **I'm the homeowner** → **Use demo account** (`demo@homeowner.test` / `reonic-demo`) → **Start your self check-in** → **Start** → answer or tap **I don't know** → **Send to my installer**: the sent screen lists what the consultant checks on site.
+6. Tests, offline: `npm test` (223 tests), `npm run evaluate`, `npx playwright install chromium && npm run test:e2e` (101 browser tests). Requirement map: `REQUIREMENTS.md`; code tour: `CLAUDE.md`, `ARCHITECTURE.md`.
 
 ## The demo in five minutes
 
@@ -19,10 +20,10 @@ npm ci
 npm start          # http://localhost:4173
 ```
 
-1. **A visit happens.** *New visit → Visit 1*. A real Reonic conversation (30 minutes, anonymous speakers) and nine unsorted photos go in. The pipeline panel shows the four steps running.
+1. **A visit happens.** *See a demo → Visit 1*. A real Reonic conversation (30 minutes, anonymous speakers) and nine unsorted photos go in. The pipeline panel shows the four steps running.
 2. **The checklist fills itself.** *Checklist*: every answer shows its photo or its quote. *Photos*: each photo sits in its upload slot. Signatures stay empty.
-3. **Gaps and conflicts.** *Visit overview → Before you leave* lists the flags: old meter cabinet with the quoted €3,500, a meter reading that does not match the photo, photos the consultant took but did not upload, the account holder's date of birth. Add an email with another timeline (*Open transcript → Add email or message*): the field turns into a conflict, one tap settles it, the checklist updates and marks what changed.
-4. **How we know it works.** *Evaluation*: answer keys for all three Reonic conversations with their traps, 24 scripted visits, four hand-written ones, and the checks that still fail. `npm test`, `npm run test:e2e`, `npm run evaluate`.
+3. **Gaps and conflicts.** *Overview → Follow-ups* lists the flags: old meter cabinet with the quoted €3,500, a meter reading that does not match the photo, photos the consultant took but did not upload, the account holder's date of birth. Add an email with another timeline (*Talk → Add an email*): the field turns into a conflict, one tap settles it, the checklist updates and marks what changed.
+4. **How we know it works.** Home → *How we tested it*: answer keys for all three Reonic conversations with their traps, 24 scripted visits, four hand-written ones, and the checks that still fail. `npm test`, `npm run test:e2e`, `npm run evaluate`.
 
 Without an API key everything above runs on local rules and our photo labels. With `OPENAI_API_KEY` in `.env` the same buttons run the model pipeline (see *Enable the OpenAI pipeline*).
 
@@ -30,11 +31,11 @@ More to show: *Import photos* takes many photos at once (try the corrugated roof
 
 ## The guided Talk step
 
-The consultant's Talk step is the same in all three modes (Record now, Upload a recording, Upload a transcript), plus *Notes only, no audio* and *Replay sample visit*. There is no skip.
+The consultant's Talk step is the same in all three modes (Record now, Upload a recording, Upload a transcript), plus *Notes only, no audio* and *Replay sample visit*. The Photos step cannot be reached around it: the gate (item 5) decides.
 
 1. **Where the questions come from.** The checklist itself, flattened from its blocks (`missedItems` in `public/visit.mjs`): one question per field title, with a tier (1 costly if missed, 2 important, 3 nice to have), why it matters and the exact words to say, in English and German. Plus deterministic follow-up rules on what was said (`followUps`): old meter cabinet, roof material and asbestos, heat pump outdoor unit and noise, hot water tank space, narrow access, main fuse rating, heritage protection, wallbox and parking, battery location, existing PV, solar thermal, and numbers said with a hedge. With a key, the transcript extraction may add model follow-ups (`followUps` in the `visit_transcript` schema); the rules alone work offline.
 2. **Record now.** A consent card first: everyone present agreed, the audio is deleted once it is text, § 201 StGB, and a notes-only option. While recording, a compact panel shows at most five open questions, costliest first; a row turns green with the quote that answered it, and after a pause one quiet nudge appears, once per question. *Private pause* stops recording and streaming. Without a live key or offline the card says so and the audio is recorded for later transcription; if that fails, the screen offers retry, upload a transcript, notes or the replay, never a dead end.
-3. **Replay sample visit** feeds Reonic transcript 1 through the same live panel and the same analysis at 20x, so a demo never depends on the microphone.
+3. **Replay sample visit** feeds Reonic transcript 1 through the same live panel and the same analysis at 20x (about 90 seconds), so a demo never depends on the microphone. **Skip to the end** runs the rest of the transcript through the same analysis at once; **Stop replay** analyses only what was played so far.
 4. **After any mode: what the conversation left open**, grouped by tier, each with the question, why it matters, and *Ask now* (answer inline), *Customer will send* or *Not applicable*; then *Suggested follow-ups from what was said*. Answers typed here or arriving later update the rows at once.
 5. **The gate** (`talkGate`): Photos opens only when a transcript exists and every tier 1 question is answered or marked; Finish needs the same plus the tier 1 photos (meter cabinet, meter 1.8.0, service connection box). One sentence says what is missing, one button goes there. Counts use the one rule of `counts()` in `home.mjs`.
 
@@ -97,8 +98,8 @@ There is no hidden test set, so we built our own.
 
 Automated checks:
 
-- `npm test`: 214 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
-- `npm run test:e2e`: 97 browser tests in headless Chromium, offline (6 for the guided Talk step in `e2e/talk-guided.spec.mjs`, 4 for the checklist flow below, 6 for home, the guided visit, records, the demo label, the self check-in with pause and its voice call, the rest for the consultant's live voice and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
+- `npm test`: 223 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
+- `npm run test:e2e`: 101 browser tests in headless Chromium, offline (6 for the guided Talk step in `e2e/talk-guided.spec.mjs`, 4 for the checklist flow below, 4 for what a first-time judge does in `e2e/judge-path.spec.mjs`, 6 for home, the guided visit, records, the demo label, the self check-in with pause and its voice call, the rest for photos, the camera, languages, the consultant's live voice and the spatial workspace). `tests/static-files.test.mjs` checks that every module the pages import is served and cached. The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
 - `npm run check`, and CI on every push.
 
 ## Known limitations
@@ -127,7 +128,7 @@ npm start
 
 Open http://localhost:4173. To preview the phone layout on a computer, switch on the device toolbar in Chrome or Edge DevTools. Camera and microphone capture on a physical phone need HTTPS. The local server binds to 127.0.0.1 by default.
 
-Use **New visit** for a blank visit, a test visit, or the small demo. Import a Reonic JSON transcript or a plain-text transcript in **Conversation**, and photos with **Import photos**. The active visit, recorded audio, transcripts and photos are stored in this browser.
+Use **See a demo** on Home for the sample visits, or sign in and **Start a site visit** for a blank one. In a record, the **Talk** tab takes a Reonic JSON transcript or a plain-text transcript (**Upload transcript**), a recording (**Add recording**) or an email (**Add an email**); the **Photos** tab takes photos with **Import photos**. The active visit, recorded audio, transcripts and photos are stored in this browser.
 
 ## Offline browser tests
 
@@ -137,6 +138,11 @@ Use **New visit** for a blank visit, a test visit, or the small demo. Import a R
 npx playwright install chromium
 npm run test:e2e
 ```
+
+**Two specs are flaky, honestly reported.** In the final checks on 12 December the full suite ran four times with `CI=1` (two retries per test): 100 of 101, then 101 of 101 three times (the last two after the final change, with no retry needed).
+- `e2e/spatial-survey.spec.mjs:41` (Field Atlas, outside the brief): the typed meter reading "48312.8" sometimes has not been saved when the test reads the stored record, which still holds the photo's "48312.7". It failed in run 1 on all three tries, and in 1 of 5 runs in isolation. It is a timing race between typing and saving, not a wrong value.
+- `e2e/camera.spec.mjs` "German: the sheet speaks German": failed once on its first try during the fixes and passed on the retry. It passed 6 of 6 times in isolation. The cause was not found.
+Without `CI=1` there are no retries, so expect either spec to fail now and then; rerun it alone before treating it as a real failure.
 
 ## Transcribe without an API key
 
@@ -153,7 +159,7 @@ npm start
 
 On macOS or Linux, use `python3 -m venv .venv` and `.venv/bin/python` for the equivalent commands. You can set `REONIC_WHISPER_PYTHON` to use a different Python environment or `REONIC_WHISPER_MODEL` to use a different cached model. Restart the server after setup.
 
-Stop a recording to transcribe it automatically, or choose **Conversation → Import recording** for an existing audio file. Each recording has a playback and download control, and a **Read transcript** button when ready. On failure, use **Transcribe recording** to retry. Local transcripts have timestamps and leave speaker identity unspecified. The [Faster Whisper project](https://github.com/SYSTRAN/faster-whisper) documents the underlying engine.
+Stop a recording to transcribe it automatically, or choose **Talk → Add recording** for an existing audio file. Each recording has a playback and download control, and a **Read transcript** button when ready. On failure, the recording card offers **Try again** and **Upload a transcript**. Local transcripts have timestamps and leave speaker identity unspecified. The [Faster Whisper project](https://github.com/SYSTRAN/faster-whisper) documents the underlying engine.
 
 ## Let the copilot ask a question
 
@@ -163,7 +169,7 @@ While recording, **Live copilot** displays a question for an open checklist item
 
 Add `REONIC_REALTIME_API_KEY` to the private, git-ignored `.env` in the project root, then run `npm start`. Use a project key with access to GPT-Realtime. This separate variable enables live voice while keeping the other demo features in local mode. If it is absent, the server can use `OPENAI_API_KEY` for live voice.
 
-1. Start a visit recording, select **Join with WebRTC**, then **Connect live voice** with everyone’s agreement. This is the point at which streaming and API usage begin.
+1. Start a visit recording, select **Turn on voice assistant** in the *Live copilot* panel, then **Connect live voice** with everyone’s agreement. This is the point at which streaming and API usage begin.
 2. Tap **Ask at next pause** to read the displayed checklist question in the device's speech voice. **Hands-free follow-ups** checks the same catalog after completed, transcribed turns. A person starting to speak cancels playback.
 3. **Leave live session** closes the voice connection. The local audio recording continues until you stop it.
 
@@ -201,7 +207,7 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 
 ## More sources and other checklists
 
-- **Email or message** (*Open transcript → Add email or message*): read like the conversation, shown as "Email" in the evidence. A later message that disagrees with the visit is a conflict, not a silent overwrite.
+- **Email or message** (*Talk → Add an email*): read like the conversation, shown as "Email" in the evidence. A later message that disagrees with the visit is a conflict, not a silent overwrite.
 - **Building map**: OpenStreetMap building outlines (Overpass API) give the distance from the house wall to the nearest neighbouring building. It prefills "How far is the heat pump's location from neighbouring buildings?" at 50 %, ranked below everything said or measured on site, and words the noise flag as a map hint. Verified live on 12 December. © OpenStreetMap contributors (ODbL).
 - **Address check**: the Bavarian monument register (Bayerisches Landesamt für Denkmalpflege, open WMS) through an address search (Photon, OpenStreetMap data). It prefills "Is the building listed?" at 60 % so a person confirms, and raises a planner flag for a listed building or a protected ensemble. `opendata.mjs`.
 - **Any checklist**: *Checklist → Other checklist* imports a Reonic checklist JSON or loads `examples/checklist.electrical.en.json`. Items are matched by id (model) and by title (rules), image slots are offered to the photo step by title, and `conditionalAction` (show or hide on a selected part) decides what is filled.
@@ -231,7 +237,7 @@ How customer mode works: the agenda (what is open, what comes next) is plain cod
 
 How it works and its limits, honestly: `public/auth.mjs` hashes passwords with WebCrypto PBKDF2 (SHA-256, 600,000 iterations, a random 16-byte salt per account; older rows are re-hashed at the next sign-in) and never stores them in clear. A session ends after 30 days, and all open tabs follow a sign-out or a sign-in in any one of them. Accounts are rows in the browser's IndexedDB (`reonic-auth`), the signed-in user is `session` in localStorage. There is no server-side check: anyone with the device and its browser profile can read the rows or edit the session. This is a demo of the flow, not security. The storage is one small interface (`getAccount`, `putAccount`, `getSession`, `setSession`); the planned replacement is **Supabase Auth**, which swaps that store and keeps the rest of the app.
 
-**English / Deutsch.** Every screen has an **EN | DE** switch in the top bar (also the sign-in, the guided visit and the check-in). It is one language state for the whole app (`public/i18n.mjs`: `t(key)`, `getLanguage()`, `setLanguage()`, `onLanguageChange()`), kept in localStorage and on the open visit (`state.language`), so the transcription language, the live voice and the handover follow it. Switching keeps everything that is open. The standard checklist has German titles for all of its fields, sections and options, keyed by item id; the filed values stay the canonical English options in the data and the export. Still English in German mode: the Photos tab and the guided photo step (verdict cards), the evaluation page, speaker names and evidence labels from the pipeline, and notes written by the local rules.
+**English / Deutsch.** Every screen has an **EN | DE** switch in the top bar (also the sign-in, the guided visit and the check-in). It is one language state for the whole app (`public/i18n.mjs`: `t(key)`, `getLanguage()`, `setLanguage()`, `onLanguageChange()`), kept in localStorage and on the open visit (`state.language`), so the transcription language, the live voice and the handover follow it. Switching keeps everything that is open. The standard checklist has German titles for all of its fields, sections and options, keyed by item id; the filed values stay the canonical English options in the data and the export. Photo cards, photo readings, slot names in flags, evidence labels (speaker roles, photo names, rule reasons) and the cross-check notes (superseded answers, "Sources disagree", hedged answers, personal data, photo quality) are shown in German through `labelText` and `noteText` in `public/i18n.mjs`; the data and the JSON export stay English. Still English in German mode: the evaluation page, the quoted words themselves, some free-text values the local rules write (for example "72 cm wide × 192 cm high"), the demo's place name, and any note outside the known sentence patterns (it falls back to English).
 
 ## Field Atlas (spatial workspace)
 

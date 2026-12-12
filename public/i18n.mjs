@@ -43,7 +43,7 @@ export const DICTIONARY = {
     'home.title': 'The site visit that fills in its own checklist', 'home.lead': 'Talk, take a few photos, done. Every answer shows where it comes from.',
     'home.ask': 'Who are you?', 'home.consultant': 'I’m the consultant', 'home.consultantSub': 'Sign in to run guided site visits',
     'home.homeowner': 'I’m the homeowner', 'home.homeownerSub': 'Self check-in: {q} short questions and {p} photos',
-    'home.demo': 'See a demo', 'home.tested': 'How we tested it', 'home.hello': 'Hello, {name}',
+    'home.demo': 'See a demo', 'home.demoSub': 'No sign-in. Sample visits with every status and flag; nothing is saved.', 'home.tested': 'How we tested it', 'home.hello': 'Hello, {name}',
     'home.startVisit': 'Start a site visit', 'home.startVisitSub': 'Guided: talk, photos, review',
     'home.customers': 'Your customers', 'home.customersSub': ({ n }) => n ? n + plural(n, ' record', ' records') + ', newest first' : 'Every visit you start appears here',
     'home.checkin': 'Start your self check-in', 'home.checkinContinue': 'Continue your self check-in', 'home.checkinContinueSub': 'It goes on where you stopped.',
@@ -82,7 +82,7 @@ export const DICTIONARY = {
     'form.newCustomer': 'New customer',
     'demo.title': 'Demo', 'demo.lead': 'Real Reonic conversations with our photo picks, run through the whole pipeline. Nothing here is saved to your customers.',
     'demo.case1': 'Heat pump and PV', 'demo.case2': 'PV, battery and heat pump', 'demo.case3': 'Oil heating to heat pump', 'demo.visit': 'Visit {n} · {label}',
-    'demo.short': 'Short sample visit', 'demo.checkin': 'Homeowner self check-in', 'demo.checkinTitle': 'Self check-in (demo)',
+    'demo.short': 'Quick tour: every status and flag', 'demo.shortSub': 'Filled, missing, a photo against the conversation (conflict), needs a person, the old meter cabinet with its quoted cost and a possible asbestos roof.', 'demo.checkin': 'Homeowner self check-in', 'demo.checkinTitle': 'Self check-in (demo)',
     'demo.checkinIntro': 'Try the check-in as the homeowner sees it. Nothing is saved to your customers.',
     // Guided visit
     'g.step1': 'Talk', 'g.step2': 'Photos', 'g.step3': 'Review', 'g.steps': 'Steps', 'g.back': 'Back',
@@ -105,6 +105,7 @@ export const DICTIONARY = {
     'g.reviewTitle': 'Review', 'g.needCheck': ({ n }) => n + plural(n, ' answer', ' answers') + ' to check before you leave.',
     'g.noConflicts': 'No conflicts. Some questions are still open, see below.', 'g.allAnswered': 'Everything is answered.',
     'g.answered': 'answered', 'g.toCheck': 'to check', 'g.stillOpen': 'still open', 'g.worth': 'Worth asking before you leave',
+    'g.flags': 'Flags for the planner', 'g.flagsLead': 'These change the offer. Check them before you leave.', 'g.flagsMore': '{n} more on the overview',
     'g.more': 'and {n} more in the checklist', 'g.checkOne': 'Check this answer', 'g.checkN': 'Check these {n}', 'g.finish': 'Finish visit',
     'g.disagree': 'Two sources disagree on {topic}. Settle it with the customer.', 'g.sharp': 'Check that the photos are sharp and readable.',
     'g.checkAnswer': 'Check the answer for {topic}.', 'g.ask': 'Ask: “{q}”', 'g.askAbout': 'Ask the customer about {topic}.',
@@ -263,7 +264,7 @@ export const DICTIONARY = {
     'toast.notJson': 'This file is not valid JSON.', 'toast.checklistLoaded': 'Checklist loaded: {n} items.',
     'toast.transcriptJson': 'This file is not valid JSON. Choose a Reonic transcript JSON or a plain text file.', 'toast.chooseTranscript': 'Choose a Reonic transcript JSON or a plain text file.',
     'toast.audioEmpty': 'This audio file is empty.', 'toast.audioType': 'Choose a WebM, MP4, M4A, MP3, WAV, Ogg or FLAC recording.',
-    'toast.loadFailed': 'Could not load the visit. ', 'toast.consultantOnly': 'This page is for consultants.',
+    'toast.loadFailed': 'Could not load the visit. ', 'load.failedTitle': 'The app could not load', 'load.reload': 'Reload', 'toast.consultantOnly': 'This page is for consultants.',
     'busy.mic': 'Waiting for microphone permission…', 'busy.saving': 'Saving recording…', 'busy.transcribing': 'Transcribing {name}…', 'busy.analyzing': 'Analyzing transcript…',
     'busy.photo': 'Checking photo…', 'busy.photos': 'Checking {n} photos…', 'busy.eval': 'Generating and scoring 24 model-written visits…',
     // Photos kept as visit context, meter text checked by OCR, infrastructure research (from the photo-context work).
@@ -309,7 +310,7 @@ export const DICTIONARY = {
     'talk.replay': 'Replay sample visit', 'talk.replaySub': 'A real Reonic conversation, played 20 times faster through the same steps. No microphone needed.',
     'talk.liveTitle': 'Still to ask', 'talk.liveOpen': ({ n }) => n === 1 ? '1 field open' : n + ' fields open', 'talk.nudge': 'A pause: a good moment to ask',
     'talk.pause': 'Private pause', 'talk.resume': 'Resume recording', 'talk.paused': 'Paused. Nothing is recorded.',
-    'talk.replaying': 'Replaying the sample visit ({speed}x)', 'talk.stopReplay': 'Stop replay',
+    'talk.replaying': 'Replaying the sample visit ({speed}x)', 'talk.stopReplay': 'Stop replay', 'talk.skipReplay': 'Skip to the end',
     'talk.statusLive': 'Live listening is on.', 'talk.statusConnecting': 'Connecting live listening…', 'talk.statusReconnecting': 'The connection dropped. Reconnecting…',
     'talk.statusCaptions': 'Live captions are on.', 'talk.statusRecorded': 'Recording for transcription when you stop.', 'talk.reconnecting': 'The live connection dropped. Reconnecting, the recording continues.',
     'talk.failedLead': 'The recording is saved. Choose how to get the text:', 'talk.retry': 'Try the transcription again', 'talk.retrySub': 'Uses the saved recording.', 'talk.recordAgain': 'Record again',
@@ -323,7 +324,7 @@ export const DICTIONARY = {
     'home.title': 'Der Vor-Ort-Termin, der seine Checkliste selbst ausfüllt', 'home.lead': 'Sprechen, ein paar Fotos machen, fertig. Bei jeder Antwort sehen Sie, woher sie stammt.',
     'home.ask': 'Wer sind Sie?', 'home.consultant': 'Ich bin Berater', 'home.consultantSub': 'Anmelden und geführte Vor-Ort-Termine starten',
     'home.homeowner': 'Ich bin Eigentümer', 'home.homeownerSub': 'Selbstauskunft: {q} kurze Fragen und {p} Fotos',
-    'home.demo': 'Demo ansehen', 'home.tested': 'So haben wir getestet', 'home.hello': 'Hallo, {name}',
+    'home.demo': 'Demo ansehen', 'home.demoSub': 'Ohne Anmeldung. Beispieltermine mit jedem Status und Hinweis; nichts wird gespeichert.', 'home.tested': 'So haben wir getestet', 'home.hello': 'Hallo, {name}',
     'home.startVisit': 'Vor-Ort-Termin starten', 'home.startVisitSub': 'Geführt: Gespräch, Fotos, Prüfung',
     'home.customers': 'Ihre Kunden', 'home.customersSub': ({ n }) => n ? n + plural(n, ' Eintrag', ' Einträge') + ', neueste zuerst' : 'Jeder Termin, den Sie starten, erscheint hier',
     'home.checkin': 'Selbstauskunft starten', 'home.checkinContinue': 'Selbstauskunft fortsetzen', 'home.checkinContinueSub': 'Es geht dort weiter, wo Sie aufgehört haben.',
@@ -357,7 +358,7 @@ export const DICTIONARY = {
     'form.newCustomer': 'Neuer Kunde',
     'demo.title': 'Demo', 'demo.lead': 'Echte Reonic-Gespräche mit unserer Fotoauswahl, einmal komplett verarbeitet. Nichts davon wird bei Ihren Kunden gespeichert.',
     'demo.case1': 'Wärmepumpe und PV', 'demo.case2': 'PV, Speicher und Wärmepumpe', 'demo.case3': 'Von der Ölheizung zur Wärmepumpe', 'demo.visit': 'Termin {n} · {label}',
-    'demo.short': 'Kurzer Beispieltermin', 'demo.checkin': 'Selbstauskunft des Eigentümers', 'demo.checkinTitle': 'Selbstauskunft (Demo)',
+    'demo.short': 'Kurzer Rundgang: jeder Status, jeder Hinweis', 'demo.shortSub': 'Ausgefüllt, offen, Foto gegen Gespräch (Widerspruch), zu prüfen, der alte Zählerschrank mit genanntem Preis und ein mögliches Asbestdach.', 'demo.checkin': 'Selbstauskunft des Eigentümers', 'demo.checkinTitle': 'Selbstauskunft (Demo)',
     'demo.checkinIntro': 'Probieren Sie die Selbstauskunft so aus, wie der Eigentümer sie sieht. Es wird nichts bei Ihren Kunden gespeichert.',
     'g.step1': 'Gespräch', 'g.step2': 'Fotos', 'g.step3': 'Prüfen', 'g.steps': 'Schritte', 'g.back': 'Zurück',
     'g.visitWith': 'Termin bei {name}', 'g.lead': '3 kurze Schritte. Alles wird laufend gespeichert.',
@@ -379,6 +380,7 @@ export const DICTIONARY = {
     'g.reviewTitle': 'Prüfen', 'g.needCheck': ({ n }) => n + plural(n, ' Antwort', ' Antworten') + ' vor dem Gehen prüfen.',
     'g.noConflicts': 'Keine Widersprüche. Einige Fragen sind noch offen, siehe unten.', 'g.allAnswered': 'Alles ist beantwortet.',
     'g.answered': 'beantwortet', 'g.toCheck': 'zu prüfen', 'g.stillOpen': 'noch offen', 'g.worth': 'Vor dem Gehen noch fragen',
+    'g.flags': 'Hinweise für die Planung', 'g.flagsLead': 'Diese Punkte ändern das Angebot. Prüfen Sie sie vor der Abfahrt.', 'g.flagsMore': '{n} weitere in der Übersicht',
     'g.more': 'und {n} weitere in der Checkliste', 'g.checkOne': 'Diese Antwort prüfen', 'g.checkN': 'Diese {n} prüfen', 'g.finish': 'Termin abschließen',
     'g.disagree': 'Zwei Quellen widersprechen sich bei {topic}. Klären Sie das mit dem Kunden.', 'g.sharp': 'Prüfen Sie, ob die Fotos scharf und lesbar sind.',
     'g.checkAnswer': 'Prüfen Sie die Antwort zu {topic}.', 'g.ask': 'Fragen Sie: „{q}“', 'g.askAbout': 'Fragen Sie den Kunden nach {topic}.',
@@ -527,7 +529,7 @@ export const DICTIONARY = {
     'toast.notJson': 'Diese Datei ist kein gültiges JSON.', 'toast.checklistLoaded': 'Checkliste geladen: {n} Felder.',
     'toast.transcriptJson': 'Diese Datei ist kein gültiges JSON. Bitte wählen Sie ein Reonic-Transkript (JSON) oder eine Textdatei.', 'toast.chooseTranscript': 'Bitte wählen Sie ein Reonic-Transkript (JSON) oder eine Textdatei.',
     'toast.audioEmpty': 'Diese Audiodatei ist leer.', 'toast.audioType': 'Bitte wählen Sie eine Aufnahme im Format WebM, MP4, M4A, MP3, WAV, Ogg oder FLAC.',
-    'toast.loadFailed': 'Der Termin konnte nicht geladen werden. ', 'toast.consultantOnly': 'Diese Seite ist für Berater.',
+    'toast.loadFailed': 'Der Termin konnte nicht geladen werden. ', 'load.failedTitle': 'Die App konnte nicht geladen werden', 'load.reload': 'Neu laden', 'toast.consultantOnly': 'Diese Seite ist für Berater.',
     'busy.mic': 'Warte auf die Freigabe des Mikrofons…', 'busy.saving': 'Aufnahme wird gespeichert…', 'busy.transcribing': '{name} wird transkribiert…', 'busy.analyzing': 'Transkript wird ausgewertet…',
     'busy.photo': 'Foto wird geprüft…', 'busy.photos': '{n} Fotos werden geprüft…', 'busy.eval': '24 vom Modell geschriebene Termine werden erzeugt und bewertet…',
     'common.yes': 'Ja', 'common.no': 'Nein',
@@ -571,7 +573,7 @@ export const DICTIONARY = {
     'talk.replay': 'Beispieltermin abspielen', 'talk.replaySub': 'Ein echtes Reonic-Gespräch, 20-mal schneller durch dieselben Schritte. Kein Mikrofon nötig.',
     'talk.liveTitle': 'Noch zu fragen', 'talk.liveOpen': ({ n }) => n === 1 ? '1 Feld offen' : n + ' Felder offen', 'talk.nudge': 'Eine Pause: ein guter Moment zum Fragen',
     'talk.pause': 'Privat-Pause', 'talk.resume': 'Aufnahme fortsetzen', 'talk.paused': 'Pausiert. Es wird nichts aufgenommen.',
-    'talk.replaying': 'Beispieltermin läuft ({speed}-fach)', 'talk.stopReplay': 'Abspielen beenden',
+    'talk.replaying': 'Beispieltermin läuft ({speed}-fach)', 'talk.stopReplay': 'Abspielen beenden', 'talk.skipReplay': 'Zum Ende springen',
     'talk.statusLive': 'Live-Zuhören ist an.', 'talk.statusConnecting': 'Live-Zuhören wird verbunden…', 'talk.statusReconnecting': 'Die Verbindung ist abgebrochen. Neu verbinden…',
     'talk.statusCaptions': 'Live-Untertitel sind an.', 'talk.statusRecorded': 'Aufnahme, Transkription nach dem Stopp.', 'talk.reconnecting': 'Die Live-Verbindung ist abgebrochen. Neu verbinden, die Aufnahme läuft weiter.',
     'talk.failedLead': 'Die Aufnahme ist gespeichert. Wählen Sie, wie der Text entsteht:', 'talk.retry': 'Transkription erneut versuchen', 'talk.retrySub': 'Nutzt die gespeicherte Aufnahme.', 'talk.recordAgain': 'Neu aufnehmen',
@@ -725,3 +727,45 @@ export const guideEntry = (role, entry, lang = current) => lang === 'de' && GUID
 
 /** Locale for dates and numbers. */
 export const locale = (lang = current) => lang === 'de' ? 'de-DE' : 'en-GB'
+
+// ---- Notes and evidence labels written by the cross-check (visit.mjs `review`) are English in the data and the
+// export. In German mode they are shown in German: the known sentence patterns, with option values and labels translated.
+const LABEL_WORDS_DE = [
+  [/\bHomeowner\b/g, 'Eigentümer'], [/\bCo-owner\b/g, 'Miteigentümer'], [/\bConsultant confirmed\b/g, 'vom Berater bestätigt'], [/\bConsultant\b/g, 'Berater'],
+  [/\bCustomer self-check\b/g, 'Selbstauskunft'], [/\bEmail\b/g, 'E-Mail'], [/\bUnidentified speaker\b/g, 'Unbekannte Person'], [/\bSpeaker (\d+)/g, 'Person $1'],
+  [/\bslot chosen by you, not checked\b/g, 'Feld von Ihnen gewählt, nicht geprüft'], [/ · rule: /g, ' · Regel: '], [/circuit breakers but still a rotating-disc meter: an electrician decides/g, 'Leitungsschutzschalter, aber noch ein Drehscheibenzähler: eine Elektrofachkraft entscheidet'],
+  [/modern cabinet with circuit breakers/g, 'moderner Schrank mit Leitungsschutzschaltern'], [/old meter, cabinet not clearly outdated/g, 'alter Zähler, Schrank nicht eindeutig veraltet'],
+  [/rotating-disc meters are replaced when PV or a heat pump is registered/g, 'Drehscheibenzähler werden bei Anmeldung von PV oder Wärmepumpe getauscht'],
+  [/meters on a wooden board/g, 'Zähler auf Holzbrett'], [/screw-in fuses/g, 'Schraubsicherungen'],
+  [/\bMeter cabinet\b/g, 'Zählerschrank'], [/\bElectricity meter\b/g, 'Stromzähler'], [/\bHeating system\b/g, 'Heizung'], [/\bRoof overview\b/g, 'Dachansicht'],
+  [/\bRoof tile\b/g, 'Dachziegel'], [/\bService connection box\b/g, 'Hausanschlusskasten'], [/\(homeowner\)/g, '(Eigentümer)'], [/\(consultant\)/g, '(Berater)'],
+]
+/** An evidence label ("Homeowner · 4:10", "Meter cabinet · rule: …") as shown. */
+export function labelText(label, lang = current) {
+  if (lang !== 'de' || !label) return label || ''
+  return LABEL_WORDS_DE.reduce((text, [pattern, word]) => text.replace(pattern, word), String(label))
+}
+const quoted = (values, lang) => '„' + values.split(', ').map(value => optionLabel(value, lang)).join(', ') + '“'
+const REASONS_DE = {
+  'a measurement on site replaces an estimate': 'eine Messung vor Ort ersetzt eine Schätzung', 'a document replaces an estimate': 'ein Dokument ersetzt eine Schätzung',
+  'a clear statement replaces a guess': 'eine klare Aussage ersetzt eine Vermutung', 'corrected later in the conversation': 'später im Gespräch korrigiert',
+}
+const NOTES_DE = [
+  [/Earlier answer “([^”]*)” \(([^)]*(?:\([^)]*\))?[^)]*)\) is superseded: ([^.]*)\./g, (lang, values, label, reason) => 'Frühere Antwort ' + quoted(values, lang) + ' (' + labelText(label, lang) + ') ist überholt: ' + (REASONS_DE[reason] || reason) + '.'],
+  [/On site this was left as “Not sure” \((.*?)\)\. Confirm the answer\./g, (lang, label) => 'Vor Ort blieb es bei „Nicht sicher“ (' + labelText(label, lang) + '). Bitte die Antwort bestätigen.'],
+  [/The building map suggests “([^”]*)” \(([^)]*)\)\./g, (lang, values, label) => 'Die Gebäudekarte legt ' + quoted(values, lang) + ' nahe (' + labelText(label, lang) + ').'],
+  [/Also possible: “([^”]*)” \((.*?), low confidence\)\. Confirm\./g, (lang, values, label) => 'Auch möglich: ' + quoted(values, lang) + ' (' + labelText(label, lang) + ', geringe Sicherheit). Bitte bestätigen.'],
+  [/Sources disagree: (.*?)\.$/g, (lang, list) => 'Die Quellen widersprechen sich: ' + list.split(' vs. ').map(part => part.replace(/^“([^”]*)” \((.*)\)$/, (all, values, label) => quoted(values, lang) + ' (' + labelText(label, lang) + ')')).join(' gegen ') + '.'],
+  [/Spelled out in the conversation as ([^.]*)\. Check the number\./g, (lang, value) => 'Im Gespräch buchstabiert als ' + value + '. Bitte die Nummer prüfen.'],
+  [/The electricity contract is not in the name of the person who was first asked\. Check that this is the account holder’s date of birth\./g, () => 'Der Stromvertrag läuft nicht auf die zuerst gefragte Person. Prüfen Sie, ob das Geburtsdatum dem Vertragsinhaber gehört.'],
+  [/Personal data: confirm with the customer before it is submitted\./g, () => 'Personenbezogene Daten: vor dem Absenden mit dem Kunden bestätigen.'],
+  [/Pre-ticked from the automatic check of every photo\. The consultant confirms\./g, () => 'Aus der automatischen Prüfung aller Fotos vorausgefüllt. Der Berater bestätigt.'],
+  [/(\d+) photos? (?:has|have) a quality problem\. Retake or confirm before ticking the remaining boxes\./g, (lang, n) => n + (n === '1' ? ' Foto hat' : ' Fotos haben') + ' ein Qualitätsproblem. Neu aufnehmen oder bestätigen, bevor die übrigen Punkte angehakt werden.'],
+  [/The consultant mentions taking this photo, but it is not in the upload\./g, () => 'Der Berater erwähnt dieses Foto, es wurde aber nicht hochgeladen.'],
+  [/A photo shows corrugated sheets \(([^)]*)\), which is none of the tile options\. Check which roof it shows\./g, (lang, label) => 'Ein Foto zeigt Wellplatten (' + labelText(label, lang) + '), keine der Ziegeloptionen. Prüfen Sie, welches Dach es zeigt.'],
+]
+/** A note from the cross-check as shown: German where the sentence is known, else the original. */
+export function noteText(note, lang = current) {
+  if (lang !== 'de' || !note) return note || ''
+  return NOTES_DE.reduce((text, [pattern, build]) => text.replace(pattern, (...match) => build(lang, ...match.slice(1, build.length))), String(note))
+}

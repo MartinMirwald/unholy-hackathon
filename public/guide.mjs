@@ -155,6 +155,21 @@ function photoLines(ctx) {
   return (decide ? line(t('g.photosDecide', { n: decide })) : '') + (unchecked ? line(t('g.photosUnchecked', { n: unchecked })) : '')
 }
 
+// The flags a planner must know (old meter cabinet with its quoted cost, possible asbestos roof, conflicts), high first.
+// They are the reason the visit matters, so Review shows them at the top, not only the Overview after Finish.
+function plannerFlags(ctx) {
+  const { icon, escape } = ctx
+  const lang = getLanguage()
+  const flags = ctx.result().actions.filter(action => action.when === 'planner')
+    .map((action, index) => ({ action, index })).sort((a, b) => (b.action.level === 'high') - (a.action.level === 'high') || a.index - b.index).map(entry => entry.action)
+  if (!flags.length) return ''
+  const price = cost => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-IE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(cost)
+  const row = action => '<li class="guide-flag' + (action.level === 'high' ? ' high' : '') + '">' + icon(action.icon || 'triangle-alert') + '<div><b>' + escape(action.title[lang] || action.title.en) +
+    (action.cost ? ' <span class="pill amber">' + escape(t('tag.quoted', { price: price(action.cost) })) + '</span>' : '') + '</b><small>' + escape(action.description[lang] || action.description.en) + '</small></div></li>'
+  return '<section class="guide-flags" aria-labelledby="guide-flags-title"><h2 id="guide-flags-title">' + t('g.flags') + '</h2><p class="muted">' + t('g.flagsLead') + '</p><ul class="guide-list">' +
+    flags.slice(0, 4).map(row).join('') + (flags.length > 4 ? '<li class="more"><a href="#visit">' + t('g.flagsMore', { n: flags.length - 4 }) + '</a></li>' : '') + '</ul></section>'
+}
+
 function review(ctx, state) {
   const { icon, escape } = ctx
   const result = ctx.result()
@@ -166,6 +181,7 @@ function review(ctx, state) {
   const stat = (value, label, tone) => '<div class="guide-stat ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
   return '<h1>' + t('g.reviewTitle') + '</h1><p class="guide-lead">' + (need.length ? t('g.needCheck', { n: need.length }) : open ? t('g.noConflicts') : t('g.allAnswered')) + '</p>' +
     '<div class="guide-stats">' + stat(filled, t('g.answered'), 'good') + stat(need.length, t('g.toCheck'), need.length ? 'warn' : '') + stat(open, t('g.stillOpen'), '') + '</div>' +
+    plannerFlags(ctx) +
     (ask.length ? '<h2>' + t('g.worth') + '</h2><ul class="guide-list guide-ask">' + ask.slice(0, 5).map(([glyph, text, tone]) => '<li class="' + tone + '">' + icon(glyph) + '<span>' + escape(text) + '</span></li>').join('') +
       (ask.length > 5 ? '<li class="more"><a href="#checklist">' + t('g.more', { n: ask.length - 5 }) + '</a></li>' : '') + '</ul>' : '') +
     photoLines(ctx) +

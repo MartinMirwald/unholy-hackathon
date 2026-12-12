@@ -78,7 +78,9 @@ export function homePage(ctx) {
   const [questions, photos] = ctx.checkInSize()
   const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
   const hero = '<div class="home-hero"><span class="home-mark">' + icon('zap') + '</span><h1>' + t('home.title') + '</h1><p>' + t('home.lead') + '</p></div>'
-  const foot = (demo = true) => '<div class="home-foot">' + (demo ? '<button type="button" class="link" data-action="demo">' + t('home.demo') + '</button>' : '') + '<a href="#evaluation">' + t('home.tested') + '</a></div>'
+  // "See a demo" is a real secondary button under the main choices (no sign-in needed), not a footer link.
+  const foot = (demo = true) => (demo ? '<button type="button" class="btn outline big home-demo" data-action="demo">' + icon('play') + '<span>' + t('home.demo') + '</span></button><p class="home-demo-note">' + t('home.demoSub') + '</p>' : '') +
+    '<div class="home-foot"><a href="#evaluation">' + t('home.tested') + '</a></div>'
   if (!user) return '<section class="home">' + hero + '<p class="home-ask">' + t('home.ask') + '</p><div class="home-actions">' +
     start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
     start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div>' + foot() + '</section>'
@@ -172,8 +174,9 @@ export async function homeAction(kind, button, ctx) {
   if (kind === 'demo') {
     const consultant = ctx.user()?.role === 'consultant'
     return ctx.modal(t('demo.title'), '<p class="muted">' + t('demo.lead') + '</p><div class="dialog-actions demo-list">' +
-      ['1', '2', '3'].map(number => ctx.action('load-case', t('demo.visit', { n: number, label: t('demo.case' + number) }), 'play', 'outline', 'data-id="' + number + '"')).join('') +
-      ctx.action('reset-demo', t('demo.short'), 'play', 'outline') + (consultant ? ctx.action('demo-checkin', t('demo.checkin'), 'house', 'outline') : '') + '</div>'), true
+      // First: one short visit that shows filled, missing, conflict, needs human and both planner flags (asbestos, cabinet).
+      ctx.action('reset-demo', t('demo.short'), 'play', 'primary') + '<small class="demo-hint">' + t('demo.shortSub') + '</small>' +
+      ['1', '2', '3'].map(number => ctx.action('load-case', t('demo.visit', { n: number, label: t('demo.case' + number) }), 'play', 'outline', 'data-id="' + number + '"')).join('') + (consultant ? ctx.action('demo-checkin', t('demo.checkin'), 'house', 'outline') : '') + '</div>'), true
   }
   // A customer in the list always opens their record. An unfinished visit offers "Continue" there.
   if (kind === 'open-record' || kind === 'resume-checkin') {

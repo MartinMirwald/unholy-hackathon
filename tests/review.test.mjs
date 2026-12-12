@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { caseVisit, demo, labelledPhoto, reonicCases, review, runSuite } from '../public/visit.mjs'
+import { caseVisit, demo, exportChecklist, labelledPhoto, reonicCases, review, runSuite } from '../public/visit.mjs'
+import { counts } from '../public/home.mjs'
 
 const data = new AdmZip(fileURLToPath(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url)))
 const archive = name => JSON.parse(data.readAsText('data_reonic_big_hack/' + name))
@@ -66,7 +67,22 @@ test('"no hot water tank" plus a tank photo is a conflict, not a merge', () => {
 })
 
 test('heat pump with only an instantaneous heater needs a tank', () => {
-  assert.ok(ids(review(fields, demo)).includes('hot-water-tank'))
+  const photos = demo.photos.filter(photo => photo.role !== 'heating')
+  assert.ok(ids(review(fields, { ...demo, photos })).includes('hot-water-tank'))
+})
+
+test('the short demo shows every status and both planner flags; settling the tank conflict plans a tank', () => {
+  const result = review(fields, demo)
+  const statuses = new Set(result.items.map(entry => entry.status))
+  for (const status of ['filled', 'missing', 'conflict', 'needs human']) assert.ok(statuses.has(status), status)
+  const hotWater = item(result, 'How is hot water supplied?')
+  assert.equal(hotWater.status, 'conflict')
+  assert.ok(ids(result).includes('roofRisk'))
+  const cabinet = result.actions.find(action => action.id === 'cabinet')
+  assert.equal(cabinet.level, 'high')
+  assert.equal(cabinet.cost, 3500)
+  const settled = review(fields, { ...demo, edits: { [hotWater.id]: ['Instantaneous water heater'] } })
+  assert.ok(ids(settled).includes('hot-water-tank'))
 })
 
 test('half-timbered house raises a heritage check; asbestos roof a material check', () => {
@@ -99,4 +115,36 @@ test('real-case suite runs offline and keeps model-only fields honest', async ()
   for (const title of ['Meter cabinet replacement', 'Tile type', 'How is hot water supplied?', 'flag meter-mismatch', 'no flag heritage']) {
     assert.ok(!real.misses.some(miss => miss.field === title), title)
   }
+})
+
+test('export: required signatures are "needs human", optional ones "missing"; every open item has a note; filled photo slots a confidence', () => {
+  const optional = fields.map(field => field.type === 'Signature' && field.title === 'Signature' ? { ...field, required: false } : field)
+  for (const list of [fields, optional]) {
+    const result = review(list, demo)
+    const output = exportChecklist(result)
+    for (const field of list.filter(entry => entry.type === 'Signature')) {
+      const exported = output.items[field.id]
+      assert.equal(exported.value, null)
+      assert.equal(exported.status, field.required === false ? 'missing' : 'needs human')
+    }
+    for (const [id, exported] of Object.entries(output.items)) {
+      if (['missing', 'needs human', 'conflict'].includes(exported.status)) assert.ok(exported.note, 'note for ' + exported.title + ' ' + id)
+      if (exported.type === 'Image' && exported.status === 'filled') assert.equal(typeof exported.confidence, 'number', exported.title)
+    }
+    // The screen and the export count by one rule.
+    const screen = counts(result)
+    assert.deepEqual([output.summary.fields, output.summary.filled, output.summary.to_check, output.summary.still_open, output.summary.conflicts], [screen.total, screen.filled, screen.toCheck, screen.open, screen.conflicts])
+  }
+  const missingText = Object.values(exportChecklist(review(fields, demo)).items).find(entry => entry.status === 'missing' && entry.type === 'Radio')
+  assert.match(missingText.note, /Not mentioned in the conversation.*Ask the customer/)
+})
+
+test('a photo slot that appears in two blocks is named once in the not-uploaded flag, with its German title in German', () => {
+  const segments = [{ timeSeconds: 5, speaker: 'Consultant', text: 'Let me photograph the meter, the 1.8.0 reading.' }]
+  const flag = review(fields, { segments, photos: [] }).actions.find(action => action.id === 'missing-upload')
+  assert.equal(fields.filter(field => field.title === 'Photo of meter 1.8.0 (readable meter number and reading)').length, 2)
+  assert.equal(flag.title.en, '1 photo taken on site but not uploaded')
+  assert.equal(flag.description.en.match(/Photo of meter 1\.8\.0/g).length, 1)
+  assert.match(flag.description.de, /Foto des Zählers 1\.8\.0/)
+  assert.doesNotMatch(flag.description.de, /Photo of meter/)
 })

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startDemoCheckIn, startVisit } from './helpers.mjs'
+import { passTalk, startDemoCheckIn, startVisit } from './helpers.mjs'
 
 // The guided camera (public/camera.mjs) with Chromium's fake camera (--use-fake-device-for-media-stream in
 // playwright.config.mjs): one capture button, a frame per subject, a level from deviceorientation, shutter,
@@ -24,23 +24,14 @@ async function stub(page, seen) {
   await page.route('**/api/investigate-photo', route => route.fulfill({ status: 503, json: { error: 'off' } }))
 }
 
-// The Talk step's gate (talk.mjs) has its own tests; these tests start at the Photos step of an empty visit.
-async function openTalkGate(page) {
-  await page.route('**/talk.mjs', async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace(/export const talkReady = [^\n]*/, 'export const talkReady = () => ({ ok: true, transcript: true, open: [] })')
-    await route.fulfill({ response, body })
-  })
-}
-
 async function photoStep(page, name) {
-  await openTalkGate(page)
   await page.goto('/#home')
   await startVisit(page)
   await page.getByLabel('Customer name').fill(name)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
-  await page.goto('/#guide/2')
+  // The real Talk gate, passed the shared way (helpers.mjs): a one-line transcript, costly questions marked.
+  await passTalk(page)
   await expect(page.getByRole('heading', { name: 'The photos' })).toBeVisible()
 }
 const sheet = page => page.locator('.cam')

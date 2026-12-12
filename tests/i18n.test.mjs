@@ -71,3 +71,17 @@ test('every field, section and option of the example checklist has a German titl
   const all = [FIELD_TITLES_DE, OPTIONS_DE, SECTIONS_DE].flatMap(Object.values).join(' ')
   for (const word of ['Wärmepumpe', 'Zählerschrank', 'Dachziegel', 'Wechselrichter', 'Netzbetreiber', 'Hausanschluss']) assert.ok(all.includes(word), word)
 })
+
+test('cross-check notes and evidence labels are shown in German; unknown notes fall back to the original', async () => {
+  const { noteText, labelText } = await import('../public/i18n.mjs')
+  const note = 'Earlier answer “As soon as possible” (Homeowner · 1:10) is superseded: corrected later in the conversation. Sources disagree: “Hot water storage tank” (Heating system) vs. “Instantaneous water heater” (Speaker 2 (homeowner) · 4:10).'
+  const de = noteText(note, 'de')
+  assert.match(de, /^Frühere Antwort „So bald wie möglich“ \(Eigentümer · 1:10\) ist überholt: später im Gespräch korrigiert\./)
+  assert.match(de, /Die Quellen widersprechen sich: „Warmwasserspeicher“ \(Heizung\) gegen „Durchlauferhitzer“ \(Person 2 \(Eigentümer\) · 4:10\)\./)
+  assert.equal(noteText(note, 'en'), note)
+  assert.equal(noteText('Something new.', 'de'), 'Something new.')
+  assert.equal(labelText('Meter cabinet · rule: screw-in fuses, meters on a wooden board', 'de'), 'Zählerschrank · Regel: Schraubsicherungen, Zähler auf Holzbrett')
+  const { factDe } = await import('../public/photo-review.mjs')
+  assert.equal(factDe('Hot water storage tank'), 'Warmwasserspeicher')
+  assert.equal(factDe('48312.7'), '48.312,7')
+})

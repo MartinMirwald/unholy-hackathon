@@ -1,6 +1,6 @@
 import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
-import { confirmedPhotoReadings, imageMeasures, issueText, labelObservation, measuredIssues, measureSide, modelObservation, photoReadingChoices, photoReadingSuggestions, photoReviewReason, photoVerdict, readingValue, reviewedPhotoSlots, slotName, unavailablePhotoReview, uncheckedPhoto, verdictStatus } from './photo-review.mjs'
+import { confirmedPhotoReadings, factDe, imageMeasures, issueText, labelObservation, measuredIssues, measureSide, modelObservation, photoReadingChoices, photoReadingSuggestions, photoReviewReason, photoVerdict, readingValue, reviewedPhotoSlots, slotName, unavailablePhotoReview, uncheckedPhoto, verdictStatus } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
 import { offlineTranscript } from './transcript-rules.mjs'
 import { OPTION_DE, agenda as checkInAgenda } from './customer-agenda.mjs'
@@ -8,9 +8,11 @@ import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, isD
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
 import { talkPause, talkSpeech, talkSubmit } from './talk.mjs'
 import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, onSiteCard, reaskOpenQuestion } from './customer.mjs'
-import { fieldTitle, getLanguage, guideEntry, locale, onLanguageChange, optionLabel, registerFields, sectionLabel, setLanguage, t } from './i18n.mjs'
+import { fieldTitle, getLanguage, guideEntry, labelText, locale, noteText, onLanguageChange, optionLabel, registerFields, sectionLabel, setLanguage, t } from './i18n.mjs'
 import { browserStore, createAuth } from './auth.mjs'
 import { accountAction, accountSubmit, initials, signinPage } from './account.mjs'
+// Every import above has loaded: index.html stops waiting for a module that never arrives.
+window.reonicStarted = true
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -744,7 +746,7 @@ function realtimeControls(live) {
 function evidence(item) {
   if (!item) return ''
   return '<div class="evidence' + (item.superseded ? ' superseded' : '') + '">' + icon(item.kind === 'photo' ? 'image' : item.kind === 'manual' ? 'pencil' : item.kind === 'rule' ? 'scan-search' : 'quote') +
-    '<div><b>' + escape(item.label) + (item.superseded ? t('ev.superseded') : '') + '</b>' + (item.quote ? '<p>“' + escape(item.quote) + '”</p>' : '') +
+    '<div><b>' + escape(labelText(item.label)) + (item.superseded ? t('ev.superseded') : '') + '</b>' + (item.quote ? '<p>“' + escape(item.quote) + '”</p>' : '') +
     (item.url ? '<img src="' + escape(item.url) + '" alt="' + escape(item.label) + '">' : '') + '</div></div>'
 }
 
@@ -771,7 +773,7 @@ function checklist() {
     const from = first.kind === 'photo' ? t('src.photo') + (first.ai ? t('src.model') : '') : first.kind === 'transcript' ? (first.label.includes('Email') ? t('src.email') : first.label.includes('Customer self-check') ? t('src.customer') : t('src.conversation')) + (first.quote ? ' · “' + first.quote.slice(0, 54) + (first.quote.length > 54 ? '…' : '') + '”' : '')
       : first.kind === 'manual' ? t('src.consultant') : first.kind === 'opendata' ? t('src.monument') : first.kind === 'map' ? t('src.map') : t('src.rule')
     const more = item.evidence.filter(source => !source.superseded).length - 1
-    const sure = item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? ' · ' + Math.round(item.confidence * 100) + '%' : ''
+    const sure = item.confidence != null && (item.type !== 'Image' || item.values.length) && item.type !== 'Signature' && item.status !== 'conflict' ? ' · ' + Math.round(item.confidence * 100) + '%' : ''
     return '<em class="proof">' + icon(first.kind === 'photo' ? 'camera' : first.kind === 'manual' ? 'pencil' : first.kind === 'opendata' ? 'landmark' : first.kind === 'map' ? 'house' : 'message-circle') + '<span>' + escape(from + (more > 0 ? ' +' + more : '') + sure) + '</span></em>'
   }
   const body = item => {
@@ -782,11 +784,11 @@ function checklist() {
     const meterNumberPhoto = item.title === 'Meter number' && item.status !== 'filled' && state.photos.find(image =>
       image.review?.meterText?.meterNumber?.status === 'review' && !image.meterTextReview?.meterNumber)
     return '<div class="check-body">' +
-      (item.note ? '<p class="note">' + icon(item.status === 'conflict' ? 'triangle-alert' : 'info') + '<span>' + escape(item.note) + '</span></p>' : '') +
-      (openConflict ? '<div class="resolve"><b>' + t('cl.which') + '</b>' + item.options.map((option, index) => '<button type="button" class="btn outline" data-action="resolve" data-id="' + item.id + '" data-option="' + index + '">' + icon('check') + '<span>' + escape(option.values.map(value => optionLabel(value)).join(', ')) + '<small>' + escape(option.evidence.label) + '</small></span></button>').join('') + '</div>' : '') +
+      (item.note ? '<p class="note">' + icon(item.status === 'conflict' ? 'triangle-alert' : 'info') + '<span>' + escape(noteText(item.note)) + '</span></p>' : '') +
+      (openConflict ? '<div class="resolve"><b>' + t('cl.which') + '</b>' + item.options.map((option, index) => '<button type="button" class="btn outline" data-action="resolve" data-id="' + item.id + '" data-option="' + index + '">' + icon('check') + '<span>' + escape(option.values.map(value => optionLabel(value)).join(', ')) + '<small>' + escape(labelText(option.evidence.label)) + '</small></span></button>').join('') + '</div>' : '') +
       (item.suggestion ? '<div class="resolve"><b>' + escape(t('cl.evidenceSays', { value: item.suggestion.values.map(value => optionLabel(value)).join(', ') })) + '</b><small>' + escape(item.suggestion.evidence?.label || '') + t('cl.correctionStays') + '</small>' +
         action('reset-edit', t('cl.useEvidence'), 'rotate-ccw', 'outline', 'data-id="' + item.id + '"') + '</div>' : '') +
-      item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? '<p class="muted">' + t('cl.confidence', { n: Math.round(item.confidence * 100) }) + '</p>' : '') +
+      item.evidence.map(evidence).join('') + (item.confidence != null && (item.type !== 'Image' || item.values.length) && item.type !== 'Signature' && item.status !== 'conflict' ? '<p class="muted">' + t('cl.confidence', { n: Math.round(item.confidence * 100) }) + '</p>' : '') +
       (item.type === 'Signature' ? '' : item.type === 'Image' ?
         (photo ? photoReason(photo.verdict ? photo.verdict.message : photoReviewReason(photo)) + photoReason(reviewDetail(photo)) + action('photo-detail', t('ph.review'), 'arrow-up-right', 'outline', 'data-id="' + escape(photo.id) + '"') : '') +
         action('photo', t('cl.addPhoto'), 'camera', 'outline', 'data-slot="' + item.id + '"') + action('import-photos', t('cl.importLib'), 'images', 'outline', 'data-slot="' + item.id + '"')
@@ -830,7 +832,7 @@ function photos() {
     '<div class="head-actions">' + action('import-photos',t('photo.import'),'images','outline') + action('photo',t('photo.take'),'camera','primary') + '</div>') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     slotBoard() +
-    '<section class="photo-grid">' + (kept.length ? kept.map(image => image.verdict ? '<div class="panel photo-card verdict-card">' + verdictCard(image, (image.status === 'accepted' && chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') + notes(image)) + '</div>' : '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"><div><h2>' + escape(image.name) + '</h2>' +
+    '<section class="photo-grid">' + (kept.length ? kept.map(image => image.verdict ? '<div class="panel photo-card verdict-card">' + verdictCard(image, (image.status === 'accepted' && chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') + notes(image)) + '</div>' : '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(labelText(image.name)) + '"><div><h2>' + escape(labelText(image.name)) + '</h2>' +
       '<p><strong>' + photoReviewLabel(image) + '</strong></p>' + notes(image) +
       (chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') +
       photoReason(photoReviewReason(image)) +
@@ -942,7 +944,7 @@ function photoReason(reason) {
 
 function photoFacts(facts) {
   return Object.entries(facts || {}).map(([key, value]) => '<span class="pill neutral">' +
-    (key === 'obstacles' ? String(value).split(', ').map(part => '<span>' + escape(part) + '</span>').join(', ') : escape(value)) + '</span>')
+    (key === 'obstacles' ? String(value).split(', ').map(part => '<span>' + escape(part) + '</span>').join(', ') : escape(getLanguage() === 'de' ? factDe(value) : value)) + '</span>')
 }
 
 function meterTextLines(image) {
@@ -1022,10 +1024,10 @@ function photoContextHandover() {
   const images = state.photos.filter(image => contextPhoto(image) || image.contextNote)
   if (!images.length) return ''
   return '<section class="panel handover-card"><h2>' + t('ho.photoContext') + '</h2>' + images.map(image =>
-    '<div class="summary-row"><b>' + escape(image.name) + '</b>' +
+    '<div class="summary-row"><b>' + escape(labelText(image.name)) + '</b>' +
     (image.contextNote ? '<p>' + escape(image.contextNote) + '</p>' : '') +
     (image.infrastructureReview?.observations || []).map(text => '<p>' + escape(text) + '</p>').join('') +
-    '<div class="slot-thumbs"><button type="button" data-action="photo-detail" data-id="' + escape(image.id) + '" aria-label="' + t('ph.details') + '"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"></button></div></div>').join('') + '</section>'
+    '<div class="slot-thumbs"><button type="button" data-action="photo-detail" data-id="' + escape(image.id) + '" aria-label="' + t('ph.details') + '"><img src="' + escape(image.url) + '" alt="' + escape(labelText(image.name)) + '"></button></div></div>').join('') + '</section>'
 }
 
 async function investigatePhoto(image) {
@@ -1060,7 +1062,7 @@ function showPhotoDetail(id) {
   const read = photoFacts(imageFacts(image))
   const visibleText = image.review?.findings?.visibleText || []
   const reason = photoReviewReason(image)
-  modal(escape(image.name), '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
+  modal(escape(labelText(image.name)), '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(labelText(image.name)) + '">' +
     (image.verdict ? '<p class="verdict-msg"><strong>' + photoReviewLabel(image) + '</strong> · ' + escape(verdictMessage(image)) + '</p>' + photoReason(reviewDetail(image)) + (image.status === 'rejected' ? '<div class="dialog-actions">' +
       action('photo-retake', t('ph.takeAgain'), 'camera', 'primary', 'data-id="' + escape(image.id) + '"') + (image.verdict.action === 'retake' && image.verdict.slotIds?.length ? action('photo-use-anyway', t('ph.useAnyway'), 'check', 'outline', 'data-id="' + escape(image.id) + '"') : '') + '</div>' : '') :
     '<p><strong>' + photoReviewLabel(image) + '</strong></p>') +
@@ -2355,7 +2357,7 @@ document.addEventListener('click', async event => {
         '<label class="field">' + t('edit.answer') + '<select name="value"><option value="">' + t('edit.useExtracted') + '</option>' + options.map(option => '<option value="' + escape(option) + '"' + (field.values.includes(option) ? ' selected' : '') + '>' + escape(optionLabel(option)) + '</option>').join('') + '</select></label>' :
         '<label class="field">' + t('edit.answer') + '<textarea name="value" rows="3">' + escape(field.values[0]) + '</textarea></label>'
     const shownTitle = fieldTitle(field)
-    modal(escape(t('edit.title', { title: getLanguage() === 'de' ? shownTitle : shownTitle.toLowerCase() })), '<form id="edit-form" data-id="' + id + '">' + control +
+    modal(escape(t('edit.title', { title: getLanguage() === 'de' || !/^[A-Z][a-z]/.test(shownTitle) ? shownTitle : shownTitle.charAt(0).toLowerCase() + shownTitle.slice(1) })), '<form id="edit-form" data-id="' + id + '">' + control +
       (field.title === 'Roof pitch' ? '<label class="field">' + t('edit.pitchSource') + '<select name="pitchSource" required><option value="">' + t('edit.chooseSource') + '</option><option value="plan">' + t('edit.plan') + '</option><option value="measurement">' + t('edit.measure') + '</option></select></label><label class="field">' + t('edit.pitchRef') + '<input name="pitchReference" required maxlength="300" placeholder="' + t('edit.pitchPh') + '"></label><p class="muted">' + t('edit.pitchHint') + '</p>' : '') +
       '<div class="dialog-actions"><button class="btn primary">' + t('edit.save') + '</button>' + (state.edits[id] ? action('reset-edit',t('edit.useExtractedAnswer'),null,'outline','data-id="' + id + '"') : '') + '</div></form>')
   }
@@ -2580,6 +2582,8 @@ try {
     restoreTyped()
   })
 } catch (error) {
-  main.textContent = t('toast.loadFailed') + error.message
+  main.innerHTML = '<div class="load-failed" role="alert"><h1>' + t('load.failedTitle') + '</h1><p>' + escape(t('toast.loadFailed') + error.message) + '</p>' +
+    '<button type="button" class="btn primary" data-reload>' + icon('rotate-ccw') + '<span>' + t('load.reload') + '</span></button></div>'
+  main.querySelector('[data-reload]').addEventListener('click', () => location.reload())
   main.setAttribute('aria-busy','false')
 }

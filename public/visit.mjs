@@ -2,6 +2,7 @@ import { confirmedPhotoReadings, photoReviewReason, reviewedPhotoSlots, unchecke
 import { meterReading, parseNumber, sameReading } from './numbers.mjs'
 import { photoLabels } from './photo-labels.mjs'
 import { cabinetPrice, offlineTranscript, spokenSerial } from './transcript-rules.mjs'
+import { fieldTitle } from './i18n.mjs'
 
 const line = (timeSeconds, speaker, text) => ({ timeSeconds, speaker, text })
 
@@ -50,7 +51,9 @@ export const demo = {
   name: 'Schneider residence',
   place: 'Augsburg, Germany',
   hero: '/photo/15',
-  photos: [housePhoto, oldCabinet, beaverTile, badMeter],
+  // One short visit that shows every status and both planner flags: the old cabinet (photo 19), a possible asbestos
+  // roof (photo 25), and a tank on the heating photo (39) against "There is no hot water tank" said aloud: a conflict.
+  photos: [housePhoto, oldCabinet, beaverTile, badMeter, suspectRoof, photo(39, 'heating', { heating: 'Gas', hotWater: 'Hot water storage tank' })],
   segments: [
     line(10, 'Homeowner', 'It is a detached house. We would like solar, a heat pump and a wallbox.'),
     line(51, 'Homeowner', 'We used 2,700 kWh last year. I am thinking of 10-15 kWp with some room to grow.'),
@@ -385,7 +388,9 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     if (['Title','Description'].includes(field.type)) continue
     const key = titleToKey[field.title]
     let result = explain(field, [...(all.get(field.id) || []), ...(all.get(key) || [])])
-    if (field.type === 'Signature') result.status = 'needs human'
+    // A signature is never filled. Required by the checklist (`required: true` in checklist.types.ts): a person must
+    // sign before the segment can be completed, so it is "needs human". An optional one stays "missing".
+    if (field.type === 'Signature') result.status = field.required === false ? 'missing' : 'needs human'
     if (/date of birth/i.test(field.title)) {
       // Personal data is prefilled from the conversation and always confirmed by a person.
       const stated = (all.get('dob') || [])[0]
@@ -492,10 +497,11 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     addAction('review-photo-' + image.id, 4, bilingual('Review ' + (guide[image.role]?.title || 'photo'), 'Foto prüfen'), photoReviewReason(image),
       { when: 'now', photoId: image.id, icon: 'camera', level: 'low', evidence: source('photo', image.name, { url: image.url }) })
   }
-  const mentioned = visible.filter(item => item.mentioned)
+  // One line per photo: a slot that appears in two blocks (PV and heat pump) is still one photo to add.
+  const mentioned = [...new Map(visible.filter(item => item.mentioned).map(item => [item.title, item])).values()]
   if (mentioned.length) addAction('missing-upload', 3, bilingual(mentioned.length + ' photo' + (mentioned.length === 1 ? '' : 's') + ' taken on site but not uploaded', mentioned.length + ' Foto' + (mentioned.length === 1 ? '' : 's') + ' vor Ort gemacht, aber nicht hochgeladen'),
     bilingual('The consultant mentions these photos in the conversation: ' + mentioned.map(item => item.title).join('; ') + '. Add them from the camera roll before a second visit is planned.',
-      'Im Gespräch werden diese Fotos erwähnt: ' + mentioned.map(item => item.title).join('; ') + '. Aus der Galerie nachreichen, bevor ein zweiter Termin geplant wird.'),
+      'Im Gespräch werden diese Fotos erwähnt: ' + mentioned.map(item => fieldTitle(item, 'de')).join('; ') + '. Aus der Galerie nachreichen, bevor ein zweiter Termin geplant wird.'),
     { when: 'now', icon: 'camera', evidence: mentioned[0].evidence[0] })
   if (visible.some(item => item.title === guide.tile.field && item.status === 'filled') &&
       visible.some(item => item.title === 'Tile type' && item.status === 'missing')) {
@@ -567,7 +573,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     bilingual('The narrowest passage is ' + passage.values[0] + '. Check that the indoor unit and the storage tank fit through.', 'Die engste Stelle ist ' + passage.values[0].replace('wide', 'breit').replace('high', 'hoch') + '. Prüfen, ob Inneneinheit und Speicher durchpassen.'),
     { when: 'planner', icon: 'house', evidence: passage.evidence })
   for (const item of visible.filter(item => item.status === 'conflict')) {
-    addAction(item.id, 5, bilingual('Resolve conflicting evidence','Widersprüchliche Angaben klären'), bilingual(item.title,item.title), { when: 'planner', icon: 'triangle-alert', level: 'high', evidence: item.evidence[0] })
+    addAction(item.id, 2, bilingual('Resolve conflicting evidence','Widersprüchliche Angaben klären'), bilingual('“' + item.title + '”: the sources disagree. Pick the right one in the checklist.', '„' + fieldTitle(item, 'de') + '“: Die Quellen widersprechen sich. In der Checkliste die richtige Angabe wählen.'), { when: 'planner', icon: 'triangle-alert', level: 'high', evidence: item.evidence[0] })
   }
   return {
     items: visible, promises,
@@ -586,6 +592,28 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
 
 // The filled checklist in the output format suggested in the challenge brief (CONTEXT.md, section 6):
 // one entry per item with value, status, confidence, evidence and note, plus the flags.
+// Every open item says why it is open, in one short sentence (the brief's "note").
+function defaultNote(item) {
+  if (item.type === 'Signature') return item.required === false ? 'Optional signature, left empty. A person signs if needed.' : 'Left empty. A person signs on the device before the section can be completed.'
+  if (item.status === 'missing') return item.type === 'Image' ? 'Photo missing. Take it on site or ask the homeowner for one.' : 'Not mentioned in the conversation and not seen in a photo. Ask the customer.'
+  if (item.status === 'needs human') return item.type === 'Image' ? 'A photo is in this slot, but a person has to confirm it fits.' : 'The answer is not certain enough to file on its own. Confirm it with the customer.'
+  return ''
+}
+
+/** The counts in the export, the same numbers as Review, Overview and Checklist on screen.
+ *  Rule: every checklist field counts once, signatures do not (a person signs, nothing is filled). Signatures are
+ *  listed apart: the required ones are "needs human" items in `items`, but not "to check" on screen. */
+function summary(result) {
+  const fields = result.items.filter(item => item.type !== 'Signature')
+  const signatures = result.items.filter(item => item.type === 'Signature')
+  const of = status => fields.filter(item => item.status === status).length
+  return {
+    fields: fields.length, filled: of('filled'), to_check: of('conflict') + of('needs human'), conflicts: of('conflict'), needs_human: of('needs human'), still_open: of('missing'),
+    signatures: signatures.length, signatures_required: signatures.filter(item => item.required !== false).length,
+    rule: 'Counts are over checklist fields without signatures, as on screen. Signatures are never filled; a required one is exported as "needs human", an optional one as "missing".',
+  }
+}
+
 export function exportChecklist(result, meta = {}) {
   const evidence = item => item.evidence.filter(source => !source.superseded).map(source =>
     source.kind === 'photo' || (source.kind === 'manual' && source.url) ? { type: 'photo', file: source.file || (source.url?.startsWith('data:') ? source.label.replace(/ · .*$/, '') : source.url), shows: source.label.replace(/ · .*$/, ''), ...(source.ai ? { read_by: 'vision model' } : {}), ...(/ · rule: /.test(source.label) ? { rule: source.label.split(' · rule: ')[1] } : {}), ...(source.kind === 'manual' ? { confirmed_by: 'consultant', despite: source.label.split(' · confirmed by you despite: ')[1] || null } : {}) }
@@ -599,10 +627,12 @@ export function exportChecklist(result, meta = {}) {
       ...(['Radio','Checkbox'].includes(item.type) && item.status !== 'conflict' && item.values.length ? { part_ids: (item.parts || []).filter(part => item.values.some(value => same(value, part.text ?? part.title ?? ''))).map(part => part.id) } : {}),
       ...(item.status === 'conflict' ? { candidates: (item.options || []).map(option => ({ value: item.type === 'Checkbox' ? option.values : option.values[0], confidence: Math.round(option.confidence * 100) / 100, source: option.evidence.label })) } : {}),
       status: item.status,
-      ...(item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? { confidence: Math.round(item.confidence * 100) / 100 } : {}),
+      ...(item.confidence != null && item.type !== 'Signature' && item.status !== 'conflict' && (item.type !== 'Image' || item.values.length) ? { confidence: Math.round(item.confidence * 100) / 100 } : {}),
       ...(item.evidence.length ? { evidence: evidence(item) } : {}),
-      ...(item.note ? { note: item.note } : item.status === 'missing' && item.type === 'Image' ? { note: 'No photo for this slot. Ask the consultant or the homeowner for one.' } : item.type === 'Signature' ? { note: 'Left empty. A person signs.' } : {}),
+      ...(item.note || defaultNote(item) ? { note: item.note || defaultNote(item) } : {}),
     }])),
+    // The counts the screens show, by the same rule (home.mjs counts): every field once, signatures apart.
+    summary: summary(result),
     // Refused photos stay in the record: what was uploaded, for which slot, and why it was refused.
     rejected_photos: (meta.photos || []).filter(image => image.status === 'rejected').map(image => ({
       file: image.file || image.name, for_slot: image.verdict?.slot || null, verdict: image.verdict?.action || 'retake',
@@ -848,7 +878,8 @@ export function followUps(segments = [], { result, answers = {}, marks = {}, mod
     if (/€|euro|cents?|percent|prozent|thousand (euros?|of heat)/i.test(segment.text)) continue
     rough++
     const id = 'confirm-number-' + segment.index
-    const quote = segment.text.length > 110 ? segment.text.slice(0, 107) + '…' : segment.text
+    // The quote ends without its own full stop, so the sentence around it does not read “…problem.”.
+    const quote = (segment.text.length > 110 ? segment.text.slice(0, 107) + '…' : segment.text).replace(/[.!]+$/, '')
     list.push({ id, tier: 2, title: bilingual('Unclear number', 'Unklare Zahl'),
       question: bilingual('You heard “' + quote + '”. Can we confirm the exact figure from a bill, a plan or a measurement?', 'Gehört: „' + quote + '“. Können wir die genaue Zahl mit Rechnung, Plan oder Messung bestätigen?'),
       reason: bilingual('A guess in the offer becomes a wrong part or a wrong price. The planner needs a measured or documented number.', 'Eine Schätzung im Angebot wird zum falschen Teil oder falschen Preis. Die Planung braucht eine gemessene oder belegte Zahl.'),

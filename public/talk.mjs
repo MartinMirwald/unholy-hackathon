@@ -212,7 +212,8 @@ function liveScreen(ctx) {
     '<p class="guide-listen" role="status">' + (replay ? status : paused ? status : t('g.listening')) + '</p>' + (!replay && !paused ? '<small class="talk-status">' + status + '</small>' : '') + '</div></div>' +
     gapPanel(ctx) +
     '<div class="talk-live-actions">' + (replay
-      ? action('talk-stop-replay', t('talk.stopReplay'), 'square', 'primary big')
+      // A judge need not wait the 90 seconds: skip runs the rest of the sample through the same analysis at once.
+      ? action('talk-stop-replay', t('talk.stopReplay'), 'square', 'outline') + action('talk-skip-replay', t('talk.skipReplay'), 'skip-forward', 'primary big')
       : (paused ? action('talk-resume', t('talk.resume'), 'play', 'outline') : action('talk-pause', t('talk.pause'), 'pause', 'outline')) + action('stop', t('rec.stop'), 'square', 'primary big')) + '</div>'
 }
 
@@ -358,6 +359,10 @@ export function talkAction(kind, button, ctx) {
   if (kind === 'talk-cancel') { mode = ''; ctx.render(); return true }
   if (kind === 'talk-replay') { void startReplay(ctx); return true }
   if (kind === 'talk-stop-replay') { void finishReplay(ctx); return true }
+  if (kind === 'talk-skip-replay') {
+    if (replay) { ctx.state().segments = replay.all.map(segment => ({ ...segment, provisional: true })); replay.next = replay.all.length }
+    void finishReplay(ctx); return true
+  }
   if (kind === 'talk-pause') { ctx.pause(); return true }
   if (kind === 'talk-resume') { ctx.resume(); return true }
   if (kind === 'talk-ask') {

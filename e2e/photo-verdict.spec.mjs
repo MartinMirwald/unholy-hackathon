@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { startVisit } from './helpers.mjs'
+import { passTalk, startVisit } from './helpers.mjs'
 import { guide } from '../public/visit.mjs'
 
 // The verdict on every photo in the guided visit, offline: our hand labels (matched by file name) say what
@@ -32,24 +32,15 @@ async function offline(page) {
 }
 
 // The guided Photos step of a fresh visit.
-// The Talk step's gate (talk.mjs) has its own tests; these tests start at the Photos step of an empty visit.
-async function openTalkGate(page) {
-  await page.route('**/talk.mjs', async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace(/export const talkReady = [^\n]*/, 'export const talkReady = () => ({ ok: true, transcript: true, open: [] })')
-    await route.fulfill({ response, body })
-  })
-}
-
 async function photoStep(page, name) {
-  await openTalkGate(page)
   await offline(page)
   await page.goto('/#home')
   await startVisit(page)
   await page.getByLabel('Customer name').fill(name)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
-  await page.goto('/#guide/2')
+  // The real Talk gate, passed the shared way (helpers.mjs): a one-line transcript, costly questions marked.
+  await passTalk(page)
   await expect(page.getByRole('heading', { name: 'The photos' })).toBeVisible()
 }
 
