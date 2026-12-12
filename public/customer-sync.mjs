@@ -1,4 +1,4 @@
-import { attachmentHash, mapAttachments } from './survey-assets.mjs'
+import { attachmentHash, attachmentPayloadOffset, isAttachmentData, mapAttachments } from './survey-assets.mjs'
 
 const customers = '/api/survey/customers'
 const assets = '/api/survey/assets/'
@@ -42,10 +42,11 @@ export async function uploadCustomer(record) {
 export async function packAttachments(document, uploaded = new Set()) {
   return mapAttachments(document, async value => {
     if (!value.startsWith('data:')) return value
-    const comma = value.indexOf(',')
-    const header = value.slice(0, comma + 1)
+    if (!isAttachmentData(value)) throw new Error('Unsupported attachment format.')
+    const offsetStart = attachmentPayloadOffset(value)
+    const header = value.slice(0, offsetStart)
     const parts = []
-    for (let offset = comma + 1; offset < value.length; offset += partSize) {
+    for (let offset = offsetStart; offset < value.length; offset += partSize) {
       const data = header + value.slice(offset, offset + partSize)
       const hash = await attachmentHash(data)
       if (!uploaded.has(hash)) {
@@ -70,7 +71,7 @@ export async function unpackAttachments(document) {
       if (!downloads.has(hash)) downloads.set(hash, request(assets + hash))
       const { data } = await downloads.get(hash)
       if (await attachmentHash(data) !== hash) throw new Error('An attachment failed its integrity check.')
-      combined += combined ? data.slice(data.indexOf(',') + 1) : data
+      combined += combined ? data.slice(attachmentPayloadOffset(data)) : data
     }
     return combined
   })

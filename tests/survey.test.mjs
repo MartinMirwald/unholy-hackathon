@@ -8,6 +8,7 @@ import { localSurveyStore, supabaseSurveyStore } from '../survey-store.mjs'
 import { surveyAI } from '../survey-ai.mjs'
 import { surveyRoutes } from '../survey-routes.mjs'
 import { attachmentHash, mapAttachments } from '../public/survey-assets.mjs'
+import { packAttachments, unpackAttachments } from '../public/customer-sync.mjs'
 
 const picture = 'data:image/jpeg;base64,AA=='
 function fixture() {
@@ -237,4 +238,34 @@ test('Supabase customer listing keeps the survey index separate and reads the sa
   assert.equal(customer.object_path, undefined)
   assert.equal(calls[0].searchParams.get('id'), 'not.like.customer-*')
   assert.match(calls[2].pathname, /survey-snapshots\/customer-fixture\/save\.json$/)
+})
+
+test('Space-delimited and quoted browser codec parameters survive attachment upload', async () => {
+  const snapshots = new Map()
+  const send = (response, data) => { response.data = data }
+  const store = {
+    mode: 'supabase',
+    async saveAsset(hash, data) { snapshots.set(hash, { data }) },
+    async readAsset(hash) { return snapshots.get(hash) },
+  }
+  const routes = surveyRoutes({ store, readBody: async request => Buffer.from(request.body), send })
+  const fetcher = globalThis.fetch
+  globalThis.fetch = async (path, options = {}) => {
+    const response = { setHeader() {} }
+    try {
+      assert.equal(await routes.handle({ method: options.method || 'GET', body: options.body }, response, path), true)
+      return Response.json(response.data)
+    } catch (error) {
+      return Response.json({ error: error.message }, { status: error.status || 500 })
+    }
+  }
+  try {
+    const gecko = 'data:audio/ogg; codecs=opus;base64,T2dnUw=='
+    const multiCodec = 'data:audio/webm; codecs="opus,vorbis";base64,' + 'AAAA'.repeat(500_001)
+    const document = { recordings: [{ audioData: gecko }, { audioData: multiCodec }] }
+    const packed = await packAttachments(document)
+    assert.match(packed.recordings[0].audioData, /^asset:/)
+    assert.match(packed.recordings[1].audioData, /^asset-parts:/)
+    assert.deepEqual(await unpackAttachments(packed), document)
+  } finally { globalThis.fetch = fetcher }
 })

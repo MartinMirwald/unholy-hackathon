@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isAttachmentData } from './public/survey-assets.mjs'
 import { customerPrefix } from './survey-store.mjs'
 import { assertSurvey, departureIssues } from './public/survey-model.mjs'
 
@@ -56,7 +57,8 @@ export function surveyRoutes({ store, ai, visionAvailable, production = false, r
         }
         if (request.method === 'PUT') {
           const { data } = await body(request)
-          if (typeof data !== 'string' || data.length > 27_000_000 || !/^data:(?:image\/(?:jpeg|png|webp)|(?:audio|video)\/[a-z0-9.+-]+)(?:;codecs=[a-z0-9., -]+)?;base64,[a-zA-Z0-9+/=]+$/i.test(data) || createHash('sha256').update(data).digest('hex') !== asset[1]) throw error('Attachment type, size or content hash is invalid.')
+          if (typeof data !== 'string' || data.length > 27_000_000 || !isAttachmentData(data)) throw error('Unsupported attachment format or size.')
+          if (createHash('sha256').update(data).digest('hex') !== asset[1]) throw error('Attachment integrity check failed.')
           await store.saveAsset(asset[1], data)
           send(response, { stored: true }); return true
         }
