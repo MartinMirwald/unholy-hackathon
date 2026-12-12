@@ -14,6 +14,11 @@ One photo per bullet at least, in daylight and in poor light:
 - Mixed cabinet: screw-in fuses next to circuit breakers.
 - Closed HAK (Hausanschlusskasten, house connection box) with a readable rating label.
 - Sealed HAK with the rating hidden or unreadable.
+- Fuse ahead of the meter: screw fuse or SLS (selective main circuit breaker).
+- RCD (FI) present or absent in the cabinet.
+- Signs of TN-C (combined PEN conductor) versus TN-S (separate N and PE).
+- Two-tariff meter showing 1.8.1 and 1.8.2.
+- Electronic meter display cycling through its registers: one photo per register.
 
 ## Transcripts wanted
 
@@ -35,6 +40,10 @@ Get the homeowner's consent before sharing. Remove or blur names, addresses, dat
 ## Safety
 
 Never open a HAK or break a seal to get a photo. Photograph only what is visible with the box closed.
+
+- Open only the normal cabinet door, never a sealed or touch-protection cover.
+- No live work.
+- If a HAK is found open or with a broken seal, do not touch it and tell the grid operator (Netzbetreiber).
 
 ## Who confirms electrical labels
 

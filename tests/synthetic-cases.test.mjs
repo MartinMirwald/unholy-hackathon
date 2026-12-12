@@ -27,6 +27,35 @@ test('every synthetic case is labelled as invented and uses real label indices',
   assert.ok(syntheticCases.some(c => c.language === 'de') && syntheticCases.some(c => c.language === 'en'))
 })
 
+// Independent fixture: [id, language, photos, transcript fragment, actions, noActions]. Editing a case must edit this too.
+const pinned = [
+  ['synthetic-meter-mismatch-en', 'en', [2], '1.8.0 37,906', ['meter-mismatch'], ['photo-meter']],
+  ['synthetic-meter-mismatch-de-spoken', 'de', [11], 'eins komma acht komma null, siebenunddreißigtausendneunhundertsechs', ['meter-mismatch'], []],
+  ['synthetic-meter-match-de-written', 'de', [11], '1.8.0 steht bei 48.312,7 kWh', [], ['meter-mismatch']],
+  ['synthetic-meter-match-de-spoken', 'de', [2], 'achtundvierzigtausenddreihundertzwölf', [], ['meter-mismatch']],
+  ['synthetic-meter-export-only-en', 'en', [2], 'export register 2.8.0 shows 1,204 kWh', [], ['meter-mismatch']],
+  ['synthetic-ferraris-old-cabinet-de', 'de', [30], 'Drehscheibe', ['cabinet'], []],
+  ['synthetic-ferraris-wooden-board-en', 'en', [22], 'spinning disc', ['cabinet'], []],
+  ['synthetic-mixed-cabinet-de', 'de', [44], 'Schraubsicherungen neben Leitungsschutzschaltern', ['cabinet'], []],
+  ['synthetic-cabinet-space-en', 'en', [16], 'free meter position and room for the smart meter gateway', [], ['cabinet']],
+  ['synthetic-cabinet-full-de', 'de', [18], 'Wärmepumpentarif brauchen wir einen separaten Zähler', [], []],
+  ['synthetic-hak-rated-de', 'de', [20], '3 x 35 A', [], ['fuse-rating', 'photo-fuse']],
+  ['synthetic-hak-no-label-en', 'en', [42], 'did not touch it', ['fuse-rating'], ['photo-fuse']],
+  ['synthetic-hak-dark-de', 'de', [45], 'dunklen Keller', ['photo-fuse'], ['fuse-rating']],
+]
+
+test('required synthetic cases keep their identity, photos, transcript and checks', () => {
+  assert.deepEqual(syntheticCases.map(c => c.id), pinned.map(p => p[0]))
+  for (const [id, language, photos, fragment, actions, noActions] of pinned) {
+    const c = syntheticCases.find(x => x.id === id)
+    assert.equal(c.language, language, id)
+    assert.deepEqual(c.photos, photos, id)
+    assert.ok(c.lines.join(' ').includes(fragment), id + ': ' + fragment)
+    assert.deepEqual(c.actions, actions, id)
+    assert.deepEqual(c.noActions, noActions, id)
+  }
+})
+
 test('synthetic suite is appended and leaves the existing suites untouched', async () => {
   const before = await offline()
   const after = withSyntheticSuite(await offline(), fields)
