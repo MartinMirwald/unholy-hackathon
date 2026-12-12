@@ -7,8 +7,8 @@ const bilingual = (en, de) => ({ en, de })
 const source = (kind, label, extra = {}) => ({ kind, label, ...extra })
 
 export const guide = {
-  cabinet: { image: 19, field: 'Photos of the meter cabinet', title: 'Meter cabinet', hint: 'Photograph the full cabinet straight on with its normal access door open. Keep the meters, breakers and layout visible. Leave sealed covers in place.' },
-  fuse: { image: 20, field: 'Photo of the service connection box', title: 'Service connection box', hint: 'Use the example for label framing. Photograph the whole enclosure and any labels visible from normal access. Leave covers in place and flag a hidden rating for confirmation.' },
+  cabinet: { image: 19, field: 'Photos of the meter cabinet', title: 'Meter cabinet', hint: 'Photograph the full cabinet straight on with its normal access door open. Keep the meters, breakers and layout visible. If the main switch rating is readable without removing a cover, add a close-up of it. Leave sealed covers in place.' },
+  fuse: { image: 20, field: 'Photo of the service connection box', title: 'Service connection box', hint: 'Use the example for label framing. Photograph the whole enclosure and any labels visible from normal access. The rating label (for example 3 × 35 A) should be sharp. The box is sealed by the grid operator: never open it, and flag a hidden rating for confirmation.' },
   meter: { image: 11, field: 'Photo of meter 1.8.0 (readable meter number and reading)', title: 'Electricity meter', hint: 'The example shows how to frame the 1.8.0 reading. Widen the shot enough to include the meter serial number, and check that both are sharp and glare-free.' },
   tile: { image: 0, field: 'Photo of a roof tile', title: 'Roof tile', hint: 'Get a close-up from a safe location, with the profile and lower edge visible. A spare tile is useful if available.' },
   roof: { image: 15, field: 'Photos of the roof surfaces', title: 'Roof overview', hint: 'Show the full roof plane from a safe vantage point. Include obstructions and take a second angle if possible.' },

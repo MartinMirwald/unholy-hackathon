@@ -264,6 +264,19 @@ dialog::backdrop { background: #10211bb3; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
 
+.head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.follow-up { margin-top: 13px; }
+.email-draft { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: .9rem; line-height: 1.5; resize: vertical; background: #f7faf6; }
+
+/* Handover as a one-page report: browser print or "Save as PDF". */
+@media print {
+  .sidebar, .mobile-nav, .topbar, .toast, .head-actions, .follow-up, dialog { display: none !important; }
+  .layout { display: block; }
+  body, .workspace, main { background: #fff !important; }
+  .panel { border-color: #ccc; box-shadow: none; break-inside: avoid; }
+  .handover-grid { grid-template-columns: 1fr 1fr; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::after, *::before { transition: none !important; }
 }

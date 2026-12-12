@@ -300,6 +300,25 @@ function showPhotoDetail(id) {
     action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>')
 }
 
+// What the homeowner can still send after the visit, in their words. Only open items they can actually help with.
+const homeownerAsks = {
+  'photo-meter': ['A sharp photo of the electricity meter that shows both the meter number and the 1.8.0 reading', 'Ein scharfes Foto des Stromzählers, auf dem Zählernummer und Zählerstand 1.8.0 zu sehen sind'],
+  'meter-mismatch': ['A photo of each electricity meter in the house, with its meter number and reading', 'Ein Foto von jedem Stromzähler im Haus, mit Zählernummer und Zählerstand'],
+  'photo-fuse': ['A photo of the house connection box with its label readable (please do not open the box)', 'Ein Foto des Hausanschlusskastens, auf dem das Typenschild lesbar ist (bitte den Kasten nicht öffnen)'],
+  'photo-cabinet': ['A photo of the meter cabinet with its door open', 'Ein Foto des Zählerschranks bei geöffneter Tür'],
+  'photo-tile': ['A close-up of a roof tile, or a photo of a spare tile if you have one', 'Eine Nahaufnahme eines Dachziegels oder ein Foto eines Ersatzziegels, falls vorhanden'],
+  person: ['The date of birth of the person named on the electricity contract, for the grid operator registration', 'Das Geburtsdatum der Person, auf die der Stromvertrag läuft, für die Anmeldung beim Netzbetreiber'],
+  timeline: ['When you would like the installation to be finished', 'Bis wann die Anlage installiert sein soll'],
+}
+
+function followUpEmail(de) {
+  const asks = result.actions.map(item => homeownerAsks[item.id]?.[de ? 1 : 0]).filter(Boolean)
+  if (!asks.length) return ''
+  return de
+    ? 'Guten Tag,\n\nvielen Dank für Ihre Zeit beim heutigen Termin. Damit wir die Planung abschließen können, fehlt uns noch:\n\n' + asks.map(ask => '- ' + ask).join('\n') + '\n\nSie können Fotos und Antworten einfach auf diese E-Mail senden.\n\nMit freundlichen Grüßen'
+    : 'Hello,\n\nthank you for your time at today\'s visit. To finish planning your system, we still need:\n\n' + asks.map(ask => '- ' + ask).join('\n') + '\n\nYou can simply reply to this email with photos or answers.\n\nKind regards'
+}
+
 function handover() {
   const de = language === 'de'
   const title = de ? 'Übergabe an die Planung' : 'Planner handover'
@@ -320,14 +339,20 @@ function handover() {
     de ? translatedGoals.join(', ') || f.customer : f.customer,
     [de ? tileLabels[f.tile.value] || f.tile.value : f.tile.value, f.pitch.value, de ? roofMaterial[f.roof] || f.roof : f.roof].filter(Boolean).join(' · '),
   ]
-  return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="segmented" aria-label="Handover language">' +
-    action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>') +
+  const email = followUpEmail(de)
+  return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="head-actions"><div class="segmented" aria-label="Handover language">' +
+    action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>' +
+    action('print', de ? 'Drucken / PDF' : 'Print / PDF', 'printer', 'outline') + '</div>') +
     '<div lang="' + language + '"><section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
     '<dl class="brief">' + brief.map((value,i) => '<div><dt>' + labels[i] + '</dt><dd>' + escape(value || fallback) + '</dd></div>').join('') +
     (f.wallboxLocation ? '<div><dt>' + (de ? 'Stellplatz zum Laden' : 'Parking for charging') + '</dt><dd>' + escape(f.wallboxLocation) + '</dd></div>' : '') + '</dl></section>' +
     '<div class="handover-grid">' + [[risks,3], [pending,4]].map(([list,i]) => '<section class="panel handover-card"><h2>' + labels[i] + '</h2>' +
       (list.length ? list.map(item => '<div class="summary-row"><div class="row-title"><b>' + escape(item.title[language]) + '</b>' + orderTag(item, language) + '</div><p>' + escape(item.description[language]) + '</p></div>').join('') : '<p class="muted">' + (de ? 'Keine offenen Punkte.' : 'No open items.') + '</p>') + '</section>').join('') +
-    '</div><section class="panel handover-card"><h2>' + labels[5] + '</h2>' + (result.promises.length ? result.promises.map(evidence).join('') : '<p class="muted">' + (de ? 'Keine Zusagen erfasst.' : 'No commitments captured.') + '</p>') + '</section></div>'
+    '</div><section class="panel handover-card"><h2>' + labels[5] + '</h2>' + (result.promises.length ? result.promises.map(evidence).join('') : '<p class="muted">' + (de ? 'Keine Zusagen erfasst.' : 'No commitments captured.') + '</p>') + '</section>' +
+    (email ? '<section class="panel handover-card follow-up"><h2>' + (de ? 'Nachfrage an die Kundschaft (Entwurf)' : 'Follow-up to the homeowner (draft)') + '</h2>' +
+      '<p class="muted">' + (de ? 'Nur ein Entwurf: Prüfen und selbst versenden. Es wird nichts automatisch verschickt.' : 'A draft only: check it and send it yourself. Nothing is sent automatically.') + '</p>' +
+      '<textarea class="email-draft" readonly rows="' + (email.split('\n').length + 1) + '" aria-label="' + (de ? 'E-Mail-Entwurf' : 'Email draft') + '">' + escape(email) + '</textarea>' +
+      '<div class="dialog-actions">' + action('copy-email', de ? 'Entwurf kopieren' : 'Copy draft', 'copy', 'outline') + '</div></section>' : '') + '</div>'
 }
 
 function evaluationPage() {
@@ -1042,6 +1067,17 @@ document.addEventListener('click', async event => {
     filter = kind === 'filter-all' ? 'all' : 'review'
     render()
     document.querySelector('[data-action="' + kind + '"]')?.focus()
+  }
+  if (kind === 'print') window.print()
+  if (kind === 'copy-email') {
+    const draft = document.querySelector('.email-draft')
+    try {
+      await navigator.clipboard.writeText(draft.value)
+      notify(language === 'de' ? 'Entwurf kopiert.' : 'Draft copied.')
+    } catch {
+      draft.select()
+      notify(language === 'de' ? 'Text markiert: mit Strg/Cmd+C kopieren.' : 'Text selected: copy it with Ctrl/Cmd+C.')
+    }
   }
   if (kind === 'en' || kind === 'de') {
     language = kind
