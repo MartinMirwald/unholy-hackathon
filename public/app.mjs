@@ -1,3 +1,4 @@
+import { requireConnection, retireOfflineWorkspace } from './online-workspace.mjs'
 import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
@@ -5,7 +6,7 @@ import { labelByFile } from './photo-labels.mjs'
 import { languageButton, setupLanguage, uiLanguage } from './ui-language.mjs'
 import { offlineTranscript } from './transcript-rules.mjs'
 import { OPTION_DE, agenda as checkInAgenda } from './customer-agenda.mjs'
-import { addressOf, answered, customersPage, homeAction, homePage, homeSubmit, isDemo, photoCount, recordBar, recordLanguage, refreshRecords, saveRecord, showActiveTab, toCheckItems } from './home.mjs'
+import { addressOf, answered, customersPage, homeAction, homePage, homeSubmit, isDemo, photoCount, recordBar, recordLanguage, refreshRecords, saveRecord, retryCustomerSaves, hasPendingCustomerSave, showActiveTab, toCheckItems } from './home.mjs'
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
 import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit } from './customer.mjs'
 
@@ -46,7 +47,6 @@ const askedQuestions = new Set()
 const photoInvestigations = new Set()
 const photoChecks = new Set()
 let toastTimer
-let database
 // Pipeline progress shown on the visit page while photos and the transcript are processed.
 let pipeline = null
 // Checklist items whose answer or status changed with the last photo, transcript or correction.
@@ -55,16 +55,20 @@ let lastSignature = null
 // The checklist this visit fills: its own imported one, or the example checklist from the challenge.
 const activeFields = () => state?.checklist ? flattenChecklist(state.checklist) : boot.fields
 const visitContext = () => ({ visit: state.id, ...(state.checklist ? { checklist: state.checklist } : {}) })
-let recoveredRecording
 const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
 const audioData = new WeakMap()
 let bridgeRevision = 0
+const bridgeSaves = new Map()
 let bridgeInitialized = !embeddedVisit
 const tellParent = (type, payload = {}) => { if (embeddedVisit) parent.postMessage({ source: 'visit-copilot', type, visitId: embeddedVisit, ...payload }, location.origin) }
 
 async function publishConversation() {
   if (!embeddedVisit || !bridgeInitialized) return
   const revision = ++bridgeRevision
+  const confirmation = new Promise(resolve => {
+    const timeout = setTimeout(() => { bridgeSaves.delete(revision); resolve(false) }, 180_000)
+    bridgeSaves.set(revision, saved => { clearTimeout(timeout); resolve(saved) })
+  })
   const snapshot = structuredClone(state)
   snapshot.photos = snapshot.photos.filter(photo => !photo.atlasDeviceId)
   delete snapshot.spatial
@@ -79,7 +83,8 @@ async function publishConversation() {
     const { audio, ...rest } = capture
     return { ...rest, audioData: data }
   }))
-  if (revision === bridgeRevision) tellParent('saved', { document: snapshot })
+  if (revision === bridgeRevision) tellParent('saved', { revision, document: snapshot })
+  return confirmation
 }
 
 function applySpatial(document) {
@@ -102,14 +107,18 @@ window.addEventListener('message', async event => {
   if (message.type === 'init' && !bridgeInitialized) {
     state = { ...(message.document.conversation || blank()), id: embeddedVisit }
     state.recordings ||= []
-    if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
     for (const capture of state.recordings) if (capture.audioData) capture.audio = await (await fetch(capture.audioData)).blob()
     applySpatial(message.document)
     bridgeInitialized = true
     view = message.view || 'visit'
-    save(); render()
+    render()
   }
   if (!bridgeInitialized) return
+  if (message.type === 'save-result') {
+    for (const [revision, resolve] of bridgeSaves) {
+      if (revision <= message.revision) { bridgeSaves.delete(revision); resolve(message.saved) }
+    }
+  }
   if (message.type === 'spatial') { applySpatial(message.document); render() }
   if (message.type === 'view') showView(message.view)
   if (message.type === 'leave') liveVoice?.voice.close()
@@ -126,9 +135,9 @@ function blank(sample = false) {
 }
 
 const ctx = {
-  state: () => state, setState: next => { state = next; pipeline = null; clearAudio() }, result: () => result, fresh: () => review(activeFields(), state), view: () => view, db: () => database,
+  state: () => state, setState: next => { state = next; pipeline = null; clearAudio() }, result: () => result, fresh: () => review(activeFields(), state), view: () => view,
   get embedded() { return Boolean(embeddedVisit) },
-  save: () => save(), render: () => render(), navigate: target => navigate(target), notify: message => notify(message), flash: message => { flashLine = message },
+  save: sync => save(sync), render: () => render(), navigate: target => navigate(target), notify: message => notify(message), flash: message => { flashLine = message },
   request: (path, data) => request(path, data), addPhoto: (...args) => addPhoto(...args), photoReason: image => photoReviewReason(image),
   realtime: () => Boolean(boot?.realtime?.available), connected: () => Boolean(boot?.connected),
   // How long a self check-in is, counted the way the check-in itself counts: [questions, photos].
@@ -137,36 +146,15 @@ const ctx = {
 }
 bindCustomer(ctx)
 
-async function loadSaved() {
-  if (!window.indexedDB) return null
-  return new Promise(resolve => {
-    const open = indexedDB.open('reonic-site-visit', 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('visit')
-    open.onerror = () => resolve(null)
-    open.onsuccess = () => {
-      database = open.result
-      const read = database.transaction('visit').objectStore('visit').get(embeddedVisit || 'active')
-      read.onsuccess = () => {
-        const draft = database.transaction('visit').objectStore('visit').get('draft:' + (embeddedVisit || 'active'))
-        draft.onsuccess = () => { recoveredRecording = draft.result; resolve(read.result) }
-        draft.onerror = () => resolve(read.result)
-      }
-      read.onerror = () => resolve(null)
-    }
-  })
-}
-
 function save() {
-  if (!database) return Promise.resolve(false)
-  const tx = database.transaction('visit', 'readwrite')
-  tx.objectStore('visit').put(state, embeddedVisit || 'active')
-  const committed = new Promise(resolve => {
-    tx.oncomplete = () => resolve(true)
-    tx.onabort = () => { notify('This browser could not save your changes.'); resolve(false) }
+  if (embeddedVisit) return publishConversation().catch(() => {
+    notify('Could not send this change to the survey. Keep this page open and try again.')
+    return false
   })
-  saveRecord(ctx)
-  publishConversation().catch(() => notify('Audio backup could not be prepared. Keep this visit open and download the recording.'))
-  return committed
+  return saveRecord(ctx).catch(() => {
+    notify('Could not save your changes. Stay on this page and try again.')
+    return false
+  })
 }
 
 async function request(path, data) {
@@ -232,7 +220,7 @@ function showView(target) {
   window.scrollTo(0,0)
   main.focus({ preventScroll: true })
   if (target === 'evaluation' && !evaluation) loadEvaluation()
-  if (target === 'home' || target === 'customers') refreshRecords(ctx)
+  if (target === 'customers') refreshRecords(ctx)
 }
 
 function top() {
@@ -246,7 +234,7 @@ function top() {
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
   $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + // Inside a record the record bar says where you are; the crumb would only repeat it.
     (embeddedVisit || recordViews.includes(view) ? '<div class="desktop-crumb"></div>' : '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (({ home: 'Home', customers: 'Customers', evaluation: 'Evaluation' })[view] || '') + '</strong></div>') + '<div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
-    (recording ? recordingStatus + liveStatus : '') + (embeddedVisit ? '' : languageButton()) + '</div>'
+    (recording ? recordingStatus + liveStatus : '') + (embeddedVisit ? '' : languageButton()) + '<span id="customer-save-status" role="status"></span></div>'
 }
 
 function signatures() {
@@ -269,6 +257,10 @@ function render() {
   // The self check-in and the guided visit take the whole screen: one thing at a time.
   document.body.classList.toggle('customer-mode', view === 'customer' || view === 'guide')
   const page = ({ visit: overview, conversation: conversationPage, checklist, photos, handover, evaluation: evaluationPage, home: () => homePage(ctx), customers: () => customersPage(ctx), guide: () => guidePage(ctx), customer: () => customerPage(ctx) })[view]()
+  const cloudSaveStatus = $('#customer-save-status')
+  if (cloudSaveStatus && !embeddedVisit && hasPendingCustomerSave()) {
+    cloudSaveStatus.innerHTML = action('retry-customer-save', 'Save changes', 'upload', 'outline')
+  }
   const inRecord = recordTabs.some(tab => tab[0] === view)
   main.innerHTML = (inRecord ? recordBar(ctx, recordTabs) : '') + (inRecord && flashLine ? '<p class="flash-line" role="status">' + icon('circle-check') + escape(flashLine) + '</p>' : '') + page
   if (inRecord) showActiveTab(main)
@@ -1026,7 +1018,7 @@ function updateTimer() {
 }
 
 async function startRecording() {
-  if (recording || busy) return
+  if (recording || busy || !navigator.onLine) return
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     return notify('Microphone capture requires a supported browser on localhost or HTTPS.')
   }
@@ -1046,18 +1038,8 @@ async function startRecording() {
     const chunks = []
     askedQuestions.clear()
     setupVoiceMonitor(stream, id, language)
-    let checkpointAt = 0
     media.addEventListener('dataavailable', event => {
-      if (!event.data.size) return
-      chunks.push(event.data)
-      if (database && media.state !== 'inactive' && Date.now() - checkpointAt >= 5000) {
-        checkpointAt = Date.now()
-        const tx = database.transaction('visit', 'readwrite')
-        tx.objectStore('visit').put({ id, name: 'Recovered visit recording', filename: 'recovered-visit.' + (media.mimeType.includes('mp4') ? 'm4a' : 'webm'), language,
-          duration: Math.round((Date.now() - startedAt) / 1000), audio: new Blob(chunks, { type: media.mimeType }), status: 'pending',
-          error: 'Recovered after recording was interrupted. Review or download this audio before continuing.' }, 'draft:' + (embeddedVisit || 'active'))
-        tx.onerror = () => notify('Audio recovery checkpoint failed. Stop and download your recording before leaving.')
-      }
+      if (event.data.size) chunks.push(event.data)
     })
     media.addEventListener('stop', async () => {
       recording = false
@@ -1070,7 +1052,6 @@ async function startRecording() {
       busy = ''
       if (audio.size) await addRecording(audio, { id, language, duration: Math.round((Date.now() - startedAt) / 1000) })
       else { render(); notify('The microphone did not produce an audio recording.') }
-      if (database && audio.size) database.transaction('visit', 'readwrite').objectStore('visit').delete('draft:' + (embeddedVisit || 'active'))
     })
     startedAt = Date.now()
     media.start(1000)
@@ -1552,7 +1533,7 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
     state.photos = [image, ...state.photos]
     const saved = await save()
     if (visitId !== state.id || !state.photos.includes(image)) return
-    if (!quiet && saved) notify('Photo saved on this device.')
+    if (!quiet && saved) notify('Photo saved.')
     const analysis = boot.visionAvailable && !quality.length ? analyzeCapturedPhoto(image, expected) : null
     render()
     await analysis
@@ -1565,7 +1546,7 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
     if (!quiet && reviewed) notify(reason ? {
       en: 'Photo saved. ' + reason.en,
       de: 'Foto gespeichert. ' + (reason.de || reason.en),
-    } : 'Photo saved on this device.')
+    } : 'Photo saved.')
   } catch {
     notify(image ? 'Could not finish saving this photo.' : '“' + file.name + '” could not be opened. Try a JPEG, PNG or WebP file.')
   } finally {
@@ -1625,7 +1606,7 @@ document.addEventListener('click', async event => {
   if (!button || button.disabled || !boot) return
   const { action: kind, id, role: photoRole } = button.dataset
   if (kind === 'spatial') tellParent('space')
-  if (await homeAction(kind, button, ctx) || guideAction(kind, button, ctx) || await customerAction(kind, button, ctx)) return
+  if (await homeAction(kind, button, ctx) || await guideAction(kind, button, ctx) || await customerAction(kind, button, ctx)) return
   if (kind === 'close') dialog.close()
   if (kind === 'new') {
     if (recording || busy) return notify('Finish the current capture first.')
@@ -1867,7 +1848,7 @@ document.addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.target
   const data = new FormData(form)
-  if (homeSubmit(form, data, ctx) || customerSubmit(form, data, ctx)) return
+  if (await homeSubmit(form, data, ctx) || customerSubmit(form, data, ctx)) return
   if (form.id === 'new-form') {
     state = { ...blank(), name: data.get('name').trim() || 'New site visit', place: data.get('place').trim() || 'Location pending' }
     pipeline = null
@@ -2017,22 +1998,30 @@ setupLanguage(next => {
   }
 })
 
+requireConnection()
+if (!embeddedVisit) retireOfflineWorkspace().catch(() => {})
 try {
   boot = await request('/api/bootstrap')
   // Nothing saved yet: an empty, unnamed visit. The demo starts only from "See a demo".
-  state = await loadSaved() || blank(false)
+  state = blank(false)
   if (embeddedVisit) {
     document.body.classList.add('embedded-visit')
     tellParent('ready')
   }
   state.recordings ||= []
-  if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
   // People land on Home. A link straight to a page (#checklist) opens it when there is a record to show.
   if (embeddedVisit) render()
   else { view = 'home'; showView(location.hash.slice(1)) }
   if (embeddedVisit && view === 'evaluation') loadEvaluation()
-  refreshRecords(ctx)
+  if (!embeddedVisit) {
+    window.addEventListener('online', () => { refreshRecords(ctx); retryCustomerSaves(ctx) })
+    window.addEventListener('focus', () => { retryCustomerSaves(ctx); if (view === 'customers') refreshRecords(ctx) })
+  }
+  window.addEventListener('beforeunload', event => {
+    if (recording || hasPendingCustomerSave() || bridgeSaves.size) { event.preventDefault(); event.returnValue = '' }
+  })
 } catch (error) {
   main.textContent = 'Could not load the visit. ' + error.message
   main.setAttribute('aria-busy','false')
+  window.addEventListener('online', () => location.reload(), { once: true })
 }

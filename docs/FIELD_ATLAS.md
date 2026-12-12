@@ -2,7 +2,7 @@
 
 A web application for collecting room layouts, meter photos and conversations during an energy site survey. Consultants capture evidence on site, review AI suggestions and prepare a handover for planners.
 
-The app runs on a Node.js server with a JavaScript frontend. The spatial workspace uses Three.js, IndexedDB and a service worker; optional integrations provide OpenAI analysis, Supabase persistence and Langfuse tracing.
+The app runs on a Node.js server with a JavaScript frontend. The spatial workspace uses Three.js. Supabase provides cloud persistence, and the optional OpenAI and Langfuse integrations provide analysis and tracing.
 
 ## Contents
 
@@ -22,7 +22,7 @@ The app runs on a Node.js server with a JavaScript frontend. The spatial workspa
 ### Requirements
 
 - Node.js 22 or later, with npm.
-- A browser with JavaScript and IndexedDB enabled.
+- A browser with JavaScript and an internet connection.
 - The two tracked challenge ZIPs in `2026_12_11_munich_csse_Hackathon/`. Keep them in place: the server reads the checklist, example transcripts and photos from these archives at startup.
 
 Python, cloud accounts and API keys are optional for the initial local preview.
@@ -56,15 +56,11 @@ The server binds to `127.0.0.1` by default. Stop it with `Ctrl+C`. Camera and mi
 
 Replacing a photo invalidates its previous review and confirmation. Editing a completed survey reopens it. A successful AI check alone never completes the visit.
 
-#### Offline collection and device transfer
+#### Online saving and device transfer
 
-The browser saves surveys in IndexedDB. Open the app and the intended visit online before going offline, and wait for the **App ready for offline collection** message. You can then collect evidence and reopen the cached app without connectivity. AI checks and the completion action require an online connection.
+The workspaces need an internet connection. Surveys and customer records save to Supabase in production. In local development the Node.js server stores snapshots under `.data/surveys/`. Wait for **Synced** before closing a survey or sharing it with another device.
 
-Keep the app open when reconnecting so pending changes can sync, or use **Sync now**. Closing or locking the device does not guarantee a background upload. Export a backup before clearing browser storage.
-
-For another device, sync first and use **Open on another device**. That device must open the visit online and unlock the workspace if access protection is configured. Sync uses Supabase when configured; in local development it uses snapshots under `.data/surveys/` on the Node.js host.
-
-For phone installation and an end-to-end walkthrough, see [deployment and device testing](docs/SPATIAL_DEPLOYMENT.md).
+**Workspace → Upload earlier drafts** offers surveys saved by older releases. **Customers → Upload earlier test records** offers earlier customer records. Only upload fictional records in the public demo.
 
 ### Conversation and checklist: `/`
 
@@ -160,11 +156,11 @@ The repository includes a [Render Blueprint](render.yaml) and [Supabase SQL setu
 2. In Render, create a Blueprint from this repository's `main` branch. The Blueprint defines a Node.js web service named `ai-site-survey-copilot`, with build command `npm ci --omit=dev`, start command `npm start` and health path `/api/survey/config`.
 3. Supply `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY` in Render's environment settings. The OpenAI key enables text, vision and realtime; separate `REONIC_VISION_API_KEY` / `REONIC_REALTIME_API_KEY` overrides are optional. Set `OPENAI_MODEL` to a compatible model available to your project. The Blueprint already sets `NODE_ENV=production`, `BIND_HOST=0.0.0.0` and Node.js 22.
 4. Deploy and open `https://<your-render-host>/survey`. Create a survey and verify that **Sync now** succeeds.
-5. Open the shared visit on a second device, then test offline capture and reconnection on the actual target phone or tablet.
+5. Open the shared visit on a second device, then verify editing is blocked on disconnect and resumes on reconnection on the actual target phone or tablet.
 
 The health endpoint reports configuration state; an HTTP 200 by itself does not prove database access or a successful model call. Verify an actual save/load and photo check after setup.
 
-Supabase Storage holds immutable JSON snapshots and separate content-addressed photo/audio attachments. Snapshots reference attachments by hash; clients verify and restore them for offline use. Each attachment is limited to a 27 MB data URI. Postgres stores the current version and snapshot pointer. Stale writes return a conflict instead of silently overwriting newer work. Export local changes before choosing whether to load the cloud copy. Historical snapshots and orphan attachments are not automatically cleaned up; retain every attachment referenced by a snapshot you keep.
+Supabase Storage holds immutable JSON snapshots and separate content-addressed photo/audio attachments. Snapshots reference attachments by hash; clients verify and load them from the server. Large attachments upload in chunks. Postgres stores the current version and snapshot pointer. Stale writes return a conflict instead of silently overwriting newer work. Export local changes before choosing whether to load the cloud copy. Historical snapshots and orphan attachments are not automatically cleaned up; retain every attachment referenced by a snapshot you keep.
 
 See [the release acceptance report](docs/RELEASE_ACCEPTANCE.md) for implemented fixes, actual API evidence, mocked checks, the repeatable two-minute demo and remaining device/deployment gates. It explicitly distinguishes a controlled pilot from production acceptance.
 
@@ -185,7 +181,7 @@ npm run test:e2e
 | --- | --- |
 | `npm run check` | Syntax-checks repository `.mjs` files. |
 | `npm test` | Runs Node.js tests for checklist rules, number parsing, photo review, tracing, survey validation and storage contracts. |
-| `npm run test:e2e` | Runs Chromium tests for conversation/live voice and spatial survey workflows, including offline reload and sync conflicts. |
+| `npm run test:e2e` | Runs Chromium tests for conversation/live voice and spatial survey workflows, including online reload, disconnected access and sync conflicts. |
 | `npm run evaluate` | Runs deterministic checklist evaluation against scripted, hand-written and Reonic example visits. With Langfuse credentials, also exports a dataset run. |
 | `npm run evaluate -- --model` | Uses model-generated transcripts for checklist evaluation; makes paid API calls. |
 | `npm run evaluate:photos` | Sends challenge photos to the running server's conversation photo-analysis endpoint; makes paid API calls when vision is enabled. |
@@ -215,7 +211,6 @@ Automated tests use controlled model responses and storage adapters. They do not
 ```mermaid
 flowchart LR
     Browser[Browser / installed PWA] --> Node[Node.js HTTP server]
-    Browser --> Local[IndexedDB and cached app shell]
     Node --> AI[OpenAI analysis and transcription]
     Node --> Storage[Supabase private Storage]
     Node --> DB[Postgres metadata and save RPC]
@@ -228,10 +223,10 @@ Node.js mediates AI analysis and storage access. The conversation live voice con
 | Path | Responsibility |
 | --- | --- |
 | `server.mjs` | HTTP server, static assets, conversation APIs and integration setup |
-| `public/survey.mjs` | Spatial UI, IndexedDB, capture and sync |
+| `public/survey.mjs` | Spatial UI, capture and online saving |
 | `public/survey-model.mjs` | Survey validation, evidence confirmation and departure requirements |
 | `public/survey-scene.mjs` | Three.js room and device rendering |
-| `public/survey-sw.mjs` | Offline app-shell caching; update its cache version when shipping changed shell assets |
+| `public/survey-sw.mjs` | Retires service workers and app-shell caches from older releases |
 | `survey-routes.mjs` | Spatial endpoints, request validation and workspace access |
 | `survey-ai.mjs` | Structured plan proposals and two-pass photo review |
 | `survey-store.mjs` | Local snapshots and Supabase versioned persistence |
@@ -272,7 +267,7 @@ Images must be JPEG, PNG or WebP data URLs. Invalid input returns `400`. Missing
 | Cloud conflict | Export local work, then choose deliberately whether to load the newer cloud copy. Automatic field-level merging is not implemented. |
 | Local transcription fails | Install the Python requirements, warm up the selected model and check the server's Python path. Restart after configuration changes. |
 | Camera/microphone blocked on phone | Use HTTPS and check browser permissions. A LAN HTTP address is insufficient for device testing. |
-| Offline visit or latest UI is missing | Open and cache the visit online first. Refresh/relaunch after a service-worker update. Safari and an installed iOS app may keep separate local state. |
+| Connection required | Reconnect and open the visit from the workspace. |
 | Playwright cannot launch Chromium | Run `npx playwright install chromium`; Linux CI can install system dependencies with `npx playwright install --with-deps chromium`. |
 
 ## Scope and project background

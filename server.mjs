@@ -712,6 +712,8 @@ const staticFiles = {
   '/vendor/OrbitControls.js': ['node_modules/three/examples/jsm/controls/OrbitControls.js','text/javascript; charset=utf-8'],
   '/': ['public/index.html','text/html; charset=utf-8'],
   '/app.mjs': ['public/app.mjs','text/javascript; charset=utf-8'],
+  '/online-workspace.mjs': ['public/online-workspace.mjs','text/javascript; charset=utf-8'],
+  '/customer-sync.mjs': ['public/customer-sync.mjs','text/javascript; charset=utf-8'],
   '/home.mjs': ['public/home.mjs','text/javascript; charset=utf-8'],
   '/guide.mjs': ['public/guide.mjs','text/javascript; charset=utf-8'],
   '/customer.mjs': ['public/customer.mjs','text/javascript; charset=utf-8'],
@@ -734,7 +736,7 @@ const surveyStore = process.env.SUPABASE_URL && supabaseKey
   ? supabaseSurveyStore({ url: process.env.SUPABASE_URL, key: supabaseKey })
   : localSurveyStore(process.env.SURVEY_DATA_DIR || join(root, '.data', 'surveys'))
 const spatial = surveyRoutes({ store: surveyStore, ai: surveyAI(structured, photoKey), visionAvailable: Boolean(photoKey),
-  production: process.env.NODE_ENV === 'production', readBody, send })
+  production: process.env.NODE_ENV === 'production' || process.env.VERCEL === '1', readBody, send })
 
 const server = createServer((request, response) => {
   const handled = withTraceAttributes({
@@ -754,7 +756,8 @@ async function handle(request, response) {
     if (path.startsWith('/api/survey/') && await spatial.handle(request, response, path)) return
     if (request.method === 'GET' && Object.hasOwn(staticFiles, path)) {
       const [file, type] = staticFiles[path]
-      response.setHeader('Cache-Control', 'no-cache')
+      if (file === 'public/index.html') response.setHeader('Content-Security-Policy', "script-src 'self'; object-src 'none'; base-uri 'none'")
+      response.setHeader('Cache-Control', type.startsWith('text/html') || path === '/survey-sw.mjs' ? 'no-store' : 'no-cache')
       return send(response, await readFile(join(root, file)), type)
     }
     if (request.method === 'GET' && /^\/icon\/[a-z0-9-]+\.svg$/.test(path)) {
@@ -766,6 +769,7 @@ async function handle(request, response) {
       if (entry) return send(response, images.readFile(entry), 'image/jpeg')
     }
     if (request.method === 'GET' && path === '/api/bootstrap') {
+      response.setHeader('Cache-Control', 'no-store')
       return send(response, { checklist, fields, demo, guide, connected: Boolean(apiKey), visionAvailable: Boolean(photoKey), transcription,
         realtime: { available: Boolean(realtimeKey), model: realtimeModel, seconds: realtimeSeconds },
       })
