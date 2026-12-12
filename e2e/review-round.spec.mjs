@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { signIn, startOwnCheckIn, startVisit } from './helpers.mjs'
 
 // Findings of the UI review: browser Back, empty record pages, strict but never stuck homeowner chat,
 // one way of counting, long names, dialogs and the plain words people see.
@@ -6,7 +7,7 @@ test.use({ viewport: { width: 390, height: 844 } })
 
 async function newVisit(page, name = 'Weber', place = '') {
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await startVisit(page)
   await page.locator('#customer-new-form input[name=name]').fill(name)
   if (place) await page.locator('#customer-new-form input[name=place]').fill(place)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
@@ -14,13 +15,15 @@ async function newVisit(page, name = 'Weber', place = '') {
 
 async function checkIn(page, name = 'Huber') {
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
+  await startOwnCheckIn(page)
   await page.locator('#customer-new-form input[name=name]').fill(name)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.getByRole('button', { name: /Let’s get started/ }).click()
 }
 
 test('record pages without a record lead Home, never to a demo or an empty record', async ({ page }) => {
+  // Signed out, they lead to the sign-in instead (see auth.spec.mjs); here a consultant without an open record.
+  await signIn(page)
   for (const hash of ['visit', 'guide', 'guide/2', 'customer', 'conversation', 'checklist', 'photos', 'handover', 'nonsense', '']) {
     await page.goto('/#' + hash)
     await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()

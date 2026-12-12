@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { startDemoCheckIn } from './helpers.mjs'
 
 // The homeowner's self check-in: intro, strict answers, German, and the live voice call with OpenAI's side
 // played by the test (fake-realtime.mjs). No key or network is used.
 test.use({ viewport: { width: 390, height: 844 } })
 
+// Run as the consultant's demo of the check-in (signed in with the demo account), so the checklist can be read after.
 async function startCheckIn(page, name = 'Huber') {
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
+  await startDemoCheckIn(page)
   await page.locator('#customer-new-form input[name=name]').fill(name)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
 }
@@ -81,14 +83,16 @@ test('German end to end: intro, questions, chips and strictness, and the languag
   await expect(page.locator('.customer-count')).toContainText('1 von')
   await expect(last).toContainText('Möchten Sie, dass die Anlage Ihren Strom automatisch steuert')
   await page.getByRole('button', { name: 'Pausieren und zurück' }).click()
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
-  await page.getByRole('button', { name: /Continue as Weber/ }).click()
+  // The paused demo check-in continues from its record, still in German.
+  await page.goto('/#visit')
+  await page.getByRole('button', { name: 'Selbstauskunft fortsetzen' }).click()
   await expect(page.locator('.customer-count')).toContainText('1 von')
   await expect(page.getByRole('button', { name: 'Ja', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Ja', exact: true }).click()
   await expect(page.locator('.customer-count')).toContainText('2 von')
   await page.goto('/#checklist')
-  await expect(page.locator('.check-item', { hasText: 'Desired system size' }).first()).toContainText('As much as possible')
+  // The app is in German now: the checklist shows the German title and option; the filed value stays the English option.
+  await expect(page.locator('.check-item', { hasText: 'Gewünschte Anlagengröße' }).first()).toContainText('So viel wie möglich')
 })
 
 test('voice call: only answers the homeowner said are filed, the heard words are shown, and a dropped call reconnects', async ({ page }) => {
@@ -197,7 +201,7 @@ test('a German call asks the model for German, with German wording next to the o
   await expect(page.locator('.customer-heard')).toContainText('Ja, gerne.')
   await page.getByRole('button', { name: 'Auflegen' }).click()
   await page.goto('/#checklist')
-  await expect(page.locator('.check-item', { hasText: 'smart energy management' }).first()).toContainText('Ja, gerne.')
+  await expect(page.locator('.check-item', { hasText: 'intelligentes Energiemanagement' }).first()).toContainText('Ja, gerne.')
 })
 
 test('with a model connected, the homeowner\'s words still decide; a read-back is not carried into a call', async ({ page }) => {
@@ -250,4 +254,133 @@ test('with a model connected, the homeowner\'s words still decide; a read-back i
   expect(late[2][1].ok).toBe(true)
   expect(await creates()).toBe(before + 1)
   await expect(page.locator('.customer-count')).toContainText('1 of')
+})
+
+// ---- Word by word: the assistant's bubble grows with its speech, one bubble per turn. ----
+async function liveCall(page) {
+  const { fakeRealtime } = await import('./fake-realtime.mjs')
+  await page.addInitScript(fakeRealtime)
+  await page.route('**/api/bootstrap', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), realtime: { available: true, model: 'offline-fake', seconds: 900 } } }) })
+  await page.route('**/api/realtime/session', route => route.fulfill({ json: { sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n', seconds: 900, id: '00000000-0000-4000-8000-000000000021' } }))
+  await page.route('**/api/realtime/session/*/end', route => route.fulfill({ json: { closed: true } }))
+  await startCheckIn(page)
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
+  await page.getByRole('button', { name: 'Talk instead' }).click()
+  await expect.poll(() => page.evaluate(() => Boolean(window.__realtime.channel))).toBe(true)
+  await page.evaluate(() => window.__realtime.emit({ type: 'session.created' }))
+  await expect(page.locator('.customer-live')).toContainText('On a call')
+  return event => page.evaluate(event => window.__realtime.emit(event), event)
+}
+
+test('live call: the answer bubble grows word by word at speech pace and ends as the final transcript, one bubble per turn', async ({ page }) => {
+  const emit = await liveCall(page)
+  const before = await page.locator('.bubble.them').count()
+  const final = 'Lovely, thank you. Next, roughly how big should the solar system be, in kilowatt peak?'
+  await emit({ type: 'response.created', response: { id: 'resp_1' } })
+  // Thinking: three soft dots before the first word.
+  const turn = page.locator('.bubble.them').nth(before)
+  await expect(turn.locator('.customer-dots i')).toHaveCount(3)
+  await emit({ type: 'output_audio_buffer.started', response_id: 'resp_1' })
+  // The model streams the whole transcript well ahead of its audio, in small pieces.
+  for (const delta of final.match(/.{1,7}/g)) await emit({ type: 'response.output_audio_transcript.delta', response_id: 'resp_1', delta })
+  await expect(turn).toHaveClass(/speaking/)
+  const seen = []
+  for (let sample = 0; sample < 6; sample++) { seen.push(await turn.locator('p').innerText()); await page.waitForTimeout(450) }
+  // It grows over time, every step is the start of the final sentence, and it does not run ahead of speech.
+  for (const text of seen) expect(final.startsWith(text.trim())).toBe(true)
+  const counts = seen.map(text => text.trim().split(/\s+/).filter(Boolean).length)
+  for (let index = 1; index < counts.length; index++) expect(counts[index]).toBeGreaterThanOrEqual(counts[index - 1])
+  expect(counts.at(-1)).toBeGreaterThan(counts[0])
+  expect(counts.at(-1)).toBeLessThan(final.split(' ').length)
+  // The aria-live region stays silent while it grows.
+  await expect(page.locator('#customer-announce')).not.toContainText('Lovely')
+  await emit({ type: 'response.output_audio_transcript.done', response_id: 'resp_1', transcript: final })
+  await emit({ type: 'response.done', response: { id: 'resp_1', status: 'completed' } })
+  // The audio has played out: the words catch up and the caret goes.
+  await emit({ type: 'output_audio_buffer.stopped', response_id: 'resp_1' })
+  await expect(turn.locator('p')).toHaveText(final)
+  await expect(turn).not.toHaveClass(/speaking/)
+  await expect(page.locator('.bubble.them')).toHaveCount(before + 1)
+  await expect(page.locator('#customer-announce')).toHaveText(final)
+
+  // A tool-only response leaves no bubble behind.
+  await emit({ type: 'response.created', response: { id: 'resp_2' } })
+  await emit({ type: 'response.done', response: { id: 'resp_2', status: 'completed' } })
+  await expect(page.locator('.bubble.them')).toHaveCount(before + 1)
+
+  // The homeowner talks over the next answer: the words heard so far stay, marked as interrupted, without "…".
+  await emit({ type: 'response.created', response: { id: 'resp_3' } })
+  await emit({ type: 'output_audio_buffer.started', response_id: 'resp_3' })
+  const long = 'Great. And do you already know if you would like a battery storage system, so you can use your own power in the evening?'
+  for (const delta of long.match(/.{1,9}/g)) await emit({ type: 'response.output_audio_transcript.delta', response_id: 'resp_3', delta })
+  const cut = page.locator('.bubble.them').nth(before + 1)
+  await expect.poll(async () => (await cut.locator('p').innerText()).split(/\s+/).length).toBeGreaterThan(2)
+  await emit({ type: 'input_audio_buffer.speech_started' })
+  await emit({ type: 'output_audio_buffer.cleared', response_id: 'resp_3' })
+  await expect(cut).toHaveClass(/interrupted/)
+  const kept = await cut.locator('p').innerText()
+  expect(long.startsWith(kept)).toBe(true)
+  expect(kept.length).toBeLessThan(long.length)
+  expect(kept).not.toMatch(/…|\.\.\.$/)
+  await expect(cut.locator('.bubble-note')).toHaveText('Interrupted')
+  // The full transcript that arrives after the cut does not replace what was heard, and no second bubble appears.
+  await emit({ type: 'response.output_audio_transcript.done', response_id: 'resp_3', transcript: long })
+  await emit({ type: 'response.done', response: { id: 'resp_3', status: 'cancelled', status_details: { reason: 'turn_detected' } } })
+  await page.waitForTimeout(300)
+  await expect(cut.locator('p')).toHaveText(kept)
+  await expect(page.locator('.bubble.them')).toHaveCount(before + 2)
+  // The homeowner's words come after the cut answer, and the interruption filed nothing.
+  await emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Sorry, one moment.' })
+  await expect(page.locator('.bubble').last()).toHaveText('Sorry, one moment.')
+  await expect(page.locator('.customer-count')).toContainText('0 of')
+
+  // The homeowner's transcript often arrives after the answer to it has started: it still goes above that answer.
+  await emit({ type: 'input_audio_buffer.speech_started' })
+  await emit({ type: 'response.created', response: { id: 'resp_4' } })
+  await emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Can I think about it?' })
+  await expect(page.locator('.bubble').last()).toHaveClass(/speaking/)
+  await expect(page.locator('.bubble').nth(-2)).toHaveText('Can I think about it?')
+  // A response that is still speaking when the call ends is shown whole, without a caret.
+  await emit({ type: 'response.output_audio_transcript.delta', response_id: 'resp_4', delta: 'No problem, take your time. ' })
+  await emit({ type: 'response.output_audio_transcript.done', response_id: 'resp_4', transcript: 'No problem, take your time.' })
+  await page.getByRole('button', { name: 'End call' }).click()
+  await expect(page.locator('.bubble.them').last().locator('p')).toHaveText('No problem, take your time.')
+  await expect(page.locator('.bubble.speaking')).toHaveCount(0)
+  await expect(page.locator('.bubble.them')).toHaveCount(before + 3)
+})
+
+test('typed mode: the reply types out word by word, and tapping a chip finishes it at once', async ({ page }) => {
+  await startCheckIn(page)
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
+  const last = page.locator('.bubble.them').last()
+  await expect(last).toContainText('Hello Huber')
+  await expect(last).not.toHaveClass(/speaking/)
+  await page.locator('#customer-form input').fill('what do you mean?')
+  await page.locator('#customer-form button.primary').click()
+  const reply = page.locator('.bubble.them').last()
+  // First the thinking dots, then a growing text, then the whole explanation.
+  const first = await reply.locator('p').innerText()
+  await expect(reply).toHaveClass(/speaking/)
+  await expect(reply).toContainText('The choices are')
+  await expect(reply).not.toHaveClass(/speaking/)
+  expect(first.length).toBeLessThan((await reply.locator('p').innerText()).length)
+  await expect(page.locator('#customer-announce')).toContainText('The choices are')
+  // Tapping a chip while a reply is still typing shows that reply whole at once.
+  await page.locator('#customer-form input').fill('okay')
+  await page.locator('#customer-form button.primary').click()
+  await page.getByRole('button', { name: 'I don’t know' }).click()
+  const typed = page.locator('.bubble.them').nth(-2)
+  await expect(typed).not.toHaveClass(/speaking/)
+  await expect(typed).toContainText('could you tell me again?')
+  await expect(page.locator('.customer-count')).toContainText('1 of')
+})
+
+test('typed mode with reduced motion shows each reply at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await startCheckIn(page)
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
+  await page.locator('#customer-form input').fill('what do you mean?')
+  await page.locator('#customer-form button.primary').click()
+  const reply = page.locator('.bubble.them').last()
+  expect(await reply.locator('p').innerText()).toContain('The choices are')
 })

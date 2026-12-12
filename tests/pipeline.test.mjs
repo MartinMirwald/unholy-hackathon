@@ -51,13 +51,25 @@ function mismatch(value, schema, path = 'answer') {
 const calls = []
 const problems = []
 // What the stand-in "sees" in the photo: an old meter cabinet. And what it "reads" in the conversation.
+// A second stand-in photo shows a front door: the model must say so, and the verdict must refuse it.
+const doorUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAg=='
 function answer(name, body) {
   const user = body.input.find(message => message.role === 'user').content
+  const door = Array.isArray(user) && user.some(part => part.image_url === doorUrl)
+  if (name === 'photo_observation' && door) return { role: 'unknown', clarity: 'clear', markers: [], issues: [],
+    readings: { tile: { value: null, confidence: 0 }, material: { value: null, confidence: 0 }, fuseType: { value: null, confidence: 0 }, board: { value: null, confidence: 0 }, meterReading: { value: null, confidence: 0 } } }
+  if (name === 'photo_findings' && door) {
+    const { requested_slot: requested } = JSON.parse(user.find(part => part.type === 'input_text').text)
+    return { verdict: { subject: 'a front door', subjectMatchesSlot: requested ? false : null, quality: [], confidence: .9, action: 'wrong' },
+      slot: 'none', caption: 'Front door', confidence: .9, fuses: 'not_visible', meter_board: 'not_visible', meter: 'not_visible', register: 'not_visible', reading: '', serial: '', fuse_rating: '',
+      roof_covering: 'not_visible', roof_features: [], building: 'not_visible', heating: 'not_visible', hot_water: 'not_visible', wallbox: false, issues: [] }
+  }
   if (name === 'photo_observation') return { role: 'cabinet', clarity: 'clear', markers: ['cabinet_layout', 'installed_meter', 'breaker_or_fuse_layout'], issues: [],
     readings: { tile: { value: null, confidence: 0 }, material: { value: null, confidence: 0 }, fuseType: { value: 'Screw-in fuses', confidence: .9 }, board: { value: 'Wooden board', confidence: .8 }, meterReading: { value: null, confidence: 0 } } }
   if (name === 'photo_findings') {
     const { slots } = JSON.parse(user.find(part => part.type === 'input_text').text)
     return {
+      verdict: { subject: 'a meter cabinet', subjectMatchesSlot: null, quality: [], confidence: .85, action: 'accept' },
       slot: slots.find(slot => slot.title === 'Photos of the meter cabinet').code, caption: 'Old meter cabinet', confidence: .8,
       fuses: 'screw_in', meter_board: 'wooden', meter: 'ferraris', register: 'not_visible', reading: '', serial: '', fuse_rating: '',
       roof_covering: 'not_visible', roof_features: [], building: 'not_visible', heating: 'not_visible', hot_water: 'not_visible', wallbox: false, issues: [],
@@ -142,6 +154,20 @@ test('photo step: two strict checks attach the photo, the reading step reports w
   assert.equal(result.readings.fuseType.confirmed, false)
   assert.deepEqual(calls.map(call => call.name).sort(), ['photo_findings', 'photo_observation', 'photo_observation'])
   assert.ok(calls.every(call => call.authorization === 'Bearer test-key'))
+  // The verdict in plain words, from the same rules as offline.
+  assert.equal(result.verdict.action, 'accept')
+  assert.equal(result.verdict.slot, 'Photos of the meter cabinet')
+  assert.match(result.verdict.message.en, /^Meter cabinet, accepted\. Read: /)
+  assert.equal(result.observation.subject, 'a meter cabinet')
+})
+
+test('photo step: a front door for the meter slot is named and refused, not filed', async () => {
+  const result = await post('/api/analyze-photo', { image: doorUrl, expected: 'meter', visit: 'visit-1' })
+  assert.equal(result.verdict.action, 'wrong')
+  assert.equal(result.verdict.subjectMatchesSlot, false)
+  assert.equal(result.verdict.message.en, 'This looks like a front door, not the electricity meter (confidence 90 %). Please take a photo of the electricity meter.')
+  assert.equal(result.verdict.modelAction, 'wrong')
+  assert.deepEqual(result.slots, [])
 })
 
 test('the whole pipeline: model facts and photo reading are cross-checked into a filled checklist', async () => {

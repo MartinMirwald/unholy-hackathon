@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
+import { startVisit } from './helpers.mjs'
 
 // The demo story from the challenge brief, end to end in a browser, offline:
 // 1. a visit happens, 2. the checklist fills itself, 3. gaps and conflicts are flagged, fixed, and the
@@ -92,7 +93,7 @@ test('unsorted photos go in together; the asbestos roof and the half-timbered ho
   await offline(page)
   await page.goto('/#visit')
   await page.goto('/#home')
-  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await startVisit(page)
   await page.getByLabel('Customer name').fill('Batch import')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   // A new visit opens the guided flow; these tests work on the record pages.
@@ -108,7 +109,8 @@ test('unsorted photos go in together; the asbestos roof and the half-timbered ho
   await expect(flags).toContainText('Retake the meter photo')
   await page.locator('.record-tabs a[href=\"#photos\"]').first().click()
   await expect(page.locator('.slot.filled')).toHaveCount(3)
-  await expect(page.locator('.photo-card').filter({ hasText: 'Retake requested' })).toHaveCount(1)
+  // The glare on the meter photo: refused with the reason, kept under "Rejected" for the consultant to decide.
+  await expect(page.getByRole('region', { name: 'Rejected photos' }).locator('.verdict').filter({ hasText: 'Needs a new photo' })).toHaveCount(1)
 })
 
 test('another checklist built from the same blocks is filled by the same pipeline', async ({ page }) => {
@@ -151,7 +153,7 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     await route.fulfill({ json: replies[bodies.length - 1] })
   })
   await page.goto('/#home')
-  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await startVisit(page)
   await page.getByLabel('Customer name').fill('Photo step')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   // A new visit opens the guided flow; these tests work on the record pages.
@@ -171,7 +173,8 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
   await page.locator('.record-tabs a[href=\"#photos\"]').first().click()
   const slot = page.locator('.slot').filter({ hasText: 'Heat pump location outdoors' })
   await expect(slot).toHaveClass(/suggested/)
-  await page.locator('.photo-card').filter({ hasText: 'Lawn beside the house' }).getByRole('button', { name: 'Review photo' }).click()
+  await expect(page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Open photo: Lawn beside the house' }) })).toContainText('Please confirm')
+  await page.getByRole('button', { name: 'Open photo: Lawn beside the house' }).click()
   await expect(page.locator('#photo-form select')).toHaveValue(slotId('Heat pump location outdoors'))
   await page.locator('#photo-form input[name=confirmed]').check()
   await page.getByRole('button', { name: 'Confirm and assign' }).click()

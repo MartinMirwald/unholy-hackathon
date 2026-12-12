@@ -70,6 +70,15 @@ Legend: **Done** = built and covered by a test. **Done, verify with key** = buil
 4. **"Not sure" keeps a person in the loop.** It does not overrule a definite photo and does not create a conflict.
 5. **No invented numbers.** Costs appear only when the consultant quoted them. The business case in `docs/DEMO.md` uses variables the team fills with Reonic's answers.
 
+### Photo human-in-the-loop
+
+1. Every photo gets a verdict `{ subject, subjectMatchesSlot, quality, confidence, action }` (`photoVerdict` in `public/photo-review.mjs`), the same rules online (model) and offline (hand labels plus image measures for dark, blur, tilt).
+2. accept: the photo fills its slot. A free photo ("Take photo", "Choose from gallery") goes to the best matching open slot and the card says which; the person can move it.
+3. retake (right subject, poor photo) and wrong (another subject): the photo is kept with status `rejected` and its reason, fills no slot and feeds no fact or cross-check; the slot shows "Needs a new photo".
+4. The person chooses: Take again (replaces it), Use anyway (fills the slot as manual evidence, "confirmed by you despite: <issue>"), move it to another slot ("It is actually …"), or Delete.
+5. confirm (unsure): never assigned silently; nothing is filled until the person names the slot.
+6. Rejected photos stay visible under "Rejected" in the Photos tab, and the handover and the JSON export (`rejected_photos`) list them with their reasons.
+
 ## 6. Next sources (not built)
 
 From the OnlyPanels suggestion, in order of value for this checklist:

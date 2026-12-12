@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { waitUntil } from '@vercel/functions'
 import { caseVisit, demo, flattenChecklist, guide, reonicCases, review, runSuite, simulatedVisits } from './public/visit.mjs'
-import { findingCodes, finishPhotoReview, photoFindings, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, planPhotoReview } from './public/photo-review.mjs'
+import { findingCodes, finishPhotoReview, modelObservation, photoActions, photoFindings, photoIssueCodes, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, photoVerdict, planPhotoReview } from './public/photo-review.mjs'
 import { activeTraceId, flushTracing, initTracing, observe, score, shutdownTracing, usageDetails, withTraceAttributes } from './langfuse.mjs'
 import { lookupSite } from './opendata.mjs'
 import { runLangfuseExperiment } from './scripts/langfuse-experiment.mjs'
@@ -305,8 +305,16 @@ async function transcriptFacts(segments, descriptors = activeFields, metadata) {
 
 // Pipeline step 1b: read what a photo shows, in fixed codes, and suggest its upload slot.
 // Separate from the strict slot check (observePhoto) so each call has one job and its own trace.
-function describePhoto(image, slots, metadata) {
+// The verdict the reading step must give, in the same shape as photoVerdict() in photo-review.mjs.
+// subject is required: the model always says what the photo shows, in plain words.
+const photoVerdictSchema = schema({
+  subject: string, subjectMatchesSlot: { type: ['boolean', 'null'] },
+  quality: array(choice(photoIssueCodes)), confidence: number, action: choice(photoActions),
+})
+
+function describePhoto(image, slots, metadata, requested = null) {
   return structured('read-photo', 'photo_findings', schema({
+    verdict: photoVerdictSchema,
     slot: choice([...slots.map(slot => slot.code), 'none']),
     caption: string, confidence: number,
     fuses: choice(findingCodes.fuses), meter_board: choice(findingCodes.meter_board), meter: choice(findingCodes.meter),
@@ -323,8 +331,12 @@ function describePhoto(image, slots, metadata) {
     'roof_covering: the covering of the main roof; corrugated_sheets for wavy fibre-cement or similar sheets. roof_features: everything from the list that is visible on the roof. building: half_timbered for an exposed timber-frame facade.',
     'heating: the fuel or type of the main heat generator when identifiable. hot_water: storage_tank when a hot water cylinder is visible, instantaneous_heater for a small point-of-use or wall-hung instantaneous heater. wallbox: true when an EV charge point is visible.',
     'issues: blur, dark, glare, finger (a finger or object in front of the lens) or cropped, only when it hides what the photo is meant to show. caption: at most six words naming the subject. confidence: 0 to 1 for the whole reading.',
+    'verdict.subject: always say what the photo actually shows, in at most six plain words with an article, such as "a front door", "a meter cabinet", "a roof seen from the street". Never leave it empty and never name the requested slot unless that is what is visible.',
+    'verdict.subjectMatchesSlot: true when the subject is what the requested slot in the user message asks for, false when it is something else, null when no slot was requested.',
+    'verdict.quality: problems that hide what the slot needs: tilted (a box, meter or label shot clearly at an angle, not straight on), cropped (part of the subject cut off), blur, dark, glare, finger, unreadable (a label, display or number the slot needs cannot be read), incomplete (a required detail is outside the photo). Empty when the photo is usable.',
+    'verdict.confidence: 0 to 1, how sure you are about the subject. verdict.action: accept (right subject, usable photo), retake (right subject, poor photo), wrong (another subject than requested), confirm (you are unsure what it shows or no slot was requested and none fits).',
   ].join(' '), [
-    { type: 'input_text', text: JSON.stringify({ slots: slots.map(({ code, title, description }) => ({ code, title, description })) }) },
+    { type: 'input_text', text: JSON.stringify({ requested_slot: requested, slots: slots.map(({ code, title, description }) => ({ code, title, description })) }) },
     { type: 'input_image', image_url: image, detail: 'high' },
   ], photoKey, metadata)
 }
@@ -371,6 +383,16 @@ function withFindings(result, first, described, slots) {
   return { ...review, findings: { caption: findings.caption, confidence: findings.confidence, facts: unreliable ? {} : findings.facts, suggested: unreliable ? [] : findings.suggested } }
 }
 
+// The plain-words verdict (what it shows, right slot or not, what is wrong, how sure, what next), computed
+// by the same deterministic rules as offline. The browser recomputes it with its own image measures.
+function withVerdict(review, described, slots, requestedTitle, first) {
+  const slotTitle = slots.find(slot => slot.code === described?.slot)?.title
+  const observation = { ...modelObservation(review, described, first), slotTitles: slotTitle ? [slotTitle] : [] }
+  const list = slots.map(slot => ({ title: slot.title, ids: slot.ids, role: Object.keys(guide).find(role => guide[role].field === slot.title) || '' }))
+  const target = requestedTitle ? list.find(slot => slot.title === requestedTitle) || null : null
+  return { ...review, observation, verdict: { ...photoVerdict(observation, target, list), modelAction: described?.verdict?.action || null } }
+}
+
 // One photo review = one trace. Pipeline step 1: sort one photo into its slot and read it.
 //   1a. observePhoto: strict check of six slots with hard visibility rules, run twice; only two agreeing checks attach a photo on their own.
 //   1b. describePhoto: coded reading (fuse type, roof covering, meter display …) plus a slot suggestion for every upload slot of the active checklist.
@@ -381,12 +403,14 @@ async function reviewPhoto(image, expected, list = activeFields, metadata) {
   }
   const slots = imageSlots(list)
   const expectedRole = Object.hasOwn(guide, expected) ? expected : Object.keys(guide).find(role => guide[role].field === expected)
+  // The slot the person asked for, by title: a guide role or any image slot of the checklist.
+  const requestedTitle = expectedRole ? guide[expectedRole].field : slots.find(slot => slot.title === expected)?.title || ''
   return observe('review-photo', { input: { expectedSlot: expectedRole || null, photo: image } }, async root => {
     const traceId = activeTraceId()
     const slots = imageSlots(list)
     const [first, described] = await Promise.all([
       observePhoto(image, false, metadata),
-      describePhoto(image, slots, metadata).catch(error => { console.warn('Photo reading unavailable:', error.message); return null }),
+      describePhoto(image, slots, metadata, requestedTitle || null).catch(error => { console.warn('Photo reading unavailable:', error.message); return null }),
     ])
     const plan = planPhotoReview(first, expectedRole)
     let second
@@ -403,7 +427,7 @@ async function reviewPhoto(image, expected, list = activeFields, metadata) {
       const fieldIds = plan.status === 'verify'
         ? list.filter(field => field.type === 'Image' && field.title === guide[plan.role].field).map(field => field.id)
         : []
-      const review = withFindings({ ...finishPhotoReview(plan, second, fieldIds), readings: photoReadings(first, second) }, first, described, slots)
+      const review = withVerdict(withFindings({ ...finishPhotoReview(plan, second, fieldIds), readings: photoReadings(first, second) }, first, described, slots), described, slots, requestedTitle, first)
       check.update({ output: { status: review.status, role: review.role, slots: review.slots, reason: review.quality?.[0]?.en ?? null } })
       return review
     })
@@ -637,6 +661,9 @@ const staticFiles = {
   '/numbers.mjs': ['public/numbers.mjs','text/javascript; charset=utf-8'],
   '/photo-labels.mjs': ['public/photo-labels.mjs','text/javascript; charset=utf-8'],
   '/transcript-rules.mjs': ['public/transcript-rules.mjs','text/javascript; charset=utf-8'],
+  '/i18n.mjs': ['public/i18n.mjs','text/javascript; charset=utf-8'],
+  '/auth.mjs': ['public/auth.mjs','text/javascript; charset=utf-8'],
+  '/account.mjs': ['public/account.mjs','text/javascript; charset=utf-8'],
 }
 
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY

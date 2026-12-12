@@ -137,10 +137,13 @@ export function finishPhotoReview(plan, second, fieldIds) {
 
 export function reviewedPhotoSlots(image) {
   if (image.confirmedSlots?.length) return image.confirmedSlots
+  // A photo with a verdict fills its slot only when accepted. Rejected and unsure photos fill nothing.
+  if (image.verdict) return image.status === 'accepted' && image.verdict.action === 'accept' ? image.verdict.slotIds || [] : []
   return image.review?.status === 'accepted' ? image.review.slots : []
 }
 
 export function photoReviewReason(image) {
+  if (image.verdict) return image.status === 'accepted' ? null : image.verdict.message
   if (image.review?.quality?.length) return image.review.quality[0]
   if (image.quality?.length) return image.quality[0]
   if (!image.sample && !image.review && !image.confirmedSlots?.length) {
@@ -221,6 +224,233 @@ export function photoReadingSuggestions(image) {
     return { key, title: photoReadingTitles[key], value: reading.value, confidence: reading.confidence, level: reading.level,
       prefill: confirmed ?? (reading.level === 'confident' ? reading.value : '') }
   })
+}
+
+// ---- The verdict on one photo: what it shows, whether that is what the slot asks for, what is wrong
+// with it, how sure we are, and what happens next. Deterministic: the same observation gives the same
+// verdict and the same words, whether the observation came from the vision model, from our hand labels
+// (offline) or only from the image measures. The model only makes the observation better.
+//   accept  right subject, usable photo: it fills the slot.
+//   retake  right subject, poor photo: kept as rejected with the reason; a person takes it again or uses it anyway.
+//   wrong   another subject than the slot asks for: kept as rejected; delete, take again or move it to its slot.
+//   confirm unsure: nothing is filled until a person names the slot.
+export const photoActions = ['accept', 'retake', 'confirm', 'wrong']
+export const photoIssueCodes = ['tilted', 'cropped', 'blur', 'dark', 'glare', 'finger', 'unreadable', 'incomplete']
+// Below this the subject is a guess: never a wrong-subject verdict, never an automatic slot.
+export const sureSubject = 0.7
+// Subjects photographed straight on, where a tilted frame hides or distorts labels and layout.
+const straightOn = ['cabinet', 'fuse', 'meter']
+
+const issueWords = {
+  tilted: message('it is tilted', 'es ist schief aufgenommen'),
+  cropped: message('part of it is cut off', 'ein Teil ist abgeschnitten'),
+  blur: message('it is blurred', 'es ist unscharf'),
+  dark: message('it is too dark', 'es ist zu dunkel'),
+  glare: message('glare hides part of it', 'eine Spiegelung verdeckt einen Teil'),
+  finger: message('a finger covers part of it', 'ein Finger verdeckt einen Teil'),
+  unreadable: message('the label or display cannot be read', 'Typenschild oder Anzeige sind nicht lesbar'),
+}
+const incompleteWords = {
+  cabinet: message('the meter and the breaker layout are not both visible', 'Zähler und Sicherungen sind nicht beide zu sehen'),
+  fuse: message('no label shows that it is the service connection box', 'kein Schild zeigt, dass es der Hausanschlusskasten ist'),
+  meter: message('the meter number and the 1.8.0 reading are not both readable', 'Zählernummer und Zählerstand 1.8.0 sind nicht beide lesbar'),
+  tile: message('the tile edges and profile are not visible', 'Kanten und Profil des Ziegels sind nicht zu sehen'),
+  roof: message('the roof edges are not in the picture', 'die Dachränder sind nicht im Bild'),
+  heating: message('the heating connections or the nameplate are not visible', 'Anschlüsse oder Typenschild der Heizung sind nicht zu sehen'),
+}
+// What a subject is called in a sentence: "the meter cabinet" for the slot, "a meter cabinet" for what a photo shows.
+export const subjectNames = {
+  cabinet: { the: message('the meter cabinet', 'der Zählerschrank'), a: message('a meter cabinet', 'ein Zählerschrank'), title: message('Meter cabinet', 'Zählerschrank') },
+  fuse: { the: message('the service connection box', 'der Hausanschlusskasten'), a: message('a service connection box', 'ein Hausanschlusskasten'), title: message('Service connection box', 'Hausanschlusskasten') },
+  meter: { the: message('the electricity meter', 'der Stromzähler'), a: message('an electricity meter', 'ein Stromzähler'), title: message('Electricity meter', 'Stromzähler') },
+  tile: { the: message('the roof tile', 'der Dachziegel'), a: message('a roof tile', 'ein Dachziegel'), title: message('Roof tile', 'Dachziegel') },
+  roof: { the: message('the roof', 'das Dach'), a: message('a roof', 'ein Dach'), title: message('Roof overview', 'Dachübersicht') },
+  heating: { the: message('the heating system', 'die Heizung'), a: message('a heating system', 'eine Heizung'), title: message('Heating system', 'Heizung') },
+}
+// Other upload slots of the example checklist, named by what their photo shows.
+const slotSubjects = {
+  'Heat pump location outdoors': { the: message('the outdoor heat pump location', 'der Aufstellort der Wärmepumpe'), a: message('an outdoor spot beside the house', 'ein Platz im Freien am Haus') },
+  'Wall penetration, outside': { the: message('the wall penetration outside', 'die Wanddurchführung außen'), a: message('an outside wall', 'eine Außenwand') },
+  'Wall penetration, inside': { the: message('the wall penetration inside', 'die Wanddurchführung innen'), a: message('an inside wall', 'eine Innenwand') },
+  'Photos of the solar thermal system': { the: message('the solar thermal system', 'die Solarthermieanlage'), a: message('solar thermal collectors', 'Solarthermie-Kollektoren') },
+}
+const cap = text => text.charAt(0).toUpperCase() + text.slice(1)
+const percent = value => Math.round(value * 100) + ' %'
+const joinWords = (list, and) => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' ' + and + ' ' + list[list.length - 1]
+
+/** How a slot is named: { the, title } in both languages. slot = { title, role }. */
+export function slotName(slot) {
+  if (!slot) return null
+  const known = subjectNames[slot.role] || slotSubjects[slot.title]
+  return { the: known?.the || message('the photo “' + slot.title + '”', 'das Foto „' + slot.title + '“'), title: subjectNames[slot.role]?.title || message(slot.title, slot.title) }
+}
+
+/** The issue codes as words, joined: "it is tilted and part of it is cut off". */
+export function issueText(codes, role) {
+  const words = codes.map(code => code === 'incomplete' ? incompleteWords[role] || message('a required detail is not visible', 'ein nötiges Detail ist nicht zu sehen') : issueWords[code]).filter(Boolean)
+  return message(joinWords(words.map(word => word.en), 'and'), joinWords(words.map(word => word.de), 'und'))
+}
+
+const fits = (observation, slot) => Boolean(slot) && ((observation.role && observation.role === slot.role) || (observation.slotTitles || []).includes(slot.title))
+
+/**
+ * observation: what is known about the photo, from any source:
+ *   { role: one of photoRoles or '', subject: { en, de } | string | null (what it shows, in words),
+ *     slotTitles: [checklist slot titles it documents], issues: [photoIssueCodes], confidence: 0..1,
+ *     read: [values read from it], source: 'model' | 'labels' | 'measures',
+ *     verified: false when the model's strict two-pass check did not confirm it (then a free photo is only suggested) }
+ * target: the slot the person asked for ({ title, role, ids }), or null for a free photo.
+ * slots: every upload slot of the checklist ({ title, role, ids }), best candidates first.
+ * Returns { subject, subjectMatchesSlot, quality, confidence, action, slot, slotIds, suggested, message, checked, source }.
+ */
+export function photoVerdict(observation = {}, target = null, slots = []) {
+  const obs = { role: '', slotTitles: [], issues: [], confidence: 0, read: [], ...observation }
+  const known = Boolean(obs.role || obs.slotTitles.length || obs.subject)
+  const confidence = known ? clamp(obs.confidence) : 0
+  // The subject in words. A string from the model is used in both languages.
+  const said = typeof obs.subject === 'string' ? message(obs.subject, obs.subject) : obs.subject
+  const subject = said?.en ? said : subjectNames[obs.role]?.a || slotSubjects[obs.slotTitles[0]]?.a || null
+  const home = slots.find(slot => fits(obs, slot)) || null
+  const slot = target || home
+  // The strict role check wins; the model's own yes/no on the requested slot counts when no role fits.
+  // A requested slot can only be judged where the source knows that kind of subject: a guide subject, a slot
+  // our labels name, or a model that answered for this slot. Elsewhere (e.g. "Scaffolding area") the choice stands.
+  const judgeable = Boolean(target && (target.role || slotSubjects[target.title] || obs.matchesTarget != null || (obs.slotTitles || []).includes(target.title)))
+  const matches = target ? (known && judgeable ? fits(obs, target) || obs.matchesTarget === true : null) : (home ? true : null)
+  const role = slot?.role || obs.role
+  // Tilt only counts where the photo should be straight on; other issues always count.
+  const codes = [...new Set(obs.issues.filter(code => photoIssueCodes.includes(code) && (code !== 'tilted' || straightOn.includes(role))))]
+  const quality = codes.map(code => ({ code, ...issueText([code], role) }))
+  const name = slotName(slot)
+  const base = { subject: subject?.en || null, subjectText: subject, subjectMatchesSlot: matches, quality, confidence,
+    slot: slot?.title || '', slotRole: slot?.role || '', slotIds: slot?.ids || [], suggested: '', checked: known, source: obs.source || (known ? 'labels' : 'measures'), read: obs.read }
+  const result = (action, en, de, extra = {}) => ({ ...base, action, message: message(en, de), ...extra })
+  const sure = '(confidence ' + percent(confidence) + ')', sicher = '(Sicherheit ' + percent(confidence) + ')'
+
+  if (target && matches === false) {
+    const other = home && home.title !== target.title ? home.title : ''
+    const otherName = other ? slotName(home).title : null
+    if (confidence < sureSubject) {
+      return result('confirm', 'This may be ' + subject.en + ', not ' + name.the.en + ' ' + sure + '. Is it ' + name.the.en + '?',
+        'Das ist vielleicht ' + subject.de + ', nicht ' + name.the.de + ' ' + sicher + '. Ist es ' + name.the.de + '?', { suggested: other })
+    }
+    return result('wrong', 'This looks like ' + subject.en + ', not ' + name.the.en + ' ' + sure + '.' + (other ? ' It fits “' + otherName.en + '”.' : ' Please take a photo of ' + name.the.en + '.'),
+      'Das ist vermutlich ' + subject.de + ', nicht ' + name.the.de + ' ' + sicher + '.' + (other ? ' Es passt zu „' + otherName.de + '“.' : ' Bitte fotografieren Sie ' + name.the.de.replace(/^der /, 'den ') + '.'), { suggested: other })
+  }
+  if (codes.length) {
+    const wrong = issueText(codes, role)
+    if (!slot) {
+      return result('retake', cap(wrong.en) + '. Please take it again.', cap(wrong.de) + '. Bitte noch einmal fotografieren.')
+    }
+    const lead = matches ? 'This is ' + name.the.en + ', good, but ' : 'This photo for ' + name.the.en + ' could not be checked: '
+    const leadDe = matches ? 'Das ist ' + name.the.de + ', gut, aber ' : 'Das Foto für ' + name.the.de + ' ist nicht prüfbar: '
+    return result('retake', lead + wrong.en + '. Please take it again.', leadDe + wrong.de + '. Bitte noch einmal fotografieren.')
+  }
+  if (!slot) {
+    if (!known) return result('confirm', 'Not sure what this photo shows. Which photo is it?', 'Unklar, was dieses Foto zeigt. Welches Foto ist es?')
+    return result('confirm', cap(subject?.en || 'this photo') + ': no needed photo matches it ' + sure + '. Choose where it belongs or delete it.',
+      cap(subject?.de || 'dieses Foto') + ': kein benötigtes Foto passt dazu ' + sicher + '. Wählen Sie das passende Feld oder löschen Sie es.')
+  }
+  if (!known || matches === null) {
+    // The person chose the slot and nothing contradicts it: added, and said plainly that it was not checked.
+    return result('accept', name.title.en + ': added as you chose. It could not be checked automatically.',
+      name.title.de + ': wie gewählt hinzugefügt. Es konnte nicht automatisch geprüft werden.')
+  }
+  // A free photo the model could not verify twice (see planPhotoReview) is suggested, not filed.
+  if (confidence < sureSubject || (!target && obs.verified === false)) {
+    return result('confirm', 'This may be ' + name.the.en + ' ' + sure + '. Please confirm.', 'Das ist vielleicht ' + name.the.de + ' ' + sicher + '. Bitte bestätigen.', { suggested: slot.title })
+  }
+  const read = obs.read.length ? ' Read: ' + obs.read.join(', ') + '.' : ''
+  return result('accept', name.title.en + ', accepted.' + read, name.title.de + ', übernommen.' + (obs.read.length ? ' Gelesen: ' + obs.read.join(', ') + '.' : ''))
+}
+
+/** Map our hand labels' quality sentences to issue codes. */
+export function issueCodesFromText(list = []) {
+  const patterns = [['finger', /finger/i], ['glare', /glare|reflect/i], ['dark', /dark/i], ['blur', /blur|sharp|focus/i], ['tilted', /tilt/i], ['cropped', /widen|cut off|whole subject/i], ['unreadable', /unreadable|cannot be read/i]]
+  return [...new Set(list.flatMap(item => patterns.filter(([, pattern]) => pattern.test(item?.en || item)).map(([code]) => code)))]
+}
+
+/** Offline observation from a hand label (photo-labels.mjs), matched by file name. */
+export function labelObservation(label) {
+  if (!label) return null
+  const note = String(label.note || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/:.*$/, '').trim()
+  const subject = subjectNames[label.role]?.a || slotSubjects[label.slots?.[0]]?.a || (note ? message('a ' + note.replace(/^(a|an|the) /i, ''), note) : null)
+  // Our labels were written by people who looked at the photo, so the subject is sure; the score says so.
+  return { role: label.role || '', subject, slotTitles: label.slots || [], issues: issueCodesFromText(label.quality), confidence: .9,
+    read: Object.values(label.facts || {}), source: 'labels' }
+}
+
+/** Observation from the vision model's answer: the strict check's role plus the reading step's verdict. */
+// `first` is the strict check's own observation: its role is what it saw, while review.role may be the requested one.
+export function modelObservation(review = {}, described = null, first = null) {
+  const verdict = described?.verdict || review.verdict || {}
+  const seen = first ? first.role : review.role
+  const role = Object.hasOwn(photoRequirements, seen) ? seen : ''
+  const issues = [...(verdict.quality || []), ...(described?.issues || []), ...(first?.issues || [])].map(code => code === 'occluded' ? 'finger' : code)
+  if (review.status === 'retake' && !issues.length) issues.push('incomplete')
+  return { role, subject: verdict.subject || review.findings?.caption || null, slotTitles: review.slotTitles || [],
+    issues, confidence: clamp(verdict.confidence ?? review.findings?.confidence ?? (role ? .8 : 0)), matchesTarget: verdict.subjectMatchesSlot ?? null, verified: review.status === 'accepted',
+    read: Object.values(review.findings?.facts || {}), source: 'model' }
+}
+
+/** Where a photo stands for the checklist: accepted (fills its slot), pending (a person confirms), rejected. */
+export function verdictStatus(verdict) {
+  return verdict.action === 'accept' ? 'accepted' : verdict.action === 'confirm' ? 'pending' : 'rejected'
+}
+
+// ---- Offline image measures: brightness, detail and tilt, from a small grey-scale copy of the photo. ----
+// They work on any photo without a model, but they only measure pixels: they cannot tell whether a label
+// is readable or whether the subject is complete. Tilt is a guess from the dominant straight edges, so it
+// is only applied to subjects that are photographed straight on (cabinet, connection box, meter).
+export const measureLimits = { dark: 35, detail: 16, tiltMin: 6, tiltMax: 35 }
+
+/** gray: luminance values 0..255, row by row, width × height. Returns { mean, detail, tilt, tiltShare }. */
+export function imageMeasures(gray, width, height) {
+  const n = width * height
+  let sum = 0
+  for (let i = 0; i < n; i++) sum += gray[i]
+  const mean = n ? sum / n : 0
+  let edges = 0
+  const hist = new Float64Array(90)
+  const magnitudes = []
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x
+    edges += (4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width]) ** 2
+    const gx = gray[i - width + 1] + 2 * gray[i + 1] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - 1] - gray[i + width - 1]
+    const gy = gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - width] - gray[i - width + 1]
+    magnitudes.push([Math.hypot(gx, gy), gx, gy])
+  }
+  // Only the strongest fifth of the edges vote: straight cabinet sides, label borders, door frames.
+  const sorted = magnitudes.map(item => item[0]).sort((a, b) => a - b)
+  const floor = Math.max(40, sorted[Math.floor(sorted.length * .8)] || 0)
+  let total = 0
+  for (const [magnitude, gx, gy] of magnitudes) {
+    if (magnitude < floor) continue
+    const degrees = Math.atan2(gy, gx) * 180 / Math.PI
+    const folded = ((Math.round(degrees) % 90) + 135) % 90 // 0..89, 45 = upright
+    hist[folded] += magnitude
+    total += magnitude
+  }
+  const smooth = Array.from(hist, (_, k) => [-2, -1, 0, 1, 2].reduce((acc, d) => acc + hist[(k + d + 90) % 90], 0))
+  let peak = 0
+  for (let k = 1; k < 90; k++) if (smooth[k] > smooth[peak]) peak = k
+  const tilt = peak - 45 // -45..44 degrees off upright
+  const upright = smooth[45]
+  return {
+    mean, detail: n ? edges / n : 0, tilt,
+    // How much more the tilted direction dominates than upright edges (1 = equal).
+    tiltShare: upright > 0 ? smooth[peak] / upright : (smooth[peak] > 0 ? 99 : 0),
+    edgeMass: total,
+  }
+}
+
+/** The quality codes the offline measures can support. Tilt counts only for straight-on subjects. */
+export function measuredIssues(measures) {
+  if (!measures) return []
+  if (measures.mean < measureLimits.dark) return ['dark']
+  if (measures.detail < measureLimits.detail) return ['blur']
+  const off = Math.abs(measures.tilt)
+  return off >= measureLimits.tiltMin && off <= measureLimits.tiltMax && measures.tiltShare >= 1.6 ? ['tilted'] : []
 }
 
 // Values a person confirmed (or typed) for this photo. Only these feed the checklist rules.

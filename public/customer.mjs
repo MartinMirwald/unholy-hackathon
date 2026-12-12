@@ -80,6 +80,145 @@ const UI = {
   },
 }
 const words = lang => UI[language(lang)]
+UI.en.interrupted = 'Interrupted'; UI.de.interrupted = 'Unterbrochen'
+
+// ---- Word by word: the assistant's bubble grows one word at a time, at about the pace it is spoken. ----
+// Pure and clock-injectable, so tests/customer-reveal.test.mjs can drive it without a browser.
+const tokens = text => String(text ?? '').match(/\S+\s*/g) || []
+/** Speech pace of the live voice (about 2.8 words a second) with short breaths at commas and sentence ends. */
+export const SPEECH = { msPerWord: 330, pauseMs: 260 }
+/** Typewriter pace for typed text: about 34 ms a word, faster for long text (at most ~1.4 s in all), instant with reduced motion. */
+export const typePace = (text, reduced = false) => reduced ? { instant: true } : { msPerWord: Math.max(12, Math.min(34, Math.round(1400 / Math.max(1, tokens(text).length)))), pauseMs: 0 }
+
+/**
+ * A queue of words revealed at a pace. push() appends streamed text, end(final) says nothing more comes (and gives
+ * the final text), hurry() catches up fast, reach(n) shows at least n words (a speech boundary), pace(ms) changes the
+ * pace, stop() freezes what is shown (an interruption), flush() shows everything. tick() returns { text, done, words }
+ * for the clock's current time. Only whole words are shown while text is still streaming in.
+ */
+export function wordQueue({ now = () => Date.now(), msPerWord = SPEECH.msPerWord, pauseMs = 0, catchUpMs = 28, instant = false, delayMs = 0 } = {}) {
+  let source = '', ended = false, fast = false, stopped = false, shown = 0, budget = 0, last = null, starved = false
+  const startAt = now() + delayMs
+  const list = () => tokens(source)
+  const ready = () => { const all = list(); return ended ? all.length : all.filter(token => /\s$/.test(token)).length }
+  const cost = token => fast ? catchUpMs : msPerWord + (/[.!?:…]["”“]?\s*$/.test(token) ? pauseMs : /[,;]\s*$/.test(token) ? pauseMs / 2 : 0)
+  const text = () => {
+    const all = list()
+    return ended && shown >= all.length ? source.trim() : all.slice(0, shown).join('').trimEnd()
+  }
+  const queue = {
+    push(delta) { if (!ended && !stopped) source += String(delta ?? ''); return queue },
+    end(final) { if (stopped) return queue; if (typeof final === 'string' && final.trim()) source = final; ended = true; shown = Math.min(shown, list().length); return queue },
+    hurry() { fast = true; return queue },
+    pace(ms) { msPerWord = ms; return queue },
+    reach(count) { if (!stopped) shown = Math.max(shown, Math.min(count, ready())); budget = 0; return queue },
+    stop() { stopped = true; return queue },
+    flush() { if (!stopped) { ended = true; shown = list().length } return queue },
+    get ended() { return ended },
+    get stopped() { return stopped },
+    tick() {
+      const time = now()
+      if (!stopped && time >= startAt) {
+        const available = ready(), all = list()
+        if (instant) shown = available
+        else {
+          budget += last === null ? 0 : time - Math.max(last, startAt)
+          // Waiting for more words does not save up time, or the next words would burst out at once.
+          if (starved) budget = Math.min(budget, cost(all[shown - 1] || ''))
+          // The first word appears at once; then each word costs its time.
+          if (shown === 0 && available > 0) { shown = 1; budget = 0 }
+          while (shown < available && budget >= cost(all[shown - 1] || '')) { budget -= cost(all[shown - 1] || ''); shown++ }
+          starved = shown >= available
+        }
+        last = time
+      }
+      const done = stopped || (ended && shown >= list().length)
+      return { text: text(), done, words: shown }
+    },
+  }
+  return queue
+}
+
+// The running reveals, by message. A message that is not here is shown whole.
+const reveals = new Map()
+const keys = new WeakMap()
+let lastKey = 0
+const keyOf = message => { if (!keys.has(message)) keys.set(message, ++lastKey); return keys.get(message) }
+const reducedMotion = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+const shownText = message => reveals.get(message)?.text ?? message.text
+// A typed reply is laid out whole from the start, with the words still to come kept invisible: the bubble has its final
+// size at once, so nothing below it jumps while it types. A live answer is not known ahead, so its bubble grows.
+const bubbleText = message => {
+  const reveal = reveals.get(message), text = shownText(message)
+  if (!reveal) return escapeHtml(text)
+  const rest = !reveal.live && message.text.startsWith(text) ? message.text.slice(text.length) : ''
+  if (!text && !rest) return dots
+  return '<span class="shown">' + escapeHtml(text) + '</span>' + (rest ? '<span class="rest" aria-hidden="true">' + escapeHtml(rest) + '</span>' : '')
+}
+let pumpTimer = null
+let pumpCtx = null
+
+/** Moves every running reveal forward and paints it in place, without re-rendering the page. */
+function pump() {
+  clearTimeout(pumpTimer); pumpTimer = null
+  for (const [message, reveal] of reveals) {
+    const step = reveal.queue.tick()
+    if (step.text !== reveal.text) { reveal.text = step.text; if (reveal.live) message.text = step.text; paint(message) }
+    if (step.done) reveal.onDone?.(step)
+  }
+  if (reveals.size) pumpTimer = setTimeout(pump, 30)
+}
+
+function paint(message) {
+  const bubble = typeof document.querySelector === 'function' && document.querySelector('.bubble[data-key="' + keyOf(message) + '"]')
+  if (!bubble) return
+  const chat = bubble.closest('.customer-chat')
+  // Stay pinned to the newest words unless the homeowner scrolled up to read.
+  const pinned = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 90
+  const reveal = reveals.get(message)
+  const text = shownText(message)
+  const line = bubble.querySelector('p')
+  if (line) line.innerHTML = bubbleText(message)
+  bubble.classList.toggle('speaking', Boolean(reveal))
+  bubble.classList.toggle('waiting', Boolean(reveal) && !text)
+  bubble.classList.toggle('interrupted', Boolean(message.interrupted))
+  if (reveal) bubble.setAttribute('aria-busy', 'true'); else bubble.removeAttribute('aria-busy')
+  if (message.interrupted && !bubble.querySelector('.bubble-note') && pumpCtx) bubble.insertAdjacentHTML('beforeend', '<small class="bubble-note">' + words(pumpCtx.state().customer?.lang).interrupted + '</small>')
+  if (chat && pinned) chat.scrollTo({ top: chat.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' })
+}
+const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+const dots = '<span class="customer-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
+
+/** Screen readers hear each assistant message once, whole, when it is finished, never word by word. */
+function announce(text) {
+  const region = typeof document.querySelector === 'function' && document.querySelector('#customer-announce')
+  if (region && text) { region.textContent = ''; setTimeout(() => { region.textContent = text }, 60) }
+}
+
+function finishReveal(message) {
+  const reveal = reveals.get(message)
+  if (!reveal) return
+  reveals.delete(message)
+  if (!reveal.live) paint(message)
+  reveal.onFinish?.()
+}
+
+/** Typed mode and the browser voice: reveal one assistant message like a typewriter (or in step with the browser's speech). */
+function typeOut(message, speaking) {
+  for (const [other, reveal] of reveals) if (!reveal.live) { reveal.queue.flush(); finishReveal(other) }
+  const reduced = reducedMotion()
+  const queue = wordQueue({ ...(speaking ? { ...SPEECH } : typePace(message.text, reduced)) }).push(message.text).end(message.text)
+  const reveal = { queue, text: '', onDone: () => { finishReveal(message); announce(message.text) } }
+  reveals.set(message, reveal)
+  reveal.text = queue.tick().text
+  pump()
+  return reveal
+}
+
+/** The homeowner acts (taps a chip, sends text, leaves): a running typed reveal finishes at once. */
+function finishTyping() {
+  for (const [message, reveal] of reveals) if (!reveal.live) { reveal.queue.flush(); finishReveal(message); announce(message.text) }
+}
 
 const fresh = (lang = 'en') => ({ messages: [], focus: null, answered: [], skipped: [], finished: false, voice: false, pendingPhoto: null, lang, started: false, repeats: {}, confirm: null })
 const open = (state, list) => list.filter(item => !state.customer.answered.includes(item.id) && !state.customer.skipped.includes(item.id))
@@ -120,21 +259,36 @@ export function localTurn({ focus, next, message, lang = 'en', confirm = null, r
   return notCaught()
 }
 
-function speak(ctx, text) {
+function speak(ctx, text, message = null) {
   const state = ctx.state()
-  if (!state.customer.voice || !('speechSynthesis' in window)) return
-  const voice = new SpeechSynthesisUtterance(text.replace(/[“”„]/g, ''))
+  if (!state.customer.voice || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') return false
+  const spoken = text.replace(/[“”„]/g, '')
+  const voice = new SpeechSynthesisUtterance(spoken)
   voice.lang = state.customer.lang === 'de' ? 'de-DE' : 'en-US'
+  // The bubble follows the browser's voice word by word when the voice reports its word boundaries.
+  voice.onboundary = event => {
+    const reveal = message && reveals.get(message)
+    if (!reveal || (event.name && event.name !== 'word')) return
+    reveal.queue.pace(1e9).reach(tokens(spoken.slice(0, event.charIndex)).length + 1); pump()
+  }
   // After the question is spoken the assistant listens, so it works like a call.
-  voice.onend = () => { if (state.customer.voice && !state.customer.pendingPhoto && !state.customer.finished) listen(ctx) }
+  voice.onend = () => {
+    const reveal = message && reveals.get(message)
+    if (reveal) { reveal.queue.hurry(); pump() }
+    if (state.customer.voice && !state.customer.pendingPhoto && !state.customer.finished) listen(ctx)
+  }
   speechSynthesis.cancel(); speechSynthesis.speak(voice)
+  return true
 }
 
 function say(ctx, text, extra = {}) {
   const state = ctx.state()
-  state.customer.messages.push({ from: 'copilot', text, ...extra })
+  const message = { from: 'copilot', text, ...extra }
+  state.customer.messages.push(message)
   state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text }]
-  speak(ctx, text)
+  const speaking = Boolean(state.customer.voice && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function')
+  typeOut(message, speaking)
+  speak(ctx, text, message)
 }
 
 function advance(ctx) {
@@ -183,6 +337,7 @@ async function reply(ctx, message) {
   const lang = customer.lang
   const list = agenda(ctx.result(), lang)
   const focus = list.find(item => item.id === customer.focus)
+  finishTyping()
   customer.messages.push({ from: 'you', text: message })
   state.segments = [...state.segments, { timeSeconds: null, speaker: 'Homeowner', text: message, reference: 'Customer self-check' }]
   const segment = state.segments.length - 1
@@ -245,23 +400,26 @@ async function photo(ctx, file) {
   const L = words(customer.lang)
   const slot = customer.pendingPhoto
   if (!slot || !file) return
+  finishTyping()
   customer.thinking = true; ctx.render()
-  const before = state.photos.length
-  await ctx.addPhoto(file, '', slot, true)
+  const verdict = await ctx.addPhoto(file, '', slot, true)
   customer.thinking = false
-  const image = ctx.state().photos.length > before ? ctx.state().photos[0] : null
-  const reason = image?.review?.status === 'retake' ? ctx.photoReason(image) : null
-  const problem = image && (image.review?.status === 'retake' ? ((customer.lang === 'de' && reason?.de) || reason?.en || (customer.lang === 'de' ? 'es ist schwer zu erkennen' : 'it is hard to read')) : null)
+  const image = verdict ? ctx.state().photos.find(item => item.id === verdict.photoId) || ctx.state().photos[0] : null
+  const de = customer.lang === 'de'
+  const text = verdict ? ((de && verdict.message?.de) || verdict.message?.en || '') : ''
   customer.messages.push({ from: 'you', text: L.photoTaken, photo: image?.url })
   const live = call && customer.calling === 'live'
-  if (!image) live ? tellCall('The photo file could not be opened. Ask them to try again with the camera.') : say(ctx, L.photoFail)
-  else if (problem && !customer.retried) {
+  const bad = verdict && (verdict.action === 'retake' || verdict.action === 'wrong')
+  if (!verdict) live ? tellCall('The photo file could not be opened. Ask them to try again with the camera.') : say(ctx, L.photoFail)
+  else if (bad && !customer.retried) {
+    // Not accepted: the photo is kept as rejected for the consultant, the slot stays open and the homeowner is asked once more.
     customer.retried = true
-    live ? tellCall('The photo arrived but has a problem: ' + (reason?.en || problem) + ' Ask them kindly to take it once more, or to say so if that is not possible.') : say(ctx, L.photoRetake(problem.replace(/\.$/, '')))
+    live ? tellCall('The photo arrived but is not usable: ' + (verdict.message?.en || '') + ' Ask them kindly to take it once more, or to say so if that is not possible.') : say(ctx, L.photoRetake(text.replace(/\.$/, '')))
   } else {
+    const open = bad || verdict.action === 'confirm'
     customer.retried = false; customer.answered.push(slot)
     const next = advance(ctx)
-    live ? tellCall('The photo arrived and is fine. ' + (next ? 'Continue with the next item: ' + JSON.stringify(brief(next)) : 'Nothing is open any more: thank them, tell them to tap the send button on the screen, and call finish.')) : say(ctx, L.photoGood + ask(next, customer.lang))
+    live ? tellCall((open ? 'The photo is saved for the consultant to check. ' : 'The photo arrived and is fine. ') + (next ? 'Continue with the next item: ' + JSON.stringify(brief(next)) : 'Nothing is open any more: thank them, tell them to tap the send button on the screen, and call finish.')) : say(ctx, (open ? (de ? 'Danke, das Foto prüft später der Berater. ' : 'Thanks, the consultant will check this photo later. ') : L.photoGood) + ask(next, customer.lang))
   }
   ctx.save(); ctx.render()
 }
@@ -303,7 +461,7 @@ async function startCall(ctx) {
   const resumed = customer.answered.length + customer.skipped.length > 0 || Boolean(customer.calls)
   customer.calls = (customer.calls || 0) + 1
   // Only what the homeowner says during this call counts as evidence for this call's answers.
-  call = { stream, since: state.segments.length, used: {}, waiting: [], seen: new Set(), assistant: '', partial: '', ended: false }
+  call = { stream, since: state.segments.length, used: {}, waiting: [], seen: new Set(), assistant: '', partial: '', ended: false, clock: 0 }
   call.voice = realtimeVoice({
     stream, language: customer.lang, visitId: state.id, speaks: true,
     // The server builds the agenda's wording itself from these ids; the titles are only for reading the request.
@@ -312,6 +470,7 @@ async function startCall(ctx) {
     onClose: () => {
       const ended = call?.ended
       for (const waiter of call?.waiting || []) clearTimeout(waiter.timer)
+      if (call?.turn) settleTurn(ctx, call.turn, true)
       for (const track of stream.getTracks()) track.stop()
       call = null
       const current = ctx.state().customer
@@ -330,7 +489,79 @@ async function startCall(ctx) {
 function heard(ctx, text) {
   const state = ctx.state()
   state.segments = [...state.segments, { timeSeconds: null, speaker: 'Homeowner', text, reference: 'Customer self-check' }]
-  state.customer.messages.push({ from: 'you', text, segment: state.segments.length - 1, voice: true })
+  const message = { from: 'you', text, segment: state.segments.length - 1, voice: true }
+  // The transcript of the homeowner's words often arrives after the assistant has begun its answer to them: it goes above
+  // that answer. A turn that was already under way when they started to speak stays above their words.
+  const turn = call?.turn
+  const answer = turn && call.spokeAt !== undefined && turn.createdAt >= call.spokeAt ? turn.message : null
+  const at = answer ? state.customer.messages.lastIndexOf(answer) : -1
+  if (at >= 0) state.customer.messages.splice(at, 0, message)
+  else state.customer.messages.push(message)
+}
+
+// ---- One assistant turn of the live call: exactly one bubble, created at the start, grown word by word, then finished. ----
+// The transcript deltas run ahead of the audio, so the words go through a queue at speech pace. They catch up when the
+// audio has finished (output_audio_buffer.stopped) or the call ends. An interruption keeps what was shown so far.
+function startTurn(ctx, id) {
+  const customer = ctx.state().customer
+  const old = call.turn
+  if (old && old.id === id) return old
+  if (id && call.past?.id === id) return call.past
+  // An earlier turn that is still revealing finishes at once; an empty one (a tool call without words) goes away.
+  if (old) settleTurn(ctx, old, true)
+  const message = { from: 'copilot', text: '', live: true }
+  customer.messages.push(message)
+  const queue = wordQueue({ ...SPEECH })
+  const turn = { id, message, queue, audio: null, final: null, segment: -1, done: false, words: false, createdAt: ++call.clock }
+  reveals.set(message, { queue, text: '', live: true, onDone: () => settleTurn(ctx, turn) })
+  call.turn = turn
+  ctx.render()
+  return turn
+}
+
+// Events of a turn that is already over (the transcript's done after an interruption) land on that turn and change nothing.
+const turnFor = (ctx, event) => {
+  if (call.turn && (!event.response_id || !call.turn.id || call.turn.id === event.response_id)) return call.turn
+  if (call.past && (event.response_id ? call.past.id === event.response_id : call.past.interrupted && /\.done$/.test(event.type))) return call.past
+  return startTurn(ctx, event.response_id || null)
+}
+
+/** The turn is over: shown whole (or, after an interruption, as far as it was spoken), saved, and read out once. */
+function settleTurn(ctx, turn, now = false) {
+  if (turn.done) return
+  const state = ctx.state()
+  const customer = state.customer
+  const reveal = reveals.get(turn.message)
+  if (now && !turn.interrupted) turn.queue.flush()
+  const text = turn.interrupted ? (reveal?.text ?? turn.message.text) : (turn.final ?? turn.queue.tick().text)
+  turn.done = true
+  if (call?.turn === turn) { call.turn = null; call.past = turn }
+  reveals.delete(turn.message)
+  delete turn.message.live
+  if (!String(text).trim()) {
+    // Nothing was said in this turn (only a tool call, or cut off before the first word): no empty bubble stays.
+    customer.messages = customer.messages.filter(message => message !== turn.message)
+    // Cut off before its first word: the record notes that the sentence was not heard.
+    if (turn.segment >= 0) state.segments = state.segments.map((segment, index) => index === turn.segment ? { ...segment, interrupted: true } : segment)
+    ctx.render(); return
+  }
+  // A cut-off sentence does not end on a dangling comma or colon.
+  turn.message.text = turn.interrupted ? String(text).trim().replace(/[\s,;:–-]+$/, '') : String(text).trim()
+  if (turn.interrupted) turn.message.interrupted = true
+  // The record keeps what the homeowner actually heard.
+  if (turn.segment >= 0) state.segments = state.segments.map((segment, index) => index === turn.segment ? { ...segment, text: turn.message.text, ...(turn.interrupted ? { interrupted: true } : {}) } : segment)
+  else state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text: turn.message.text }]
+  paint(turn.message)
+  announce(turn.message.text)
+  ctx.save()
+}
+
+/** The homeowner spoke over the assistant, or the response was cancelled: keep the words shown so far, file nothing from it. */
+function interruptTurn(ctx, turn) {
+  if (!turn || turn.done || turn.interrupted) return
+  turn.interrupted = true
+  turn.queue.stop()
+  settleTurn(ctx, turn)
 }
 
 // The live "I heard" line: updated in place while the homeowner speaks, so a misheard word is visible at once.
@@ -350,7 +581,14 @@ function callEvent(ctx, event) {
   const customer = state.customer
   if (!customer || !call) return
   if (event.type === 'session.created') { customer.calling = 'live'; call.voice.send({ type: 'response.create' }); ctx.render() }
-  else if (event.type === 'input_audio_buffer.speech_started') { call.partial = ''; showHeard(ctx, '…', false) }
+  else if (event.type === 'input_audio_buffer.speech_started') {
+    call.partial = ''; showHeard(ctx, '…', false)
+    call.spokeAt = ++call.clock
+    // Barge-in: the homeowner talks while the assistant's voice is still playing. After the voice has ended the words just catch up.
+    const turn = call.turn
+    if (turn?.audio === 'playing') interruptTurn(ctx, turn)
+    else if (turn?.queue.ended) { turn.queue.hurry(); pump() }
+  }
   else if (event.type === 'conversation.item.input_audio_transcription.delta') { call.partial += String(event.delta || ''); showHeard(ctx, call.partial, false) }
   else if (event.type === 'conversation.item.input_audio_transcription.completed') {
     // Only final transcripts are kept and count as evidence.
@@ -361,9 +599,34 @@ function callEvent(ctx, event) {
     settleWaiting(ctx)
     ctx.save(); ctx.render()
   } else if (event.type === 'conversation.item.input_audio_transcription.failed') { call.partial = ''; customer.heardLine = ''; settleWaiting(ctx); ctx.render() }
-  else if (event.type === 'response.output_audio_transcript.done') {
-    const text = String(event.transcript || '').trim()
-    if (text) { call.assistant = text; customer.messages.push({ from: 'copilot', text }); state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text }]; ctx.save(); ctx.render() }
+  else if (event.type === 'response.created') startTurn(ctx, event.response?.id || null)
+  else if (event.type === 'response.output_audio_transcript.delta' || event.type === 'response.output_text.delta') {
+    const turn = turnFor(ctx, event)
+    if (!turn.interrupted && !turn.done) { if (event.delta) turn.words = true; turn.queue.push(event.delta); pump() }
+  } else if (event.type === 'response.output_audio_transcript.done' || event.type === 'response.output_text.done') {
+    const text = String(event.transcript ?? event.text ?? '').trim()
+    // The whole sentence guards against an echo of the assistant's own words, also when it was cut off.
+    if (text) call.assistant = text
+    const turn = turnFor(ctx, event)
+    if (turn.interrupted || turn.done) return
+    turn.final = text || null
+    turn.queue.end(text)
+    if (text && turn.segment < 0) { state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text }]; turn.segment = state.segments.length - 1 }
+    if (turn.audio === 'stopped') turn.queue.hurry()
+    pump()
+  } else if (event.type === 'output_audio_buffer.started') { if (call.turn) call.turn.audio = 'playing' }
+  else if (event.type === 'output_audio_buffer.stopped') {
+    // The audio has been played out: the words catch up.
+    const turn = call.turn
+    if (turn && (!event.response_id || !turn.id || turn.id === event.response_id)) { turn.audio = 'stopped'; if (turn.queue.ended) turn.queue.hurry(); pump() }
+  } else if (event.type === 'output_audio_buffer.cleared') interruptTurn(ctx, call.turn)
+  else if (event.type === 'response.done') {
+    const turn = call.turn
+    if (!turn || (event.response?.id && turn.id && turn.id !== event.response.id)) return
+    const status = event.response?.status
+    if (status === 'cancelled') interruptTurn(ctx, turn)
+    else if (!turn.words && !turn.final) settleTurn(ctx, turn)
+    else { turn.queue.end(turn.final ?? undefined); pump() }
   } else if (event.type === 'response.function_call_arguments.done') tool(ctx, event)
   else if (event.type === 'error') console.warn('Live voice:', event.error?.message || event.error?.code || 'error')
 }
@@ -490,7 +753,13 @@ export function customerPage(ctx) {
   const list = agenda(ctx.result(), lang)
   if (!customer.started) return introPage(ctx, L, list)
   const done = customer.answered.length + customer.skipped.length
-  const bubble = message => '<div class="bubble ' + (message.from === 'you' ? 'you' : 'them') + '">' + (message.photo ? '<img src="' + escape(message.photo) + '" alt="' + L.yourPhoto + '">' : '') + '<p>' + escape(message.text) + '</p></div>'
+  pumpCtx = ctx
+  const bubble = message => {
+    const text = shownText(message), running = reveals.has(message)
+    if (!text && !running && !message.photo) return ''
+    return '<div class="bubble ' + (message.from === 'you' ? 'you' : 'them') + (running ? ' speaking' + (text ? '' : ' waiting') : '') + (message.interrupted ? ' interrupted' : '') + '" data-key="' + keyOf(message) + '"' + (running ? ' aria-busy="true"' : '') + '>' +
+      (message.photo ? '<img src="' + escape(message.photo) + '" alt="' + L.yourPhoto + '">' : '') + '<p>' + bubbleText(message) + '</p>' + (message.interrupted ? '<small class="bubble-note">' + L.interrupted + '</small>' : '') + '</div>'
+  }
   const focus = list.find(item => item.id === customer.focus)
   const chip = (value, label = value) => '<button type="button" class="btn outline" data-action="customer-chip" data-value="' + escape(value) + '">' + escape(label) + '</button>'
   const confirming = focus && customer.confirm?.id === focus.id
@@ -522,7 +791,9 @@ export function customerPage(ctx) {
         : '<button type="button" class="btn outline customer-voice ' + (customer.voice ? 'on' : '') + '" data-action="customer-voice">' + icon(customer.voice ? 'volume-2' : 'volume-x') + (customer.voice ? L.voiceOn : L.voiceOff) + '</button>') + '</header>' +
     stepper +
     '<div class="customer-progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + list.length + '" aria-valuenow="' + done + '"><i style="width:' + Math.round(100 * done / Math.max(1, list.length)) + '%"></i></div><small class="customer-count">' + L.count(done, list.length) + '</small>' +
-    '<div class="customer-chat" id="customer-chat">' + customer.messages.map(bubble).join('') + (customer.thinking ? '<div class="bubble them typing"><p>…</p></div>' : '') + '</div>' +
+    // The chat is not a live region: it would read every new word. #customer-announce reads each finished message once.
+    '<div class="customer-chat" id="customer-chat" aria-live="off">' + customer.messages.map(bubble).join('') + (customer.thinking ? '<div class="bubble them typing waiting"><p>' + dots + '</p></div>' : '') + '</div>' +
+    '<p class="sr-only" id="customer-announce" role="status" aria-live="polite"></p>' +
     '<div class="customer-controls">' + controls + '</div></section>'
 }
 
@@ -546,7 +817,7 @@ export async function customerAction(kind, button, ctx) {
   if (kind === 'customer-hangup') endCall()
   if (kind === 'customer-voice') {
     customer.voice = !customer.voice
-    if (!customer.voice) { window.speechSynthesis?.cancel(); try { recognition?.abort() } catch {} }
+    if (!customer.voice) { window.speechSynthesis?.cancel(); try { recognition?.abort() } catch {}; for (const reveal of reveals.values()) if (!reveal.live) reveal.queue.hurry() }
     else { const last = [...customer.messages].reverse().find(message => message.from === 'copilot'); if (last) speak(ctx, last.text) }
     ctx.save(); ctx.render()
   }
@@ -570,6 +841,7 @@ export async function customerAction(kind, button, ctx) {
 /** Leaving the chat any way (button, browser Back): stop speaking and listening, end a call, keep everything saved. */
 export function customerLeave(ctx) {
   const customer = ctx.state()?.customer
+  finishTyping()
   window.speechSynthesis?.cancel()
   try { recognition?.abort() } catch {}
   endCall()

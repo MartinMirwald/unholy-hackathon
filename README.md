@@ -92,7 +92,7 @@ Automated checks:
 - **Address check needs internet.** The monument register covers Bavaria; a missing entry prefills nothing, because the register lists known monuments only. The building map measures house wall to neighbour wall, not the outdoor unit. Both are hints a person confirms. The address goes to a public geocoder (Photon), so use it with the customer's consent.
 - **Independent review, 12 December.** Four reviewer agents that had not seen the code being written checked challenge fit, product, code and open data. Their findings and what was fixed are in `docs/CHANGES.md`. Still open: German conversations and negations the local rules do not know, a not-applicable status, per-part photo slots in the export.
 - **Test visits pair photos and conversations ourselves.** Reonic's photos and transcripts are not linked, so a flag such as "the photographed meter shows a different reading" demonstrates the check, not a fact about that household.
-- **Single device, no accounts.** The visit lives in the browser (IndexedDB).
+- **Prototype sign-in, browser only.** Accounts, records and the session live in this browser (see *Sign in and languages*). It keeps two users of one demo device apart; it does not protect data from someone who has the device.
 - **Images:** only the AI-generated challenge photos are used. No public images.
 
 ## Run locally
@@ -197,6 +197,14 @@ The app opens with one question: **who are you?**
 - **Demo** is separate ("See a demo"). A demo visit carries a banner and is never saved to the customers.
 
 How customer mode works: the agenda (what is open, what comes next) is plain code in `public/customer.mjs`. The model is asked one thing per turn through `POST /api/customer-turn`: read the reply against the question that was asked, and word the next sentence. Without a key, simple local rules do both. Limits: records live in the browser, so the customer and the consultant share one device unless a shared database is connected; the voice call was tested with OpenAI's side played by a test, not against the live API, and nobody has listened to it in our sandbox; a call is capped at 15 minutes.
+
+## Sign in and languages
+
+**Sign in (prototype).** Home asks who you are, then *Sign in* or *Create account* for that role (email, password, name; a consultant can add a company). Judges can tap **Use demo account**: `demo@consultant.test` or `demo@homeowner.test`, password `reonic-demo` (created on first use). A consultant has Home, Customers and the guided visit, and can try the homeowner check-in from *See a demo*. A homeowner sees only their own check-in; the consultant pages lead back to it. Signed out, only Home, the sign-in and *See a demo* open; a direct link (`#customers`) asks to sign in and then opens the page. Every record carries the `ownerId` of the user who made it, and the customer list shows only the signed-in user's records. Sign out is in the account menu (avatar in the top bar, sidebar on a desktop).
+
+How it works and its limits, honestly: `public/auth.mjs` hashes passwords with WebCrypto PBKDF2 (SHA-256, 200,000 iterations, a random 16-byte salt per account) and never stores them in clear. Accounts are rows in the browser's IndexedDB (`reonic-auth`), the signed-in user is `session` in localStorage. There is no server-side check: anyone with the device and its browser profile can read the rows or edit the session. This is a demo of the flow, not security. The storage is one small interface (`getAccount`, `putAccount`, `getSession`, `setSession`); the planned replacement is **Supabase Auth**, which swaps that store and keeps the rest of the app.
+
+**English / Deutsch.** Every screen has an **EN | DE** switch in the top bar (also the sign-in, the guided visit and the check-in). It is one language state for the whole app (`public/i18n.mjs`: `t(key)`, `getLanguage()`, `setLanguage()`, `onLanguageChange()`), kept in localStorage and on the open visit (`state.language`), so the transcription language, the live voice and the handover follow it. Switching keeps everything that is open. The standard checklist has German titles for all of its fields, sections and options, keyed by item id; the filed values stay the canonical English options in the data and the export. Still English in German mode: the Photos tab and the guided photo step (verdict cards), the evaluation page, speaker names and evidence labels from the pipeline, and notes written by the local rules.
 
 ## Field Atlas (spatial workspace)
 

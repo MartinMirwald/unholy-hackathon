@@ -1,0 +1,146 @@
+import { expect, test } from '@playwright/test'
+import { signIn, signOut, startOwnCheckIn, startVisit } from './helpers.mjs'
+
+// Prototype sign-in (public/auth.mjs): accounts in this browser, PBKDF2 hashes, records per user, roles gate the pages.
+test.use({ viewport: { width: 390, height: 844 } })
+
+const create = async (page, role, { name, email, password, company }) => {
+  await page.goto('/#signin/' + role + '/new')
+  await page.locator('#auth-form input[name=name]').fill(name)
+  await page.locator('#auth-form input[name=email]').fill(email)
+  await page.locator('#auth-form input[name=password]').fill(password)
+  if (company) await page.locator('#auth-form input[name=company]').fill(company)
+  await page.getByRole('button', { name: 'Create account' }).click()
+}
+
+test('sign up, sign out, sign in again; wrong password and a taken email are refused', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await page.getByRole('link', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Create a consultant account' })).toBeVisible()
+  await create(page, 'consultant', { name: 'Eva Weber', email: 'eva@solar.test', password: 'short', company: 'Sonnen GmbH' })
+  await expect(page.locator('.auth-error')).toHaveText('Use at least 8 characters for the password.')
+  await page.locator('#auth-form input[name=password]').fill('sonne-2026')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText('Hello, Eva Weber')).toBeVisible()
+  // The password is stored only as a PBKDF2 hash with its salt.
+  const row = await page.evaluate(() => new Promise(resolve => {
+    const open = indexedDB.open('reonic-auth', 1)
+    open.onsuccess = () => { const read = open.result.transaction('accounts').objectStore('accounts').get('eva@solar.test'); read.onsuccess = () => resolve(read.result) }
+  }))
+  expect(JSON.stringify(row)).not.toContain('sonne-2026')
+  expect(row).toMatchObject({ role: 'consultant', company: 'Sonnen GmbH', iterations: 200000 })
+  await page.locator('.account-button').click()
+  await expect(page.locator('.account-panel')).toContainText('Eva Weber')
+  await expect(page.locator('.account-panel')).toContainText('Consultant · Sonnen GmbH')
+  await page.locator('.account-panel + .dialog-actions [data-action="sign-out"]').click()
+  await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  await expect(page.getByText('Who are you?')).toBeVisible()
+  // Signed out, the session is gone after a reload too.
+  await page.reload()
+  await expect(page.locator('.account-button')).toHaveCount(0)
+  await create(page, 'consultant', { name: 'Someone', email: 'EVA@solar.test', password: 'anything-1' })
+  await expect(page.locator('.auth-error')).toHaveText('An account with this email already exists. Sign in instead.')
+  await page.goto('/#signin/consultant')
+  await page.locator('#auth-form input[name=email]').fill('eva@solar.test')
+  await page.locator('#auth-form input[name=password]').fill('wrong-password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.locator('.auth-error')).toHaveText('Email or password is not right.')
+  await page.locator('#auth-form input[name=password]').fill('sonne-2026')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('Hello, Eva Weber')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Hello, Eva Weber')).toBeVisible()
+})
+
+test('the demo accounts get a judge in with one tap; the demo stays public', async ({ page }) => {
+  await page.goto('/#signin/homeowner')
+  await expect(page.locator('.auth-hint')).toContainText('demo@homeowner.test')
+  await expect(page.locator('.auth-hint')).toContainText('reonic-demo')
+  await page.getByRole('button', { name: 'Use demo account' }).click()
+  await expect(page.getByText('Hello, Demo Homeowner')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Start your self check-in/ })).toBeVisible()
+  await signOut(page)
+  // Signed out, "See a demo" still works and saves nothing.
+  await page.getByRole('button', { name: 'See a demo' }).click()
+  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await expect(page.locator('.demo-banner')).toBeVisible()
+  await page.locator('.record-tabs a[href="#checklist"]').click()
+  await expect(page.getByRole('heading', { name: 'Checklist' })).toBeVisible()
+})
+
+test('a direct link while signed out asks to sign in, then opens the page', async ({ page }) => {
+  await signIn(page)
+  await startVisit(page)
+  await page.locator('#customer-new-form input[name=name]').fill('Weber')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#customers')
+  await expect(page.locator('table.records')).toContainText('Weber')
+  await signOut(page)
+  await page.goto('/#customers')
+  await expect(page).toHaveURL(/#signin\/consultant$/)
+  await expect(page.getByText('Please sign in to continue.')).toBeVisible()
+  await page.getByRole('button', { name: 'Use demo account' }).click()
+  await expect(page).toHaveURL(/#customers$/)
+  await expect(page.locator('table.records')).toContainText('Weber')
+  // Back goes where it came from, not into a loop.
+  await page.goBack()
+  await expect(page.locator('.account-button')).toBeVisible()
+})
+
+test('records belong to the signed-in user: two consultants on one device see only their own', async ({ page }) => {
+  await signIn(page)
+  await startVisit(page)
+  await page.locator('#customer-new-form input[name=name]').fill('Weber')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#home')
+  await signOut(page)
+  await create(page, 'consultant', { name: 'Max Bauer', email: 'max@solar.test', password: 'bauer-2026' })
+  await expect(page.getByText('Hello, Max Bauer')).toBeVisible()
+  await page.goto('/#customers')
+  await expect(page.getByText('No customers yet')).toBeVisible()
+  // The open visit of the other consultant is not shown either.
+  await page.goto('/#visit')
+  await expect(page.locator('.record-who')).toHaveCount(0)
+  await startVisit(page)
+  await page.locator('#customer-new-form input[name=name]').fill('Klein')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#customers')
+  await expect(page.locator('table.records tbody tr')).toHaveCount(1)
+  await expect(page.locator('table.records')).toContainText('Klein')
+  await signOut(page)
+  await signIn(page)
+  await page.goto('/#customers')
+  await expect(page.locator('table.records tbody tr')).toHaveCount(1)
+  await expect(page.locator('table.records')).toContainText('Weber')
+})
+
+test('roles gate the pages: a homeowner has only their check-in, a consultant has no homeowner page', async ({ page }) => {
+  await page.goto('/')
+  await startOwnCheckIn(page)
+  await page.locator('#customer-new-form input[name=name]').fill('Huber')
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.locator('.customer')).toBeVisible()
+  for (const hash of ['customers', 'guide', 'visit', 'checklist', 'photos', 'handover', 'conversation']) {
+    await page.goto('/#' + hash)
+    await expect(page.locator('.customer'), hash).toBeVisible()
+    await expect(page.locator('.record-tabs, table.records'), hash).toHaveCount(0)
+  }
+  // The homeowner's navigation has no Customers.
+  await expect(page.locator('.mobile-nav a[href="#customers"], .sidebar a[href="#customers"]')).toHaveCount(0)
+  await page.goto('/#home')
+  await signOut(page)
+  await signIn(page, 'consultant')
+  await expect(page.locator('.mobile-nav a[href="#customers"]')).toBeVisible()
+  await page.goto('/#customer')
+  await expect(page.locator('.customer')).toHaveCount(0)
+  // The consultant can still try the check-in from the demo list.
+  await page.goto('/#home')
+  await page.getByRole('button', { name: 'See a demo' }).click()
+  await page.getByRole('button', { name: 'Homeowner self check-in' }).click()
+  await page.locator('#customer-new-form input[name=name]').fill('Probe')
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.locator('.customer')).toBeVisible()
+  await page.goto('/#customers')
+  await expect(page.getByText('No customers yet')).toBeVisible()
+})

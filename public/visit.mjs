@@ -181,10 +181,17 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     if (field && titleToKey[field.title]) add(titleToKey[field.title], observation)
   }
   for (const image of photos) {
-    const labeledExample = image.sample && !image.quality?.length
+    // A rejected photo stays in the record with its reason but feeds nothing: no slot, no fact, no cross-check.
+    if (image.status === 'rejected') continue
+    // A photo with a verdict counts only once accepted, by the verdict or by a person.
+    const decided = image.verdict ? reviewedPhotoSlots(image) : null
+    const labeledExample = image.sample && !image.quality?.length && (!decided || decided.length > 0)
     const file = image.file ? { file: image.file } : {}
-    const evidence = source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : ''), { url: image.url, ...file })
-    const matching = labeledExample && !image.confirmedSlots?.length
+    // "Use anyway" is a person's decision against the photo check: it ranks like a manual correction.
+    const evidence = image.override
+      ? source('manual', image.name + ' · confirmed by you despite: ' + image.override.despite, { url: image.url, ...file })
+      : source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : image.verdict && !image.verdict.checked ? ' · slot chosen by you, not checked' : ''), { url: image.url, ...file })
+    const matching = decided ? decided : labeledExample && !image.confirmedSlots?.length
       ? fields.filter(field => field.type === 'Image' && (field.title === guide[image.role]?.field || image.slotTitles?.includes(field.title))).map(field => field.id)
       : reviewedPhotoSlots(image)
     for (const id of matching) {
@@ -447,7 +454,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   for (const [role, order, en, de, hint, hintDe] of photoActions) {
     if (visible.some(item => item.title === guide[role].field && item.status === 'filled')) continue
     if (!visible.some(item => item.title === guide[role].field)) continue
-    const bad = photos.find(image => image.role === role && !image.confirmedSlots?.length && photoReviewReason(image))
+    const bad = photos.find(image => (image.verdict ? image.verdict.slotRole : image.role) === role && !image.confirmedSlots?.length && photoReviewReason(image))
     const title = role === 'meter' && bad?.id === demoMeter.id
       ? bilingual('Capture the meter serial number','Zählernummer fotografieren')
       : role === 'meter' && !bad ? bilingual('Photograph the electricity meter','Stromzähler fotografieren') : bilingual(en,de)
@@ -457,7 +464,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   }
   const commonPhotoRoles = new Set(photoActions.map(([role]) => role))
   for (const image of photos) {
-    if (commonPhotoRoles.has(image.role) || image.confirmedSlots?.length || !photoReviewReason(image)) continue
+    if (commonPhotoRoles.has(image.verdict ? image.verdict.slotRole : image.role) || image.confirmedSlots?.length || !photoReviewReason(image)) continue
     if (guide[image.role] && visible.some(item => item.title === guide[image.role].field && item.status === 'filled')) continue
     addAction('review-photo-' + image.id, 4, bilingual('Review ' + (guide[image.role]?.title || 'photo'), 'Foto prüfen'), photoReviewReason(image),
       { when: 'now', photoId: image.id, icon: 'camera', level: 'low', evidence: source('photo', image.name, { url: image.url }) })
@@ -558,7 +565,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
 // one entry per item with value, status, confidence, evidence and note, plus the flags.
 export function exportChecklist(result, meta = {}) {
   const evidence = item => item.evidence.filter(source => !source.superseded).map(source =>
-    source.kind === 'photo' ? { type: 'photo', file: source.file || (source.url?.startsWith('data:') ? source.label.replace(/ · .*$/, '') : source.url), shows: source.label.replace(/ · .*$/, ''), ...(source.ai ? { read_by: 'vision model' } : {}), ...(/ · rule: /.test(source.label) ? { rule: source.label.split(' · rule: ')[1] } : {}) }
+    source.kind === 'photo' || (source.kind === 'manual' && source.url) ? { type: 'photo', file: source.file || (source.url?.startsWith('data:') ? source.label.replace(/ · .*$/, '') : source.url), shows: source.label.replace(/ · .*$/, ''), ...(source.ai ? { read_by: 'vision model' } : {}), ...(/ · rule: /.test(source.label) ? { rule: source.label.split(' · rule: ')[1] } : {}), ...(source.kind === 'manual' ? { confirmed_by: 'consultant', despite: source.label.split(' · confirmed by you despite: ')[1] || null } : {}) }
       : source.kind === 'transcript' ? { type: 'transcript', segment: source.index, quote: source.quote, speaker: source.label }
         : source.kind === 'manual' ? { type: 'correction', by: 'consultant' } : { type: source.kind, text: source.label })
   return {
@@ -573,6 +580,10 @@ export function exportChecklist(result, meta = {}) {
       ...(item.evidence.length ? { evidence: evidence(item) } : {}),
       ...(item.note ? { note: item.note } : item.status === 'missing' && item.type === 'Image' ? { note: 'No photo for this slot. Ask the consultant or the homeowner for one.' } : item.type === 'Signature' ? { note: 'Left empty. A person signs.' } : {}),
     }])),
+    // Refused photos stay in the record: what was uploaded, for which slot, and why it was refused.
+    rejected_photos: (meta.photos || []).filter(image => image.status === 'rejected').map(image => ({
+      file: image.file || image.name, for_slot: image.verdict?.slot || null, verdict: image.verdict?.action || 'retake',
+      shows: image.verdict?.subject || null, reason: image.verdict?.message?.en || null, confidence: image.verdict?.confidence ?? null })),
     flags: result.actions.map(action => ({ id: action.id, level: action.level || 'medium', text: action.title.en + ': ' + action.description.en, for: action.when === 'now' ? 'consultant' : 'planner', ...(action.cost ? { quoted_cost_eur: action.cost } : {}) })),
   }
 }
@@ -580,7 +591,7 @@ export function exportChecklist(result, meta = {}) {
 export function visitQuestions(result, { photos, segments, language, asked, includeAsked = false }) {
   const spoken = segments.filter(segment => segment.speaker !== 'Copilot').map(segment => segment.text).join(' ')
   const scope = (result.facts.customer || '') + ' ' + spoken
-  const hasPhoto = (...roles) => photos.some(photo => roles.includes(photo.role))
+  const hasPhoto = (...roles) => photos.some(photo => photo.status !== 'rejected' && roles.includes(photo.role))
   const heatPump = hasPhoto('heating') || /\b(?:heat pump|wärmepumpe)\b/i.test(scope)
   const solar = hasPhoto('roof', 'tile') || /\b(?:solar|pv|photovoltaik)\b/i.test(scope)
   const missing = title => result.items.some(item => item.title === title && item.status === 'missing')

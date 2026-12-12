@@ -4,10 +4,13 @@
 // check-in. Records never show on Home: everything that belongs to one customer (conversation, photos,
 // checklist, handover) lives inside that customer's record, reached from Customers in the navigation.
 // Records are kept in the same browser database as the open visit, under "record:<visit id>".
+// Every record belongs to the signed-in user who made it (ownerId); the list shows only that user's records.
+import { getLanguage, locale, t } from './i18n.mjs'
 
 let cache = []
 
-export const isDemo = state => Boolean(state?.sample || state?.caseId)
+/** A demo (sample visit, Reonic case, or the consultant's demo check-in): shown, never saved as a record. */
+export const isDemo = state => Boolean(state?.sample || state?.caseId || state?.demoCheckIn)
 
 // ---- One way to count, used on every screen (Guide, Overview, Checklist, Customers). ----
 const fillable = result => result.items.filter(item => item.type !== 'Signature')
@@ -29,7 +32,9 @@ export async function refreshRecords(ctx) {
   const before = cache.map(record => record.id + record.updated).join()
   cache = await new Promise(resolve => {
     const read = db.transaction('visit').objectStore('visit').getAll(IDBKeyRange.bound('record:', 'record:￿'))
-    read.onsuccess = () => resolve((read.result || []).sort((a, b) => b.updated - a.updated))
+    const owner = ctx.user()?.id
+    // Only the signed-in user's records. Records from before sign-in existed have no owner and stay hidden.
+    read.onsuccess = () => resolve((read.result || []).filter(record => owner && record.ownerId === owner).sort((a, b) => b.updated - a.updated))
     read.onerror = () => resolve(cache)
   })
   if (cache.map(record => record.id + record.updated).join() !== before && ctx.view() === 'customers') ctx.render()
@@ -39,33 +44,50 @@ export async function refreshRecords(ctx) {
 export function saveRecord(ctx) {
   const state = ctx.state()
   const db = ctx.db()
-  if (!db || !state || isDemo(state) || ctx.embedded || !state.named) return
+  const owner = ctx.user()?.id
+  if (!db || !state || isDemo(state) || ctx.embedded || !state.named || !owner) return
+  state.ownerId ||= owner
+  if (state.ownerId !== owner) return
   // Counted from the visit as it is now, not from the page that happens to be on screen.
   const fresh = ctx.fresh()
   const { filled, total } = answered(fresh)
   const record = {
-    id: state.id, name: state.name, place: addressOf(state), mode: state.mode || 'consultant', done: Boolean(state.done), created: state.created || Date.now(), updated: Date.now(),
+    id: state.id, ownerId: owner, name: state.name, place: addressOf(state), mode: state.mode || 'consultant', done: Boolean(state.done), created: state.created || Date.now(), updated: Date.now(),
     total, filled, photos: photoCount(state), review: toCheckItems(fresh).length, state,
   }
   db.transaction('visit', 'readwrite').objectStore('visit').put(record, 'record:' + state.id)
   cache = [record, ...cache.filter(other => other.id !== record.id)]
 }
 
-const date = time => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const kind = record => record.mode === 'customer' ? 'Self check-in' : 'Site visit'
-const status = record => record.done ? ['green', 'Done'] : ['amber', 'In progress']
+const date = time => new Date(time).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
+const kind = record => record.mode === 'customer' ? t('kind.checkin') : t('kind.visit')
+const status = record => record.done ? ['green', t('status.done')] : ['amber', t('status.progress')]
 const unfinishedCheckIn = () => cache.find(record => record.mode === 'customer' && !record.state.customer?.finished)
+export const ownCheckIn = () => cache.find(record => record.mode === 'customer')
+export const recordCount = () => cache.length
 
+/** Home: who are you (signed out), or the one thing each role starts here (signed in). */
 export function homePage(ctx) {
-  const { icon } = ctx
+  const { icon, escape } = ctx
+  const user = ctx.user()
   const [questions, photos] = ctx.checkInSize()
-  return '<section class="home">' +
-    '<div class="home-hero"><span class="home-mark">' + icon('zap') + '</span><h1>The site visit that fills in its own checklist</h1>' +
-    '<p>Talk, take a few photos, done. Every answer shows where it comes from.</p></div>' +
-    '<p class="home-ask">Who are you?</p><div class="home-actions">' +
-    '<button type="button" class="home-start primary" data-action="new-customer">' + icon('briefcase') + '<span><b>I’m the consultant</b><small>Start a site visit with a customer</small></span>' + icon('chevron-right') + '</button>' +
-    '<button type="button" class="home-start" data-action="customer-start">' + icon('house') + '<span><b>I’m the homeowner</b><small>Self check-in: ' + questions + ' short questions and ' + photos + ' photos</small></span>' + icon('chevron-right') + '</button></div>' +
-    '<div class="home-foot"><button type="button" class="link" data-action="demo">See a demo</button><a href="#evaluation">How we tested it</a></div></section>'
+  const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
+  const hero = '<div class="home-hero"><span class="home-mark">' + icon('zap') + '</span><h1>' + t('home.title') + '</h1><p>' + t('home.lead') + '</p></div>'
+  const foot = (demo = true) => '<div class="home-foot">' + (demo ? '<button type="button" class="link" data-action="demo">' + t('home.demo') + '</button>' : '') + '<a href="#evaluation">' + t('home.tested') + '</a></div>'
+  if (!user) return '<section class="home">' + hero + '<p class="home-ask">' + t('home.ask') + '</p><div class="home-actions">' +
+    start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
+    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div>' + foot() + '</section>'
+  const hello = '<p class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</p>'
+  if (user.role === 'homeowner') {
+    const own = ownCheckIn()
+    const sent = own?.state.customer?.finished
+    return '<section class="home">' + hero + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
+      (own && !sent ? start('resume-checkin', 'message-circle', t('home.checkinContinue'), t('home.checkinContinueSub'), true, 'data-id="' + escape(own.id) + '"')
+        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div>' + foot(false) + '</section>'
+  }
+  return '<section class="home">' + hero + hello + '<div class="home-actions">' +
+    start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) +
+    '<a class="home-start" href="#customers">' + icon('users') + '<span><b>' + t('home.customers') + '</b><small>' + t('home.customersSub', { n: cache.length }) + '</small></span>' + icon('chevron-right') + '</a></div>' + foot() + '</section>'
 }
 
 /** The database: one row per customer, newest first. */
@@ -74,19 +96,15 @@ export function customersPage(ctx) {
   const row = record => { const [tone, label] = status(record); return '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
     '<td class="who"><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></td>' +
     '<td class="wide">' + kind(record) + '</td><td class="wide">' + date(record.created || record.updated) + '</td>' +
-    '<td><span class="pill ' + tone + '">' + label + '</span><small>' + record.filled + ' of ' + record.total + ' answered' + (record.review ? ' · ' + record.review + ' to check' : '') + '</small></td>' +
+    '<td><span class="pill ' + tone + '">' + label + '</span><small>' + t('customers.answered', { filled: record.filled, total: record.total }) + (record.review ? ' · ' + t('customers.toCheck', { n: record.review }) : '') + '</small></td>' +
     '<td class="go">' + icon('chevron-right') + '</td></tr>' }
-  return '<section class="customers"><div class="page-head"><div><h1>Customers</h1><p class="muted">Every site visit and self check-in, newest first.</p></div></div>' +
-    (cache.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>Customer</th><th class="wide">Type</th><th class="wide">Date</th><th>Status</th><th></th></tr></thead><tbody>' + cache.map(row).join('') + '</tbody></table></div>'
-      : '<div class="panel empty-state">' + icon('users') + '<b>No customers yet</b><p class="muted">Start a visit from Home. It appears here.</p><a class="btn outline" href="#home">' + icon('house') + '<span>Go to Home</span></a></div>') + '</section>'
+  return '<section class="customers"><div class="page-head"><div><h1>' + t('customers.title') + '</h1><p class="muted">' + t('customers.lead') + '</p></div></div>' +
+    (cache.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>' + t('customers.colCustomer') + '</th><th class="wide">' + t('customers.colType') + '</th><th class="wide">' + t('customers.colDate') + '</th><th>' + t('customers.colStatus') + '</th><th></th></tr></thead><tbody>' + cache.map(row).join('') + '</tbody></table></div>'
+      : '<div class="panel empty-state">' + icon('users') + '<b>' + t('customers.empty') + '</b><p class="muted">' + t('customers.emptyText') + '</p><a class="btn outline" href="#home">' + icon('house') + '<span>' + t('customers.goHome') + '</span></a></div>') + '</section>'
 }
 
-/** The frame of one record: the way back, whose record it is, and its sections. */
-// The record's sections, in English and German. The tab bar is the only way between them.
-const TABS = {
-  en: [['visit', 'Overview', 'layout-dashboard'], ['conversation', 'Talk', 'message-circle'], ['checklist', 'Checklist', 'list-checks'], ['photos', 'Photos', 'camera'], ['handover', 'Handover', 'clipboard-list']],
-  de: [['visit', 'Übersicht', 'layout-dashboard'], ['conversation', 'Gespräch', 'message-circle'], ['checklist', 'Checkliste', 'list-checks'], ['photos', 'Fotos', 'camera'], ['handover', 'Übergabe', 'clipboard-list']],
-}
+// The record's sections, in the app's language. The tab bar is the only way between them.
+const TABS = [['visit', 'layout-dashboard'], ['conversation', 'message-circle'], ['checklist', 'list-checks'], ['photos', 'camera'], ['handover', 'clipboard-list']]
 /** The language of a record: German when its conversation was German. */
 export const recordLanguage = state => state?.language === 'de' || state?.customer?.lang === 'de' ? 'de' : 'en'
 
@@ -97,13 +115,12 @@ export function recordBar(ctx) {
   if (ctx.embedded) return ''
   const view = ctx.view()
   const demo = isDemo(state)
-  const de = recordLanguage(state) === 'de'
-  const kindText = state.mode === 'customer' ? (de ? 'Selbstauskunft' : 'Self check-in') : (de ? 'Vor-Ort-Termin' : 'Site visit')
+  const kindText = state.mode === 'customer' ? t('kind.checkin') : t('kind.visit')
   const where = [addressOf(state), demo ? '' : kindText].filter(Boolean).join(' · ')
-  return (demo ? '<div class="demo-banner" lang="' + (de ? 'de' : 'en') + '">' + icon('info') + '<span>' + (de ? '<b>Demo.</b> Beispieldaten, nicht bei Ihren Kunden gespeichert.' : '<b>Demo.</b> Sample data, not saved to your customers.') + '</span>' + ctx.action('exit-demo', de ? 'Demo beenden' : 'Exit demo', 'x', 'outline') + '</div>' : '') +
-    '<div class="record-bar"><a class="back" href="' + (demo ? '#home' : '#customers') + '">' + icon('chevron-left') + (demo ? (de ? 'Start' : 'Home') : (de ? 'Kunden' : 'Customers')) + '</a>' +
+  return (demo ? '<div class="demo-banner" lang="' + getLanguage() + '">' + icon('info') + '<span>' + t('demo.banner') + '</span>' + ctx.action('exit-demo', t('demo.exit'), 'x', 'outline') + '</div>' : '') +
+    '<div class="record-bar"><a class="back" href="' + (demo ? '#home' : '#customers') + '">' + icon('chevron-left') + (demo ? t('nav.home') : t('nav.customers')) + '</a>' +
     '<div class="record-who"><b title="' + escape(state.name) + '">' + escape(state.name) + '</b>' + (where ? '<small title="' + escape(where) + '">' + escape(where) + '</small>' : '') + '</div></div>' +
-    '<nav class="record-tabs" aria-label="Record">' + TABS[de ? 'de' : 'en'].map(([id, label, glyph]) => '<a href="#' + id + '" class="' + (view === id ? 'active' : '') + '"' + (view === id ? ' aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + label + '</span></a>').join('') + '</nav>'
+    '<nav class="record-tabs" aria-label="' + t('record.nav') + '">' + TABS.map(([id, glyph]) => '<a href="#' + id + '" class="' + (view === id ? 'active' : '') + '"' + (view === id ? ' aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + t('tab.' + id) + '</span></a>').join('') + '</nav>'
 }
 
 /** On a phone the tabs scroll sideways: keep the open one in view, without moving the page. */
@@ -114,25 +131,32 @@ export function showActiveTab(root) {
   bar.scrollLeft = Math.max(0, active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2)
 }
 
-const form = (id, mode, intro, button) => '<form id="' + id + '"><input type="hidden" name="mode" value="' + mode + '"><p class="muted">' + intro + '</p>' +
-  '<label class="field">' + (mode === 'customer' ? 'Your name' : 'Customer name') + '<input name="name" placeholder="e.g. Weber" required></label>' +
-  '<label class="field">Address<input name="place" placeholder="Street, number, town"></label>' +
+const form = (id, mode, intro, button, demo = false, name = '') => '<form id="' + id + '"><input type="hidden" name="mode" value="' + mode + '">' + (demo ? '<input type="hidden" name="demo" value="1">' : '') + '<p class="muted">' + intro + '</p>' +
+  '<label class="field">' + (mode === 'customer' ? t('form.yourName') : t('form.customerName')) + '<input name="name" placeholder="' + t('form.namePh') + '" value="' + name + '" required></label>' +
+  '<label class="field">' + t('form.address') + '<input name="place" placeholder="' + t('form.addressPh') + '"></label>' +
   '<div class="dialog-actions"><button class="btn primary">' + button + '</button></div></form>'
 
 /** Handles the buttons of these pages. Returns true when the click was one of ours. */
 export async function homeAction(kind, button, ctx) {
-  if (kind === 'new-customer') return ctx.modal('New site visit', form('customer-new-form', 'consultant', 'Who are you visiting?', 'Continue')), true
+  if (kind === 'new-customer') return ctx.modal(t('form.newVisit'), form('customer-new-form', 'consultant', t('form.who'), t('form.continue'))), true
   if (kind === 'customer-start' || kind === 'customer-new') {
     const open = kind === 'customer-start' && unfinishedCheckIn()
-    if (open) return ctx.modal('Welcome back', '<p class="muted">You already started a self check-in on this device.</p><div class="dialog-actions demo-list">' +
-      ctx.action('resume-checkin', 'Continue as ' + ctx.escape(open.name), 'rotate-ccw', 'primary', 'data-id="' + ctx.escape(open.id) + '"') + ctx.action('customer-new', 'Start a new one', 'plus', 'outline') + '</div>'), true
+    if (open) return ctx.modal(t('form.welcomeBack'), '<p class="muted">' + t('form.alreadyStarted') + '</p><div class="dialog-actions demo-list">' +
+      ctx.action('resume-checkin', t('form.continueAs', { name: ctx.escape(open.name) }), 'rotate-ccw', 'primary', 'data-id="' + ctx.escape(open.id) + '"') + ctx.action('customer-new', t('form.startNew'), 'plus', 'outline') + '</div>'), true
     const [questions, photos] = ctx.checkInSize()
-    return ctx.modal('Self check-in', form('customer-new-form', 'customer', questions + ' short questions and ' + photos + ' photos, so your installer comes prepared. You can pause any time.', 'Start')), true
+    // A homeowner checks in under their own name.
+    return ctx.modal(t('form.checkinTitle'), form('customer-new-form', 'customer', t('form.checkinIntro', { q: questions, p: photos }), t('form.start'), false, ctx.escape(ctx.user()?.name || ''))), true
+  }
+  // The consultant can try the homeowner's check-in from the demo dialog. It is a demo: nothing is saved as a record.
+  if (kind === 'demo-checkin') {
+    const [questions, photos] = ctx.checkInSize()
+    return ctx.modal(t('demo.checkinTitle'), form('customer-new-form', 'customer', t('demo.checkinIntro') + ' ' + t('form.checkinIntro', { q: questions, p: photos }), t('form.start'), true)), true
   }
   if (kind === 'demo') {
-    return ctx.modal('Demo', '<p class="muted">Real Reonic conversations with our photo picks, run through the whole pipeline. Nothing here is saved to your customers.</p><div class="dialog-actions demo-list">' +
-      [['1', 'Heat pump and PV'], ['2', 'PV, battery and heat pump'], ['3', 'Oil heating to heat pump']].map(([number, label]) => ctx.action('load-case', 'Visit ' + number + ' · ' + label, 'play', 'outline', 'data-id="' + number + '"')).join('') +
-      ctx.action('reset-demo', 'Short sample visit', 'play', 'outline') + '</div>'), true
+    const consultant = ctx.user()?.role === 'consultant'
+    return ctx.modal(t('demo.title'), '<p class="muted">' + t('demo.lead') + '</p><div class="dialog-actions demo-list">' +
+      ['1', '2', '3'].map(number => ctx.action('load-case', t('demo.visit', { n: number, label: t('demo.case' + number) }), 'play', 'outline', 'data-id="' + number + '"')).join('') +
+      ctx.action('reset-demo', t('demo.short'), 'play', 'outline') + (consultant ? ctx.action('demo-checkin', t('demo.checkin'), 'house', 'outline') : '') + '</div>'), true
   }
   // A customer in the list always opens their record. An unfinished visit offers "Continue" there.
   if (kind === 'open-record' || kind === 'resume-checkin') {
@@ -152,7 +176,9 @@ export async function homeAction(kind, button, ctx) {
 export function homeSubmit(formElement, data, ctx) {
   if (formElement.id !== 'customer-new-form') return false
   const mode = data.get('mode') === 'customer' ? 'customer' : 'consultant'
-  ctx.setState({ ...ctx.blank(false), name: String(data.get('name')).trim() || 'New customer', place: String(data.get('place')).trim(), named: true, mode, created: Date.now() })
+  const demo = data.get('demo') === '1'
+  ctx.setState({ ...ctx.blank(false), name: String(data.get('name')).trim() || t('form.newCustomer'), place: String(data.get('place')).trim(), named: true, mode, created: Date.now(),
+    language: getLanguage(), ownerId: demo ? undefined : ctx.user()?.id, ...(demo ? { demoCheckIn: true } : {}) })
   ctx.save()
   ctx.closeDialog()
   ctx.navigate(mode === 'customer' ? 'customer' : 'guide')

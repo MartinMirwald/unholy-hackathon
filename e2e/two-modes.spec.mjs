@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { signIn, signOut, startDemoCheckIn, startOwnCheckIn, startVisit } from './helpers.mjs'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -8,7 +9,11 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   // Home holds the two roles and nothing else: the customer list lives in the navigation only.
   await expect(page.locator('#main button, #main a')).toHaveCount(4)
   await expect(page.locator('#topbar').getByRole('button', { name: 'New visit' })).toHaveCount(0)
+  // Who are you leads to the sign-in for that role; the demo account gets a judge in with one tap.
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in as consultant' })).toBeVisible()
+  await page.getByRole('button', { name: 'Use demo account' }).click()
+  await page.getByRole('button', { name: /Start a site visit/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Weber')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Visit with Weber' })).toBeVisible()
@@ -21,8 +26,11 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Deutsch' }).click()
   await expect(page.getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText('Language of the conversation')).toBeVisible()
+  // One language for the app: the conversation language and the whole screen switch together.
+  await expect(page.getByText('Sprache des Gesprächs')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'DE', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'English' }).click()
+  await expect(page.getByText('Language of the conversation')).toBeVisible()
   // The experimental voice panel and its wording are not part of the guided visit.
   await expect(page.getByText(/next pause|WebRTC/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Skip for now' }).click()
@@ -56,7 +64,7 @@ test('home asks who you are; the consultant is guided through talk, photos and r
 
 test('an unfinished visit opens as a record with one way to continue', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await startVisit(page)
   await page.locator('#customer-new-form input[name=name]').fill('Bauer')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
@@ -66,10 +74,10 @@ test('an unfinished visit opens as a record with one way to continue', async ({ 
   await expect(page.getByRole('button', { name: /New site visit/ })).toHaveCount(0)
   await page.locator('table.records tr', { hasText: 'Bauer' }).click()
   await expect(page.locator('.record-who')).toContainText('Bauer')
-  await expect(page.locator('.continue-card')).toContainText('step 1 of 3')
-  await expect(page.getByRole('navigation', { name: 'Record' }).getByRole('link')).toHaveText(['Übersicht', 'Gespräch', 'Checkliste', 'Fotos', 'Übergabe'])
-  await page.getByRole('button', { name: 'Continue visit' }).click()
-  await expect(page.getByRole('heading', { name: 'The conversation' })).toBeVisible()
+  await expect(page.locator('.continue-card')).toContainText('Schritt 1 von 3')
+  await expect(page.getByRole('navigation', { name: 'Kundenakte' }).getByRole('link')).toHaveText(['Übersicht', 'Gespräch', 'Checkliste', 'Fotos', 'Übergabe'])
+  await page.getByRole('button', { name: 'Termin fortsetzen' }).click()
+  await expect(page.getByRole('heading', { name: 'Das Gespräch' })).toBeVisible()
 })
 
 test('the demo is labelled as a demo and can be left', async ({ page }) => {
@@ -79,14 +87,17 @@ test('the demo is labelled as a demo and can be left', async ({ page }) => {
   await expect(page.locator('.demo-banner')).toContainText('Demo')
   await page.getByRole('button', { name: 'Exit demo' }).click()
   await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  // The demo saved nothing: a consultant who signs in now has no customers.
+  await signIn(page)
   await page.goto('/#customers')
   await expect(page.getByText('No customers yet')).toBeVisible()
   await expect(page.getByText('Start a visit from Home.')).toBeVisible()
 })
 
 test('a customer answers alone: explanation on request, "I don\'t know" stays open, the checklist shows their words', async ({ page }) => {
+  // Run as the consultant's demo of the check-in, so the checklist can be read afterwards.
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
+  await startDemoCheckIn(page)
   await page.locator('#customer-new-form input[name=name]').fill('Huber')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.getByRole('button', { name: /Let’s get started/ }).click()
@@ -111,30 +122,39 @@ test('a customer answers alone: explanation on request, "I don\'t know" stays op
   await page.goto('/#checklist')
   await expect(page.locator('.check-item', { hasText: 'smart energy management' }).first()).toContainText('Customer said')
   await expect(page.locator('.check-item', { hasText: 'Desired system size' }).first()).toContainText('missing')
+  // A demo is never saved as a customer.
   await page.goto('/#customers')
-  await expect(page.locator('table.records')).toContainText('Huber')
+  await expect(page.getByText('No customers yet')).toBeVisible()
 })
 
 test('a self check-in can be paused and continues where it stopped', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
+  await startOwnCheckIn(page)
   await page.locator('#customer-new-form input[name=name]').fill('Huber')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.getByRole('button', { name: /Let’s get started/ }).click()
   await page.locator('.customer-chips button').first().click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
   await page.getByRole('button', { name: 'Pause and go back' }).click()
-  // Records never show on Home.
+  // Records never show on Home: the homeowner gets one way back into their own check-in.
   await expect(page.getByText(/Continue with Huber/)).toHaveCount(0)
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
-  await page.getByRole('button', { name: /Continue as Huber/ }).click()
+  await page.getByRole('button', { name: /Continue your self check-in/ }).click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
   await expect(page.locator('.bubble.you')).toHaveCount(1)
-  // From the customer list it opens as a record, with one way back into the check-in.
+  // A homeowner never sees the consultant's pages: they lead back to the check-in.
   await page.goto('/#customers')
-  await page.locator('table.records tr', { hasText: 'Huber' }).click()
-  await expect(page.locator('.record-who')).toContainText('Huber')
-  await page.getByRole('button', { name: 'Continue check-in' }).click()
+  await expect(page.locator('.customer-count')).toContainText('1 of')
+  await page.goto('/#checklist')
+  await expect(page.locator('.record-tabs')).toHaveCount(0)
+  // Another user on the same device sees nothing of it; signed in again, it continues.
+  await page.goto('/#home')
+  await signOut(page)
+  await signIn(page, 'consultant')
+  await page.goto('/#customers')
+  await expect(page.getByText('No customers yet')).toBeVisible()
+  await signOut(page)
+  await signIn(page, 'homeowner')
+  await page.getByRole('button', { name: /Continue your self check-in/ }).click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
 })
 
@@ -149,7 +169,7 @@ test('customer call: the voice model leads, answers are checked against the opti
   const emit = event => page.evaluate(event => window.__realtime.emit(event), event)
   const sent = () => page.evaluate(() => window.__realtime.sent)
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the homeowner/ }).click()
+  await startDemoCheckIn(page)
   await page.locator('#customer-new-form input[name=name]').fill('Huber')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.getByRole('button', { name: /Let’s get started/ }).click()
@@ -201,7 +221,7 @@ test('a record keeps the conversation next to the checklist, photos and handover
 test('on a small phone the open record tab stays in view and nothing overflows', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/')
-  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await startVisit(page)
   await page.locator('#customer-new-form input[name=name]').fill('Klein')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('link', { name: 'Back' }).click()
