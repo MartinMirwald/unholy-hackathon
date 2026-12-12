@@ -155,13 +155,13 @@ export function guidePage(ctx) {
     '<div class="guide-body step-' + step + '">' + [intro, talk, photos, review][step](ctx, state) + '</div></section>'
 }
 
-export function guideAction(kind, button, ctx) {
+export async function guideAction(kind, button, ctx) {
   const state = ctx.state()
   // Each step has its own address (#guide/2), so the browser's Back button goes to the previous step.
   if (kind === 'guide-go') { state.guideStep = Math.max(0, Math.min(3, Number(button.dataset.step) || 0)); ctx.save(); ctx.navigate('guide/' + state.guideStep); return true }
   if (kind === 'guide-lang') { state.language = button.dataset.lang === 'de' ? 'de' : 'en'; ctx.save(); ctx.render(); return true }
   if (kind === 'guide-review') { ctx.setFilter('review'); ctx.navigate('checklist'); return true }
-  if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.flash('Visit finished and saved.'); ctx.navigate('visit'); return true }
+  if (kind === 'guide-finish') { state.done = true; if (await ctx.save()) ctx.flash('Visit finished and saved.'); ctx.navigate('visit'); return true }
   if (kind === 'guide-open') { ctx.navigate('guide'); return true }
   return false
 }

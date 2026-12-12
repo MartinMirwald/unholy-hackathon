@@ -3,9 +3,15 @@
 // Home asks one thing: who are you? The consultant starts a guided site visit, the homeowner a self
 // check-in. Records never show on Home: everything that belongs to one customer (conversation, photos,
 // checklist, handover) lives inside that customer's record, reached from Customers in the navigation.
-// Records are kept in the same browser database as the open visit, under "record:<visit id>".
+import { downloadCustomer, listCustomers, uploadCustomer } from './customer-sync.mjs'
+import { readPreviousRecords } from './online-workspace.mjs'
 
-let cache = []
+let records = []
+let listError = ''
+let listRequest = 0
+const saves = new Map()
+const versions = new Map()
+export const hasPendingCustomerSave = () => saves.size > 0
 
 export const isDemo = state => Boolean(state?.sample || state?.caseId)
 
@@ -24,37 +30,80 @@ export const photoCount = state => new Set((state?.photos || []).map(photo => ph
 export const addressOf = state => { const place = String(state?.place || '').trim(); return /^(address pending|add visit details|location pending)$/i.test(place) ? '' : place }
 
 export async function refreshRecords(ctx) {
-  const db = ctx.db()
-  if (!db) return
-  const before = cache.map(record => record.id + record.updated).join()
-  cache = await new Promise(resolve => {
-    const read = db.transaction('visit').objectStore('visit').getAll(IDBKeyRange.bound('record:', 'record:￿'))
-    read.onsuccess = () => resolve((read.result || []).sort((a, b) => b.updated - a.updated))
-    read.onerror = () => resolve(cache)
-  })
-  if (cache.map(record => record.id + record.updated).join() !== before && ctx.view() === 'customers') ctx.render()
+  if (ctx.embedded) return
+  const request = ++listRequest
+  try {
+    const latest = await listCustomers()
+    if (request !== listRequest) return
+    records = latest
+    listError = ''
+  } catch (error) {
+    if (request !== listRequest) return
+    listError = error.message
+  }
+  if (ctx.view() === 'customers') ctx.render()
 }
 
-/** Keep the open visit in the customer list. Demo visits and untouched blanks are not records. */
+/** Serialize saves per customer and keep request IDs stable while retrying. */
 export function saveRecord(ctx) {
   const state = ctx.state()
-  const db = ctx.db()
-  if (!db || !state || isDemo(state) || ctx.embedded || !state.named) return
-  // Counted from the visit as it is now, not from the page that happens to be on screen.
-  const fresh = ctx.fresh()
-  const { filled, total } = answered(fresh)
+  if (!state || isDemo(state) || ctx.embedded || !state.named) return Promise.resolve(true)
+  const review = ctx.fresh()
+  const { filled, total } = answered(review)
   const record = {
-    id: state.id, name: state.name, place: addressOf(state), mode: state.mode || 'consultant', done: Boolean(state.done), created: state.created || Date.now(), updated: Date.now(),
-    total, filled, photos: photoCount(state), review: toCheckItems(fresh).length, state,
+    id: state.id, name: state.name, place: addressOf(state), mode: state.mode || 'consultant',
+    done: Boolean(state.done), created: state.created || Date.now(), updated: Date.now(),
+    total, filled, photos: photoCount(state), review: toCheckItems(review).length, state: structuredClone(state),
   }
-  db.transaction('visit', 'readwrite').objectStore('visit').put(record, 'record:' + state.id)
-  cache = [record, ...cache.filter(other => other.id !== record.id)]
+  let pending = saves.get(record.id)
+  if (pending) {
+    pending.next = record
+    pending.promise ||= flushCustomer(record.id, pending, ctx)
+    return pending.promise
+  }
+  pending = { next: record, flight: null }
+  saves.set(record.id, pending)
+  pending.promise = flushCustomer(record.id, pending, ctx)
+  return pending.promise
+}
+
+async function flushCustomer(id, pending, ctx) {
+  try {
+    while (pending.next || pending.flight) {
+      if (!pending.flight) {
+        pending.flight = { ...pending.next, sync: { version: versions.get(id) || 0, pending: crypto.randomUUID() } }
+        pending.next = null
+      }
+      const result = await uploadCustomer(pending.flight)
+      versions.set(id, result.version)
+      pending.flight = null
+    }
+    saves.delete(id)
+    if (ctx.view() === 'customers') refreshRecords(ctx)
+    return true
+  } catch (error) {
+    pending.promise = null
+    ctx.notify(error.status === 409
+      ? 'This customer changed on another device. Reopen it from Customers to load the latest version.'
+      : 'Changes are unsaved. Stay on this page and retry when connected.')
+    if (error.status === 409) saves.delete(id)
+    if ([400, 413, 422].includes(error.status)) {
+      pending.next ||= pending.flight
+      pending.flight = null
+    }
+    ctx.render()
+    return false
+  }
+}
+
+export function retryCustomerSaves(ctx) {
+  return [...saves].map(([id, pending]) => {
+    pending.promise ||= flushCustomer(id, pending, ctx)
+    return pending.promise
+  })
 }
 
 const date = time => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const kind = record => record.mode === 'customer' ? 'Self check-in' : 'Site visit'
-const status = record => record.done ? ['green', 'Done'] : ['amber', 'In progress']
-const unfinishedCheckIn = () => cache.find(record => record.mode === 'customer' && !record.state.customer?.finished)
 
 export function homePage(ctx) {
   const { icon } = ctx
@@ -71,14 +120,19 @@ export function homePage(ctx) {
 /** The database: one row per customer, newest first. */
 export function customersPage(ctx) {
   const { icon, escape } = ctx
-  const row = record => { const [tone, label] = status(record); return '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
+  const row = record => '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
     '<td class="who"><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></td>' +
-    '<td class="wide">' + kind(record) + '</td><td class="wide">' + date(record.created || record.updated) + '</td>' +
-    '<td><span class="pill ' + tone + '">' + label + '</span><small>' + record.filled + ' of ' + record.total + ' answered' + (record.review ? ' · ' + record.review + ' to check' : '') + '</small></td>' +
-    '<td class="go">' + icon('chevron-right') + '</td></tr>' }
-  return '<section class="customers"><div class="page-head"><div><h1>Customers</h1><p class="muted">Every site visit and self check-in, newest first.</p></div></div>' +
-    (cache.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>Customer</th><th class="wide">Type</th><th class="wide">Date</th><th>Status</th><th></th></tr></thead><tbody>' + cache.map(row).join('') + '</tbody></table></div>'
-      : '<div class="panel empty-state">' + icon('users') + '<b>No customers yet</b><p class="muted">Start a visit from Home. It appears here.</p><a class="btn outline" href="#home">' + icon('house') + '<span>Go to Home</span></a></div>') + '</section>'
+    '<td class="wide">' + (record.mode === 'customer' ? 'Self check-in' : 'Site visit') + '</td>' +
+    '<td class="wide">' + (record.created || record.updated_at ? date(record.created || record.updated_at) : '—') + '</td>' +
+    '<td><span class="pill ' + (record.done ? 'green">Done' : 'amber">In progress') + '</span><small>' +
+    (Number(record.filled) || 0) + ' of ' + (Number(record.total) || 0) + ' answered' +
+    (Number(record.review) ? ' · ' + Number(record.review) + ' to check' : '') + '</small></td>' +
+    '<td class="go">' + icon('chevron-right') + '</td></tr>'
+  return '<section class="customers"><div class="page-head"><div><h1>Customers</h1><p class="muted">Public demo. Use fictional customer data only.</p>' +
+    ctx.action('sync-local-customers', 'Upload earlier test records', 'upload', 'outline') + '</div></div>' +
+    (listError ? '<p role="alert">' + escape(listError) + '</p>' : '') +
+    (records.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>Customer</th><th class="wide">Type</th><th class="wide">Date</th><th>Status</th><th></th></tr></thead><tbody>' + records.map(row).join('') + '</tbody></table></div>'
+      : !listError ? '<div class="panel empty-state">' + icon('users') + '<b>No customers yet</b><p class="muted">Start a visit from Home. It appears here.</p><a class="btn outline" href="#home">' + icon('house') + '<span>Go to Home</span></a></div>' : '') + '</section>'
 }
 
 /** The frame of one record: the way back, whose record it is, and its sections. */
@@ -121,13 +175,46 @@ const form = (id, mode, intro, button) => '<form id="' + id + '"><input type="hi
 
 /** Handles the buttons of these pages. Returns true when the click was one of ours. */
 export async function homeAction(kind, button, ctx) {
-  if (kind === 'new-customer') return ctx.modal('New site visit', form('customer-new-form', 'consultant', 'Who are you visiting?', 'Continue')), true
+  if (kind === 'retry-customer-save') {
+    await Promise.all(retryCustomerSaves(ctx))
+    ctx.render()
+    return true
+  }
+  if (kind === 'sync-local-customers') {
+    ctx.modal('Upload existing test records?', '<p>These records, including their photos and recordings, will be visible in the public demo. Continue only if they contain fictional data.</p>' +
+      ctx.action('confirm-sync-local-customers', 'Upload fictional records', 'upload', 'primary'))
+    return true
+  }
+  if (kind === 'confirm-sync-local-customers') {
+    try {
+      const old = await readPreviousRecords('reonic-site-visit', 'visit')
+      const previous = old.filter(record => record.state?.named && !isDemo(record.state) && record.id === record.state.id)
+      for (const { sync, ...record } of previous) {
+        if (records.some(remote => remote.id === record.id)) continue
+        try {
+          await uploadCustomer({ ...record, sync: { version: 0, pending: crypto.randomUUID() } })
+        } catch (error) {
+          if (error.status !== 409) throw error
+        }
+      }
+      ctx.closeDialog()
+      ctx.notify(previous.length ? 'Earlier records checked for upload.' : 'No earlier customer records were found.')
+      await refreshRecords(ctx)
+    } catch (error) { ctx.notify(error.message) }
+    return true
+  }
+  if (kind === 'new-customer') return ctx.modal('New site visit', form('customer-new-form', 'consultant', 'Use fictional customer details. Records in this demo are public.', 'Continue')), true
+  if (kind === 'resume-checkin') { ctx.closeDialog(); ctx.navigate('customer'); return true }
   if (kind === 'customer-start' || kind === 'customer-new') {
-    const open = kind === 'customer-start' && unfinishedCheckIn()
-    if (open) return ctx.modal('Welcome back', '<p class="muted">You already started a self check-in on this device.</p><div class="dialog-actions demo-list">' +
-      ctx.action('resume-checkin', 'Continue as ' + ctx.escape(open.name), 'rotate-ccw', 'primary', 'data-id="' + ctx.escape(open.id) + '"') + ctx.action('customer-new', 'Start a new one', 'plus', 'outline') + '</div>'), true
+    const current = ctx.state()
+    if (kind === 'customer-start' && current.named && current.mode === 'customer' && !current.customer?.finished) {
+      ctx.modal('Welcome back', '<div class="dialog-actions demo-list">' +
+        ctx.action('resume-checkin', 'Continue as ' + ctx.escape(current.name), 'rotate-ccw', 'primary') +
+        ctx.action('customer-new', 'Start a new one', 'plus', 'outline') + '</div>')
+      return true
+    }
     const [questions, photos] = ctx.checkInSize()
-    return ctx.modal('Self check-in', form('customer-new-form', 'customer', questions + ' short questions and ' + photos + ' photos, so your installer comes prepared. You can pause any time.', 'Start')), true
+    return ctx.modal('Self check-in', form('customer-new-form', 'customer', questions + ' short questions and ' + photos + ' photos, so your installer comes prepared. Use fictional data in this public demo.', 'Start')), true
   }
   if (kind === 'demo') {
     return ctx.modal('Demo', '<p class="muted">Real Reonic conversations with our photo picks, run through the whole pipeline. Nothing here is saved to your customers.</p><div class="dialog-actions demo-list">' +
@@ -135,13 +222,17 @@ export async function homeAction(kind, button, ctx) {
       ctx.action('reset-demo', 'Short sample visit', 'play', 'outline') + '</div>'), true
   }
   // A customer in the list always opens their record. An unfinished visit offers "Continue" there.
-  if (kind === 'open-record' || kind === 'resume-checkin') {
-    const record = cache.find(item => item.id === (button.dataset.id || button.closest('[data-id]')?.dataset.id))
-    if (!record) return true
-    ctx.setState(record.state)
-    ctx.save()
-    ctx.closeDialog()
-    ctx.navigate(kind === 'resume-checkin' ? 'customer' : 'visit')
+  if (kind === 'open-record') {
+    const id = button.dataset.id || button.closest('[data-id]')?.dataset.id
+    if (!id) return true
+    if (saves.size) { ctx.notify('Finish saving your changes before opening another customer.'); return true }
+    try {
+      const record = await downloadCustomer(id)
+      versions.set(id, record.sync.version)
+      ctx.setState(record.state)
+      ctx.closeDialog()
+      ctx.navigate('visit')
+    } catch (error) { ctx.notify(error.message) }
     return true
   }
   if (kind === 'exit-demo') { ctx.setState(ctx.blank(false)); ctx.save(); ctx.navigate('home'); return true }
@@ -149,11 +240,14 @@ export async function homeAction(kind, button, ctx) {
 }
 
 /** Creates the visit from either start form. Returns true when the form was one of ours. */
-export function homeSubmit(formElement, data, ctx) {
+export async function homeSubmit(formElement, data, ctx) {
   if (formElement.id !== 'customer-new-form') return false
+  if (saves.size) { ctx.notify('Finish saving your changes before starting another customer.'); return true }
+  const submit = formElement.querySelector('button')
+  submit.disabled = true
   const mode = data.get('mode') === 'customer' ? 'customer' : 'consultant'
   ctx.setState({ ...ctx.blank(false), name: String(data.get('name')).trim() || 'New customer', place: String(data.get('place')).trim(), named: true, mode, created: Date.now() })
-  ctx.save()
+  await ctx.save()
   ctx.closeDialog()
   ctx.navigate(mode === 'customer' ? 'customer' : 'guide')
   return true

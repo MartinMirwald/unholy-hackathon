@@ -1,34 +1,7 @@
-const CACHE = 'field-atlas-v16'
-const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs', '/ui-language.mjs', '/ui-language.css']
-SHELL.push('/survey-assets.mjs')
-SHELL.push('/guided-camera.mjs', '/camera.css')
-// The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
-SHELL.push('/transcript-rules.mjs', '/home.mjs', '/guide.mjs', '/customer.mjs')
-// customer.mjs imports the answer checks of the homeowner check-in.
-SHELL.push('/answer-check.mjs', '/customer-agenda.mjs')
-self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())))
+// Retire installations from previous releases, including devices opening a cached shell.
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate', event => event.waitUntil((async () => {
-  for (const key of await caches.keys()) if (key.startsWith('field-atlas-') && key !== CACHE) await caches.delete(key)
+  for (const key of await caches.keys()) if (key.startsWith('field-atlas-')) await caches.delete(key)
   await self.clients.claim()
+  await self.registration.unregister()
 })()))
-self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url)
-  if (event.request.method === 'GET' && url.origin === self.location.origin && url.pathname === '/api/bootstrap') {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE)
-      try { const response = await fetch(event.request); if (response.ok) await cache.put(url.pathname, response.clone()); return response }
-      catch { return await cache.match(url.pathname) || new Response(JSON.stringify({error:'Open the conversation once online before using it offline.'}), {status:503, headers:{'Content-Type':'application/json'}}) }
-    })())
-    return
-  }
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !SHELL.includes(url.pathname)) return
-  // Network first, so a new version of the app is never hidden behind an old cache. The cache is the offline copy.
-  event.respondWith((async () => {
-    const cache = await caches.open(CACHE)
-    try {
-      const response = await fetch(event.request, { cache: 'no-cache' })
-      if (response.ok) await cache.put(url.pathname, response.clone())
-      return response
-    } catch { return await cache.match(url.pathname) || Response.error() }
-  })())
-})

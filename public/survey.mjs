@@ -1,6 +1,7 @@
 import { assertSurvey, confirmEvidence, departureIssues, deviceState, evidenceKinds, newId, newSurvey, photoState, roomsOf, roomTemplate, statusLabels } from './survey-model.mjs'
 import { mountSurveyScene } from './survey-scene.mjs'
-import { attachmentHash, mapAttachments } from './survey-assets.mjs'
+import { packAttachments, unpackAttachments } from './customer-sync.mjs'
+import { readPreviousRecords, requireConnection, retireOfflineWorkspace } from './online-workspace.mjs'
 import { languageButton, setupLanguage } from './ui-language.mjs'
 import { closeGuidedCamera, showGuidedCamera } from './guided-camera.mjs'
 
@@ -10,8 +11,8 @@ const button = (action, text, cls = '', attrs = '') => `<button type="button" cl
 const dialog = $('#atlas-dialog')
 $('#workspace-button').insertAdjacentHTML('afterend', languageButton())
 setupLanguage()
-let envelope, database, floorId, roomId, deviceId, section = 'space', editing = false, drawing = false, placing = false
-let disposeScene = () => {}, running = false, syncing = false, storageError = '', syncTimer, captureTarget, drawingStart
+let envelope, floorId, roomId, deviceId, section = 'space', editing = false, drawing = false, placing = false
+let disposeScene = () => {}, running = false, syncing, syncTimer, captureTarget, drawingStart
 let config = { visionAvailable: false, storage: 'unknown' }
 let conversationFrame, conversationRecording = false, conversationReady = false
 const uploadedAttachments = new Set()
@@ -31,45 +32,14 @@ function modal(title, content) {
 const field = (label, name, value = '', type = 'text', attrs = '') => `<label class="field">${label}<input name="${name}" type="${type}" value="${escape(value)}" ${attrs}></label>`
 const statePill = (status, text = statusLabels[status]) => `<span class="state-pill ${status}"><i></i>${escape(text)}</span>`
 
-async function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('reonic-field-atlas', 1)
-    request.onupgradeneeded = () => { request.result.createObjectStore('visits'); request.result.createObjectStore('settings') }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(new Error('Local storage could not open. Allow website storage before collecting evidence.'))
-  })
-}
-async function dbGet(store, key) {
-  return new Promise((resolve, reject) => {
-    const request = database.transaction(store).objectStore(store).get(key)
-    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)
-  })
-}
-async function dbPut(store, key, value) {
-  return new Promise((resolve, reject) => {
-    const tx = database.transaction(store, 'readwrite'); tx.objectStore(store).put(value, key)
-    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error)
-  })
-}
-async function persist() {
-  try {
-    await dbPut('visits', survey().id, envelope)
-    await dbPut('settings', 'active', survey().id)
-    storageError = ''
-  } catch {
-    storageError = 'This device could not save your changes. Export a backup before closing the app.'
-    toast(storageError)
-  }
-  connection()
-}
 function changed({ layout = false, reopen = true } = {}) {
   if (reopen) survey().completedAt = null
   if (layout) survey().layoutConfirmed = false
   envelope.change++
   envelope.dirty = true
-  persist()
+  connection()
   clearTimeout(syncTimer)
-  if (!envelope.conflict) syncTimer = setTimeout(() => sync(), 1600)
+  if (!envelope.conflict) syncTimer = setTimeout(() => sync(), 300)
   sendConversation('spatial', { document: survey() })
 }
 
@@ -95,9 +65,11 @@ window.addEventListener('message', event => {
     sendConversation('init', { document: survey(), view: section === 'handover' ? 'handover' : 'visit' })
   }
   if (message.type === 'saved') {
-    if (JSON.stringify(survey().conversation) === JSON.stringify(message.document)) return
-    survey().conversation = message.document
-    changed({ reopen: false })
+    if (JSON.stringify(survey().conversation) !== JSON.stringify(message.document)) {
+      survey().conversation = message.document
+      changed({ reopen: false })
+    }
+    sync().then(saved => sendConversation('save-result', { revision: message.revision, saved }))
   }
   if (message.type === 'status') {
     conversationRecording = message.recording
@@ -105,68 +77,67 @@ window.addEventListener('message', event => {
     $('#capture-status').innerHTML = `● Visit recording continues ${button('show-conversation', 'Open recorder', 'subtle')}${message.live ? button('leave-voice', 'Leave live voice', 'outline') : ''}${button('stop-capture', 'Stop recording', 'outline')}`
   }
 })
-window.addEventListener('beforeunload', event => { if (conversationRecording) { event.preventDefault(); event.returnValue = '' } })
+window.addEventListener('beforeunload', event => { if (conversationRecording || envelope?.dirty || syncing) { event.preventDefault(); event.returnValue = '' } })
 
 async function api(path, data, method = 'POST') {
-  if (!navigator.onLine) throw new Error('You are offline. Your local work is kept; reconnect to continue.')
+  if (!navigator.onLine) throw new Error('Reconnect to use this workspace.')
   const response = await fetch(path, { method: data === undefined ? 'GET' : method, headers: { ...(data === undefined ? {} : { 'Content-Type': 'application/json' }), ...(envelope?.document?.id ? { 'X-Visit-Id': envelope.document.id } : {}) },
     body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(120000) })
   const output = await response.json().catch(() => ({ error: 'The server did not return a usable response. Try again.' }))
   if (!response.ok) {
-    throw Object.assign(new Error(output.error || 'The remote copy changed. Export your local work and review the cloud copy.'), { status: response.status })
+    throw Object.assign(new Error(output.error || 'The cloud copy changed. Review the latest version before saving again.'), { status: response.status })
   }
   return output
 }
 async function loadConfig() {
-  try {
-    config = await api('/api/survey/config')
-    await dbPut('settings', 'config', config)
-  } catch { config = await dbGet('settings', 'config') || config }
+  config = await api('/api/survey/config')
   connection()
 }
 function connection() {
   if (!envelope) return
-  const status = storageError ? 'Local save failed' : !navigator.onLine ? 'Offline · saved on this device' : syncing ? 'Syncing…' : envelope.conflict ? 'Cloud conflict · local copy kept' : envelope.dirty ? 'Saved locally · upload pending' : `Synced · version ${envelope.baseVersion}`
+  const status = !navigator.onLine ? 'Connection required' : syncing ? 'Saving…' : envelope.conflict ? 'Cloud conflict' :
+    envelope.error ? 'Changes unsaved' : envelope.dirty ? 'Waiting to save' : envelope.baseVersion ? `Synced · version ${envelope.baseVersion}` : 'New survey'
   $('#connection').textContent = status
-  $('#connection').className = 'connection ' + (storageError || envelope.conflict ? 'warning' : !navigator.onLine ? 'offline' : '')
+  $('#connection').className = 'connection ' + (envelope.error ? 'warning' : !navigator.onLine ? 'offline' : '')
 }
-async function sync({ force = false } = {}) {
-  if (syncing || !navigator.onLine || envelope.conflict || storageError || !envelope.dirty) return
-  const target = envelope
-  syncing = true; connection()
+function writeVisitUrl(id) {
+  const url = new URL(location.href)
+  if (id) url.searchParams.set('visit', id)
+  else url.searchParams.delete('visit')
+  history.replaceState({}, '', url)
+}
+async function saveSurvey(target, force) {
   try {
-    assertSurvey(target.document)
-    if (!target.pending) {
-      const change = target.change
-      const document = await mapAttachments(structuredClone(target.document), async data => {
-        if (data.startsWith('asset:')) return data
-        if (data.length > 27_000_000) throw new Error('One attachment is too large for cloud upload. Download this audio and keep a local backup; use shorter recordings for cloud handover.')
-        const hash = await attachmentHash(data)
-        if (!uploadedAttachments.has(hash)) {
-          await api('/api/survey/assets/' + hash, { data }, 'PUT')
-          uploadedAttachments.add(hash)
-        }
-        return 'asset:' + hash
-      })
-      target.pending = { saveId: newId(), expectedVersion: target.baseVersion, document, change }
-      await persist()
-      if (storageError) throw new Error(storageError)
+    while (target.dirty) {
+      if (!target.pending) {
+        const change = target.change
+        const document = await packAttachments(structuredClone(assertSurvey(target.document)), uploadedAttachments)
+        target.pending = { saveId: newId(), expectedVersion: target.baseVersion, document, change }
+      }
+      const pending = target.pending
+      const result = await api('/api/survey/visits/' + target.document.id, pending, 'PUT')
+      target.baseVersion = result.version
+      target.dirty = target.change !== pending.change
+      target.pending = null
+      target.error = ''
+      if (target === envelope) writeVisitUrl(target.document.id)
     }
-    const pending = target.pending
-    const result = await api('/api/survey/visits/' + target.document.id, pending, 'PUT')
-    target.baseVersion = result.version
-    target.dirty = target.change !== pending.change
-    target.pending = null; target.error = ''
-    if (target === envelope) await persist()
+    return true
   } catch (error) {
     target.error = error.message
     if (error.status === 409) target.conflict = true
     if ([400, 413, 422].includes(error.status)) target.pending = null
-    if (target === envelope) { await persist(); if (force || target.conflict) toast(error.message) }
-  } finally {
-    syncing = false; connection()
-    if (target === envelope && target.dirty && !target.pending && !target.error && !target.conflict && !storageError) syncTimer = setTimeout(() => sync(), 500)
+    if (force || target.conflict) toast(error.message)
+    return false
   }
+}
+function sync({ force = false } = {}) {
+  if (syncing) return syncing
+  if (!navigator.onLine || envelope.conflict) return Promise.resolve(false)
+  if (!envelope.dirty) return Promise.resolve(true)
+  syncing = saveSurvey(envelope, force).finally(() => { syncing = null; connection() })
+  connection()
+  return syncing
 }
 
 function render() {
@@ -189,8 +160,8 @@ function render() {
   const allRooms = roomsOf(survey()), visited = allRooms.filter(item => item.walk === 'visited').length
   const confirmed = survey().devices.filter(item => deviceState(item) === 'complete').length
   $('#atlas').innerHTML = `<section class="visit-heading"><div><p class="eyebrow">Site survey / ${survey().completedAt ? 'Completed' : 'In progress'}</p><h1>${escape(survey().name)}</h1><p class="muted">Rooms, meter photos and checks for this visit.</p></div><div class="heading-actions">${button('sync', '↥ Sync now', 'subtle')}${button('departure', 'Departure check ↗', 'primary')}</div></section>
-    ${config.configured === false ? '<div class="notice warning">Cloud setup is incomplete. The server needs Supabase. Capture stays local until setup is complete.</div>' : ''}
-    ${storageError || envelope.error ? `<div class="notice warning" role="alert">${escape(storageError || envelope.error)} ${envelope.conflict ? button('resolve', 'Review conflict', 'subtle') : ''}</div>` : ''}
+    ${config.configured === false ? '<div class="notice warning">Cloud setup is incomplete. The server needs Supabase. Saving requires a Supabase connection.</div>' : ''}
+    ${envelope.error ? `<div class="notice warning" role="alert">${escape(envelope.error)} ${envelope.conflict ? button('resolve', 'Review conflict', 'subtle') : ''}</div>` : ''}
     <section class="survey-metrics" aria-label="Survey progress"><div><b>${visited}<span> / ${allRooms.length}</span></b><small>Rooms walked</small></div><div><b>${survey().devices.length}</b><small>Meters located</small></div><div><b>${confirmed}<span> / ${survey().devices.length}</span></b><small>Evidence confirmed</small></div><div class="metric-note">${survey().layoutConfirmed ? '✓ Layout confirmed' : '◌ Layout needs your review'}<small>Schematic · not to scale</small></div></section>
     ${section === 'check' ? departurePage() : spacePage()}`
   document.querySelectorAll('[data-view]').forEach(item => item.setAttribute('aria-current', item.dataset.view === section ? 'page' : 'false'))
@@ -249,7 +220,7 @@ function departurePage() {
     <div class="departure-grid"><section class="evidence-review">${survey().devices.length ? survey().devices.map(item => {
       const r = roomsOf(survey()).find(r => r.id === item.roomId)
       return `<article class="review-device"><div class="device-heading"><div><p class="eyebrow">${escape(r.floorName)} / ${escape(r.name)}</p><h3>${escape(item.name)}</h3></div>${statePill(deviceState(item))}</div>${!item.positionConfirmed ? button('locate-device', 'Confirm room and position →', 'subtle', `data-id="${item.id}"`) : ''}<div class="review-photos">${evidenceKinds.map(kind => evidenceReview(item, kind)).join('')}</div></article>`
-    }).join('') : '<div class="notice">No meters located. Return to Spaces and mark the equipment you find.</div>'}</section><aside class="departure-summary"><p class="eyebrow">Required checks</p><h3>${issues.length ? `${issues.length} ${issues.length === 1 ? 'thing' : 'things'} to resolve` : 'All checks resolved'}</h3><ul>${issues.map(issue => `<li>${issue.deviceId ? button('locate-device', escape(issue.text), 'text-button', `data-id="${issue.deviceId}"`) : issue.roomId ? button('locate-room', escape(issue.text), 'text-button', `data-id="${issue.roomId}"`) : escape(issue.text)}</li>`).join('')}</ul>${button('complete', complete ? 'Visit completed ✓' : 'Complete visit', 'primary full', issues.length || running || complete || !navigator.onLine || storageError ? 'disabled' : '')}<p class="fine">Completion needs a confirmed layout, every room walked, online photo checks and your approval of each photo and reading.</p></aside></div>`
+    }).join('') : '<div class="notice">No meters located. Return to Spaces and mark the equipment you find.</div>'}</section><aside class="departure-summary"><p class="eyebrow">Required checks</p><h3>${issues.length ? `${issues.length} ${issues.length === 1 ? 'thing' : 'things'} to resolve` : 'All checks resolved'}</h3><ul>${issues.map(issue => `<li>${issue.deviceId ? button('locate-device', escape(issue.text), 'text-button', `data-id="${issue.deviceId}"`) : issue.roomId ? button('locate-room', escape(issue.text), 'text-button', `data-id="${issue.roomId}"`) : escape(issue.text)}</li>`).join('')}</ul>${button('complete', complete ? 'Visit completed ✓' : 'Complete visit', 'primary full', issues.length || running || complete || !navigator.onLine ? 'disabled' : '')}<p class="fine">Completion needs a confirmed layout, every room walked, online photo checks and your approval of each photo and reading.</p></aside></div>`
 }
 
 function evidenceReview(item, kind) {
@@ -291,7 +262,7 @@ async function imageData(file, maxSize = 1800) {
 
 async function runPhotoChecks(only) {
   if (running) return
-  if (!navigator.onLine) return toast('Reconnect to run photo checks. Your photos are saved locally.')
+  if (!navigator.onLine) return toast('Reconnect to run photo checks.')
   const current = envelope
   current.document.checkRequested = true
   running = true; changed(); render()
@@ -308,7 +279,7 @@ async function runPhotoChecks(only) {
     }
   } finally {
     running = false
-    if (envelope === current) { await persist(); render(); if (!failed) toast(jobs.length ? 'Checks finished. Review and confirm each result.' : 'No new photos. Review the remaining tasks below.') }
+    if (envelope === current) { await sync(); render(); if (!failed) toast(jobs.length ? 'Checks finished. Review and confirm each result.' : 'No new photos. Review the remaining tasks below.') }
   }
 }
 
@@ -318,52 +289,48 @@ function exportSurvey() {
   link.href = url; link.download = 'survey-' + survey().id + '.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 async function workspace() {
-  const records = await new Promise((resolve, reject) => {
-    const request = database.transaction('visits').objectStore('visits').getAll()
-    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)
-  })
   let cloud = [], cloudError = ''
-  if (navigator.onLine) {
-    try { cloud = (await api('/api/survey/visits')).visits } catch (error) { cloudError = error.message }
-  }
-  modal('Your field workspace', `<p class="fine">${escape(config.storage === 'supabase' ? 'Cloud: Supabase' : config.storage === 'local' ? 'Server disk storage · local development' : 'Cloud connection not checked')} · Offline edits remain on this device.</p>
+  try { cloud = (await api('/api/survey/visits')).visits } catch (error) { cloudError = error.message }
+  modal('Your field workspace', `<p class="fine">${escape(config.storage === 'supabase' ? 'Cloud: Supabase' : 'Server storage')} · Internet connection required. Use fictional data in this public demo.</p>
     <h3>Current visit details</h3><form data-form="visit-details">${field('Visit name', 'name', survey().name, 'text', 'required maxlength="120"')}${field('Property address or location', 'place', survey().place || '', 'text', 'maxlength="300"')}${field('Customer or property label', 'customer', survey().customer || '', 'text', 'maxlength="300"')}<button class="button outline">Save visit details</button></form>
-    <form data-form="new-survey">${field('New survey name', 'name', '', 'text', 'required maxlength="120"')}<button class="button primary" ${running || syncing ? 'disabled' : ''}>Create survey</button></form><div class="dialog-actions">${button('export', 'Export current survey', 'outline')}${button('import', 'Import backup', 'subtle')}${button('share', 'Open on another device', 'subtle')}${button('unlock', 'Unlock workspace', 'subtle')}</div>
-    <h3>Saved on this device</h3><div class="saved-surveys">${records.map(record => button('open-local', `${escape(record.document.name)} <small>${record.dirty ? 'Local changes pending' : 'Synced'}</small>`, 'subtle', `data-id="${record.document.id}" ${running || syncing ? 'disabled' : ''}`)).join('')}</div>
-    <h3>Workspace cloud visits</h3><div class="saved-surveys">${cloud.map(record => button('open-cloud', `${escape(record.name)} <small>Version ${record.version}</small>`, 'subtle', `data-id="${escape(record.id)}" ${running || syncing ? 'disabled' : ''}`)).join('') || `<p class="fine">${escape(cloudError || 'No cloud visits available. Sync this visit to add it.')}</p>`}</div>
-    <form data-form="open-remote">${field('Open a synced survey · visit id', 'id', '', 'text', 'required pattern="[a-zA-Z0-9-]{1,64}"')}<button class="button outline" ${running || syncing ? 'disabled' : ''}>Load cloud copy</button></form><p class="fine">Load the visit online before going offline. Keep the app open when reconnecting to upload.</p>`)
+    <form data-form="new-survey">${field('New survey name', 'name', '', 'text', 'required maxlength="120"')}<button class="button primary" ${running || syncing ? 'disabled' : ''}>Create survey</button></form><div class="dialog-actions">${button('export', 'Export current survey', 'outline')}${button('import', 'Import backup', 'subtle')}${button('share', 'Open on another device', 'subtle')}${button('previous-surveys', 'Upload earlier drafts', 'subtle')}</div>
+    <h3>Workspace cloud visits</h3><div class="saved-surveys">${cloud.map(record => button('open-cloud', `${escape(record.name)} <small>Version ${record.version}</small>`, 'subtle', `data-id="${escape(record.id)}" ${running || syncing ? 'disabled' : ''}`)).join('') || `<p class="fine">${escape(cloudError || 'No cloud visits available.')}</p>`}</div>
+    <form data-form="open-remote">${field('Open a synced survey · visit id', 'id', '', 'text', 'required pattern="[a-zA-Z0-9-]{1,64}"')}<button class="button outline" ${running || syncing ? 'disabled' : ''}>Load cloud copy</button></form>`)
 }
-async function openEnvelope(next) {
-  if (conversationRecording) throw new Error('Stop and save the current recording before changing visits.')
-  if (running || syncing) throw new Error('Finish the current check or sync before changing visits.')
+async function openEnvelope(next, discard = false) {
+  if (conversationRecording || running) throw new Error('Finish the recording or check before changing visits.')
+  if (!discard && envelope?.dirty && !await sync({ force: true })) throw new Error('Save the current survey before opening another.')
+  if (syncing) await syncing
   clearTimeout(syncTimer)
   assertSurvey(next.document)
   envelope = next; floorId = roomId = deviceId = null; editing = false; section = 'space'
   conversationFrame?.remove(); conversationFrame = null; conversationReady = false
-  history.replaceState({}, '', '/survey')
-  await persist(); dialog.close(); render()
+  writeVisitUrl(next.baseVersion ? next.document.id : null)
+  dialog.close(); render()
+  if (next.dirty) await sync({ force: true })
 }
-async function loadRemote(id, replace = false) {
+async function loadRemote(id, discard = false) {
   if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new Error('Enter a valid visit id.')
-  const local = await dbGet('visits', id)
-  if (local?.dirty && !replace) {
-    modal('Local changes are waiting', `<p>This device has unsynced work for that visit. Open the local copy or export it before replacing it with the cloud copy.</p><div class="dialog-actions">${button('open-local', 'Keep local copy', 'primary', `data-id="${id}"`)}${button('export-local', 'Export local backup', 'outline', `data-id="${id}"`)}${button('replace-remote', 'Replace with cloud copy', 'danger', `data-id="${id}"`)}</div>`)
-    return
-  }
   const record = await api('/api/survey/visits/' + id)
-  record.document = await mapAttachments(record.document, async reference => {
-    if (!reference.startsWith('asset:')) return reference
-    const { data } = await api('/api/survey/assets/' + reference.slice(6))
-    if (await attachmentHash(data) !== reference.slice(6)) throw new Error('An attachment failed its integrity check. Your local visit has been kept.')
-    return data
-  })
-  await openEnvelope({ document: assertSurvey(record.document), baseVersion: record.version, change: 0, dirty: false, pending: null })
+  const document = await unpackAttachments(record.document)
+  await openEnvelope({ document, baseVersion: record.version, change: 0, dirty: false, pending: null }, discard)
+}
+async function uploadPreviousSurvey(id) {
+  if (envelope.dirty && !await sync({ force: true })) throw new Error('Save the current survey before uploading an earlier draft.')
+  const earlier = await readPreviousRecords('reonic-field-atlas', 'visits')
+  const previous = earlier.find(record => record.dirty && record.document?.id === id)
+  if (!previous) throw new Error('That earlier draft is unavailable.')
+  const document = structuredClone(previous.document)
+  document.id = newId()
+  document.name = (document.name + ' · imported').slice(0, 120)
+  if (document.conversation) document.conversation.id = document.id
+  await openEnvelope({ document, baseVersion: 0, change: 0, dirty: true, pending: null })
 }
 
 document.addEventListener('click', async event => {
   try {
     const nav = event.target.closest('[data-view]')
-    if (nav) { section = nav.dataset.view; if (section === 'check' && !survey().checkRequested) { survey().checkRequested = true; envelope.dirty = true; envelope.change++; persist() }; render(); return }
+    if (nav) { section = nav.dataset.view; if (section === 'check' && !survey().checkRequested) { survey().checkRequested = true; changed({ reopen: false }) }; render(); return }
     const target = event.target.closest('[data-action]')
     if (!target) return
     const { action, id, kind } = target.dataset
@@ -418,17 +385,18 @@ document.addEventListener('click', async event => {
     }
     if (action === 'reuse-cabinet') modal('Choose a cabinet overview', `<p>Choose only an overview of the cabinet containing this meter. You must confirm it for this meter separately.</p>${survey().devices.filter(d => d.id !== deviceId && d.photos.cabinet).map(d => button('use-cabinet', escape(d.name), 'outline', `data-id="${d.id}"`)).join('')}`)
     if (action === 'use-cabinet') { device().photos.cabinet = { ...structuredClone(survey().devices.find(d => d.id === id).photos.cabinet), confirmedAt: null }; changed(); dialog.close(); render() }
-    if (action === 'departure') { section = 'check'; if (!survey().checkRequested) { survey().checkRequested = true; envelope.dirty = true; envelope.change++; persist() }; render(); window.scrollTo(0, 0) }
+    if (action === 'departure') { section = 'check'; if (!survey().checkRequested) { survey().checkRequested = true; changed({ reopen: false }) }; render(); window.scrollTo(0, 0) }
     if (action === 'edit-confirmation') { const item = survey().devices.find(d => d.id === id); item.photos[kind].confirmedAt = null; changed(); render() }
     if (action === 'run-check') await runPhotoChecks()
     if (action === 'retry-check') { const item = survey().devices.find(d => d.id === id); await runPhotoChecks([{ item, kind, photo: item.photos[kind] }][0]) }
     if (action === 'complete') {
-      if (!navigator.onLine || running || storageError) throw new Error('Reconnect and finish saving before completing the visit.')
+      if (!navigator.onLine || running) throw new Error('Reconnect and finish saving before completing the visit.')
       if (departureIssues(survey()).length) throw new Error('Resolve every required check before completing.')
       // Checking reachability avoids treating a stale navigator.onLine value as proof of connectivity.
       await api('/api/survey/config')
-      survey().completedAt = new Date().toISOString(); envelope.change++; envelope.dirty = true; await persist(); render(); await sync({ force: true })
-      toast(envelope.dirty ? 'Completion is saved locally; cloud sync is still pending.' : 'Visit completed and synced. Ready for planning.')
+      survey().completedAt = new Date().toISOString(); changed({ reopen: false }); render()
+      if (await sync({ force: true })) toast('Visit completed and synced. Ready for planning.')
+      else toast('Completion is unsaved. Retry before leaving.')
     }
     if (action === 'upload-plan') {
       if (!floor()) { survey().floors.push({ id: newId(), name: 'Ground floor', rooms: [] }); floorId = floor().id; changed({ layout: true }) }
@@ -456,19 +424,19 @@ document.addEventListener('click', async event => {
     if (action === 'sync') { await sync({ force: true }); render() }
     if (action === 'export') exportSurvey()
     if (action === 'import') $('#survey-import').click()
-    if (action === 'open-local') { const record = await dbGet('visits', id); if (record) await openEnvelope(record) }
     if (action === 'open-cloud') await loadRemote(id)
     if (action === 'replace-remote') await loadRemote(id, true)
-    if (action === 'export-local') {
-      const record = await dbGet('visits', id), url = URL.createObjectURL(new Blob([JSON.stringify(record.document)], { type: 'application/json' })), a = document.createElement('a')
-      a.href = url; a.download = `survey-${id}-local.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    if (action === 'resolve') modal('Review cloud conflict', `<p>Export your unsaved changes before loading the latest version.</p>${button('export', 'Export current survey', 'outline')}${button('replace-remote', 'Load latest version', 'danger', `data-id="${survey().id}"`)}`)
+    if (action === 'previous-surveys') {
+      const earlier = (await readPreviousRecords('reonic-field-atlas', 'visits')).filter(record => record.dirty && record.document?.id)
+      modal('Upload earlier test surveys', `<p>Choose a fictional draft to save as a separate cloud survey. Anyone using the demo can open it.</p>${earlier.map(record => button('upload-previous-survey', escape(record.document.name), 'outline', `data-id="${escape(record.document.id)}"`)).join('') || '<p>No earlier unsynced surveys were found.</p>'}`)
     }
-    if (action === 'resolve') await loadRemote(survey().id)
+    if (action === 'upload-previous-survey') await uploadPreviousSurvey(id)
     if (action === 'share') {
       await sync({ force: true })
       if (envelope.dirty) throw new Error('Sync the visit successfully before sharing its link.')
       const link = location.origin + '/survey?visit=' + survey().id
-      modal('Continue on your phone or iPad', `<p>Open this link on the other device, unlock the team workspace, and load the visit online before going offline.</p>${field('Survey link', 'share', link, 'url', 'readonly')}<p>Visit id: <code>${escape(survey().id)}</code></p><p class="fine">On iPhone or iPad: Safari → Share → Add to Home Screen → Open as Web App. Keep the app open when syncing.</p>`)
+      modal('Continue on your phone or iPad', `<p>Open this link on another device with internet access.</p>${field('Survey link', 'share', link, 'url', 'readonly')}<p>Visit id: <code>${escape(survey().id)}</code></p>`)
     }
   } catch (error) { toast(error.message) }
 })
@@ -539,7 +507,7 @@ async function saveEvidencePhoto(file, target) {
     const item = survey().devices.find(d => d.id === target.deviceId)
     if (!item) return
     item.photos[target.kind] = { id: newId(), name: file.name.slice(0, 250), url, capturedAt: new Date().toISOString(), review: null, confirmedAt: null }
-    changed(); await persist(); render(); toast(storageError || 'Photo saved. It will be reviewed during Departure check.')
+    changed(); render(); if (await sync({ force: true })) toast('Photo saved. It will be reviewed during Departure check.')
   } catch (error) { toast(error.message) }
 }
 
@@ -558,6 +526,7 @@ $('#survey-import').addEventListener('change', async event => {
     const document = assertSurvey(JSON.parse(await file.text()))
     // Imports become a separate visit so a backup cannot overwrite a newer cloud document.
     document.id = newId(); document.name = (document.name + ' · imported').slice(0, 120); document.completedAt = null
+    if (document.conversation) document.conversation.id = document.id
     await openEnvelope({ document, baseVersion: 0, change: 0, dirty: true, pending: null })
   } catch (error) { toast(error.message) }
 })
@@ -619,20 +588,19 @@ document.addEventListener('keydown', event => {
   changed(); render(); $('#device-position')?.focus()
 })
 $('#workspace-button').addEventListener('click', () => workspace().catch(error => toast(error.message)))
+requireConnection()
+retireOfflineWorkspace().catch(() => {})
 window.addEventListener('offline', () => { connection(); if (section === 'check') render() })
-window.addEventListener('online', async () => { await loadConfig(); await sync(); render() })
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadConfig().then(() => sync()); } })
-
+window.addEventListener('online', async () => {
+  try { await loadConfig(); await sync(); render() } catch (error) { toast(error.message) }
+})
 try {
-  database = await openDatabase()
-  const active = await dbGet('settings', 'active')
-  envelope = active ? await dbGet('visits', active) : null
-  if (!envelope) envelope = { document: newSurvey('Home site survey'), baseVersion: 0, change: 0, dirty: true, pending: null }
-  assertSurvey(survey()); await persist(); await loadConfig(); render()
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/survey-sw.mjs', { type: 'module', scope: '/' }).then(() => navigator.serviceWorker.ready).then(() => toast('App ready for offline collection. Open your visit before going offline.')).catch(() => toast('Offline app installation failed. Stay online or export your work before leaving.'))
+  envelope = { document: newSurvey('Home site survey'), baseVersion: 0, change: 0, dirty: false, pending: null }
+  await loadConfig()
   const shared = new URL(location.href).searchParams.get('visit')
   if (shared) await loadRemote(shared)
+  else render()
 } catch (error) {
-  if (envelope) { render(); toast(error.message) }
-  else $('#atlas').textContent = error.message
+  render()
+  toast(error.message)
 }

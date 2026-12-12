@@ -6,6 +6,7 @@ async function startVisit(page) {
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Camera test')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   await page.goto('/#photos')
 }
 
@@ -35,6 +36,7 @@ test('the in-app camera takes a photo and both library entry points remain avail
   await camera.getByRole('button', { name: 'Choose from library' }).click()
   await (await importFromCamera).setFiles({ name: 'camera-library.jpg', mimeType: 'image/jpeg', buffer: image })
   await expect(page.locator('.photo-card')).toHaveCount(2)
+  await expect(page.locator('#main .inline-status')).toHaveCount(0)
   const directImport = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import photos', exact: true }).click()
   await (await directImport).setFiles({ name: 'direct-library.jpg', mimeType: 'image/jpeg', buffer: image })

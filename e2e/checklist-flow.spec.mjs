@@ -1,6 +1,4 @@
 import { test, expect } from '@playwright/test'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
@@ -13,11 +11,7 @@ import { photoReadings, planPhotoReview } from '../public/photo-review.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const images = new AdmZip(join(root, '2026_12_11_munich_csse_Hackathon', 'Hackathon Images (1).zip'))
 const entries = images.getEntries().filter(entry => entry.entryName.startsWith('Hackathon Images/') && entry.name.endsWith('.jpeg'))
-const folder = mkdtempSync(join(tmpdir(), 'reonic-photos-'))
-const photoFile = index => {
-  images.extractEntryTo(entries[index], folder, false, true)
-  return join(folder, entries[index].name)
-}
+const photoFile = index => ({ name: entries[index].name, mimeType: 'image/jpeg', buffer: entries[index].getData() })
 
 async function offline(page, overrides = {}) {
   await page.route(url => !['127.0.0.1', 'localhost'].includes(url.hostname), route => route.abort())
@@ -32,8 +26,10 @@ test('a heating overview is kept before analysis, and stays available in planner
   await offline(page, { visionAvailable: true })
   await page.goto('/#home')
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
-  await page.getByLabel('Customer name').fill('Basement context')
+  const customerName = 'Basement context ' + Date.now()
+  await page.getByLabel('Customer name').fill(customerName)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   await page.goto('/#photos')
 
   let release
@@ -53,11 +49,14 @@ test('a heating overview is kept before analysis, and stays available in planner
   await expect(page.locator('.photo-card')).toContainText('Take a separate close-up of the nameplate.')
   await expect(page.locator('.slot.filled')).toHaveCount(0)
   await page.locator('.photo-card').getByRole('button', { name: 'Review photo' }).click()
+  await expect(page.getByRole('dialog').getByText('A heating appliance and flue are visible.')).toBeVisible()
   await page.getByLabel('Context note').fill('Heating room layout for the planner.')
   await page.getByRole('button', { name: 'Save note' }).click()
   await expect(page.locator('#toast')).toContainText('Context note saved.')
-  await page.goto('/#handover')
   await page.reload()
+  await page.goto('/#customers')
+  await page.locator('[data-action="open-record"]').filter({ hasText: customerName }).click()
+  await page.locator('.record-tabs a[href="#handover"]').click()
   const context = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Visit photo context' }) })
   await expect(context.getByText('Heating room layout for the planner.')).toBeVisible()
   await expect(context.getByText('A heating appliance and flue are visible.')).toBeVisible()
@@ -83,6 +82,7 @@ test('a readable display can be confirmed directly from its incomplete meter che
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Meter evidence')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   await page.goto('/#visit')
   await page.locator('#photos-input').setInputFiles(photoFile(11))
   await page.locator('.record-tabs a[href="#checklist"]').first().click()
@@ -173,6 +173,7 @@ test('unsorted photos go in together; the asbestos roof and the half-timbered ho
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Batch import')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   // A new visit opens the guided flow; these tests work on the record pages.
   await page.goto('/#visit')
   await page.locator('#photos-input').setInputFiles([25, 27, 19, 35, 20].map(photoFile))
@@ -241,6 +242,7 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Photo step')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
   // A new visit opens the guided flow; these tests work on the record pages.
   await page.goto('/#visit')
 
