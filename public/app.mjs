@@ -1359,7 +1359,7 @@ function evaluationPage() {
   return pageHead(t('eval.title'), t('eval.lead'), boot.connected ? action('evaluate-model', t('eval.run'), 'flask-conical', 'primary', busy ? 'disabled' : '') : '') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!report ? '<p class="empty">' + t('eval.loading') + '</p>' : '<div class="handover-grid">' +
-    report.suites.map(suite => '<section class="panel handover-card"><h2>' + escape(suiteLabel(suite.label)) + '</h2><p class="metric">' +
+    report.suites.map(suite => '<section class="panel handover-card eval-card"><div class="eval-head"><h2>' + escape(suiteLabel(suite.label)) + '</h2><b class="eval-score">' + suite.correct + '/' + suite.fields + '</b></div><div class="bar eval-bar"><i style="width:' + Math.round(100 * suite.correct / suite.fields) + '%"></i></div><p class="metric">' +
       Math.round(100 * suite.correct / suite.fields) + '%</p><p class="muted">' + escape(t(suite.real ? 'eval.checksReal' : 'eval.checksField', { correct: suite.correct, fields: suite.fields, visits: t('eval.visits', { n: suite.visits }) })) + '</p>' +
       (suite.real && !modelEvaluation ? '<p class="muted">' + t('eval.localOnly') + '</p>' : '') +
       (suite.real ? '<p class="muted">' + t('eval.traps') + '</p>' : '') + '<h3>' + t('eval.calibration') + '</h3>' +

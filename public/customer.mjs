@@ -1122,7 +1122,9 @@ export function customerPage(ctx) {
   const offer = live && customer.offerTapping ? '<div class="customer-offer" role="status"><p>' + L.hardToHear + '</p><div class="customer-chips">' +
     (customer.ptt ? '' : '<button type="button" class="btn outline" data-action="customer-ptt" aria-pressed="false">' + icon('hand') + L.ptt + '</button>') +
     '<button type="button" class="btn outline" data-action="customer-tapping">' + icon('keyboard') + L.useTapping + '</button></div></div>' : ''
-  const liveLine = '<div class="customer-live">' + icon(customer.muted ? 'mic-off' : 'audio-lines') + '<span>' + (!live ? L.connecting : customer.muted ? L.muted : customer.ptt ? L.pttHint : L.onCall) + '</span></div>'
+  // Her call screen: a calm waveform, one bold line, the rest below. The wave rests while muted.
+  const wave = '<div class="customer-wave' + (customer.muted || !live ? ' still' : '') + '" aria-hidden="true">' + Array.from({ length: 21 }, (_, index) => '<b style="--i:' + index + ';--hh:' + Math.round(16 + 70 * Math.sin(Math.PI * index / 20) * (.55 + .45 * ((index * 7) % 5) / 4)) + 'px"></b>').join('') + '</div>'
+  const liveLine = wave + '<div class="customer-live">' + icon(customer.muted ? 'mic-off' : 'audio-lines') + '<span>' + (!live ? L.connecting : customer.muted ? L.muted : customer.ptt ? L.pttHint : L.onCall) + '</span></div>'
   const controls = customer.finished ? ''
     : !focus ? reviewList + ctx.action('customer-finish', L.sendInstaller, 'send', 'primary customer-send')
       : customer.calling && !customer.pendingPhoto ? heardLine + unclearLine + readback + offer + liveLine + talkButton + callBar

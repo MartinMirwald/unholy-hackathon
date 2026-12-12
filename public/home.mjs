@@ -98,7 +98,7 @@ export function saveRecord(ctx) {
   const { filled, total } = answered(fresh)
   const record = {
     id: state.id, ownerId: owner, name: state.name, place: addressOf(state), mode: state.mode || 'consultant', done: Boolean(state.done), created: state.created || Date.now(), updated: Date.now(),
-    total, filled, photos: photoCount(state), review: toCheckItems(fresh).length, state,
+    total, filled, photos: photoCount(state), review: toCheckItems(fresh).length, visitAt: Number(state.visitAt) || 0, state,
     ...(versions.has(state.id) ? { syncVersion: versions.get(state.id) } : {}),
   }
   db.transaction('visit', 'readwrite').objectStore('visit').put(record, 'record:' + state.id)
@@ -197,6 +197,8 @@ export const recordCount = () => shown().length
 /** Home: who are you (signed out), or the one thing each role starts here (signed in). */
 /** The part of the day: "morning", "afternoon" or "evening" (her greeting). */
 const dayPart = () => { const hour = new Date().getHours(); return hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening' }
+/** When a visit is: the time the consultant entered ("Date and time" on New visit), else when it was last worked on. */
+const slotOf = record => { const time = Number(record.visitAt || record.state?.visitAt) || record.updated || record.created; return sameDay(time) ? clock(time) : new Date(time).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) + ' ' + clock(time) }
 const clock = time => new Date(time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 const sameDay = time => new Date(time).toDateString() === new Date().toDateString()
 /** The signed-in user's newest records, for the sidebar's Recent list. */
@@ -231,10 +233,10 @@ export function homePage(ctx) {
   const bars = Array.from({ length: 30 }, (_, index) => '<b style="--i:' + index + ';--h:' + Math.round(8 + 24 * Math.abs(Math.sin(index * .62)) * (.5 + .5 * Math.abs(Math.cos(index * .23)))) + '"></b>').join('')
   const slide = (action, id) => '<div class="slide" data-slide-action="' + action + '"' + (id ? ' data-id="' + escape(id) + '"' : '') + '><div class="sw" aria-hidden="true">' + bars + '</div><span class="lbl2">' + t('home.slide') + '</span><button type="button" class="knob" aria-label="' + t('home.slide') + '">' + icon('mic') + '</button></div>'
   const card = next
-    ? '<div class="next-visit"><div class="tm"><span class="pill ac">' + t('home.continue') + ' · ' + clock(next.updated || next.created) + '</span><span class="muted">' + kind(next) + '</span></div><h2>' + escape(next.name) + '</h2><p class="muted">' + escape(addressOf(next) || t('home.noAddress')) + '</p>' +
+    ? '<div class="next-visit"><div class="tm"><span class="pill ac">' + t('home.continue') + ' · ' + slotOf(next) + '</span><span class="muted">' + kind(next) + '</span></div><h2>' + escape(next.name) + '</h2><p class="muted">' + escape(addressOf(next) || t('home.noAddress')) + '</p>' +
       (unknown(next).length ? '<div class="unk">' + unknown(next).map(text => '<span class="pill">' + escape(text) + '</span>').join('') + '</div>' : '') + slide('open-record', next.id) + '</div>'
     : '<div class="next-visit"><div class="tm"><span class="pill ac">' + t('home.next') + '</span><span class="muted">' + t('kind.visit') + '</span></div><h2>' + t('home.noVisit') + '</h2><p class="muted">' + t('home.noVisitSub') + '</p>' + slide('new-customer', '') + '</div>'
-  const later = others.length ? '<div class="sec">' + t('home.later') + '</div><div class="later-list">' + others.map(record => '<button type="button" class="later-row" data-action="open-record" data-id="' + escape(record.id) + '"><b class="tt">' + clock(record.updated || record.created) + '</b><span><b>' + escape(record.name) + '</b><small>' +
+  const later = others.length ? '<div class="sec">' + t('home.later') + '</div><div class="later-list">' + others.map(record => '<button type="button" class="later-row" data-action="open-record" data-id="' + escape(record.id) + '"><b class="tt">' + slotOf(record) + '</b><span><b>' + escape(record.name) + '</b><small>' +
     escape(addressOf(record) || kind(record)) + ' · ' + (record.mode === 'customer' ? (finished(record) ? t('home.checkinReceived') : t('home.checkinProgress', { filled: Number(record.filled) || 0, total: Number(record.total) || 0 })) : status(record)[1]) + '</small></span>' + icon('chevron-right') + '</button>').join('') + '</div>' : ''
   return '<section class="home day"><div class="home-sheet"><p class="muted day-line">' + new Date().toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' }) + ' · ' + t('home.visitsToday', { n: today }) + '</p>' + hello +
     '<div class="day-grid"><div>' + card + '</div><div>' + later + '<div class="day-buttons"><button type="button" class="btn outline" data-action="new-customer">' + icon('plus') + t('home.newVisit') + '</button>' +
@@ -314,6 +316,7 @@ const form = (id, mode, intro, button, demo = false, name = '') => '<form id="' 
   (fictionalNote && !demo ? '<p class="muted sync-note">' + t('sync.fictional') + '</p>' : '') +
   '<label class="field">' + (mode === 'customer' ? t('form.yourName') : t('form.customerName')) + '<input name="name" placeholder="' + t('form.namePh') + '" value="' + name + '" required></label>' +
   '<label class="field">' + t('form.address') + '<input name="place" placeholder="' + t('form.addressPh') + '"></label>' +
+  (mode === 'consultant' && !demo ? '<label class="field">' + t('form.when') + '<input name="visitAt" type="datetime-local"></label>' : '') +
   '<div class="dialog-actions"><button class="btn primary">' + button + '</button></div></form>'
 
 /** Handles the buttons of these pages. Returns true when the click was one of ours. */
@@ -398,7 +401,7 @@ export function homeSubmit(formElement, data, ctx) {
   if (submit) submit.disabled = true
   const mode = data.get('mode') === 'customer' ? 'customer' : 'consultant'
   const demo = data.get('demo') === '1'
-  ctx.setState({ ...ctx.blank(false), name: String(data.get('name')).trim() || t('form.newCustomer'), place: String(data.get('place')).trim(), named: true, mode, created: Date.now(),
+  ctx.setState({ ...ctx.blank(false), name: String(data.get('name')).trim() || t('form.newCustomer'), place: String(data.get('place')).trim(), named: true, mode, created: Date.now(), visitAt: Date.parse(String(data.get('visitAt') || '')) || 0,
     language: getLanguage(), ownerId: demo ? undefined : ctx.user()?.id, ...(demo ? { demoCheckIn: true } : {}) })
   // Saved on this device right away; the online copy follows in the background (no wait before the next screen).
   ctx.save()

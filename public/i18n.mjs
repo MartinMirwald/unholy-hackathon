@@ -83,7 +83,7 @@ export const DICTIONARY = {
     'demo.banner': '<b>Demo.</b> Sample data, not saved to your customers.', 'demo.exit': 'Exit demo',
     // Start forms and the demo dialog
     'form.newVisit': 'New site visit', 'form.who': 'Who are you visiting?', 'form.customerName': 'Customer name', 'form.yourName': 'Your name',
-    'form.address': 'Address', 'form.namePh': 'e.g. Weber', 'form.addressPh': 'Street, number, town', 'form.continue': 'Continue', 'form.start': 'Start',
+    'form.address': 'Address', 'form.when': 'Date and time', 'form.namePh': 'e.g. Weber', 'form.addressPh': 'Street, number, town', 'form.continue': 'Continue', 'form.start': 'Start',
     'form.welcomeBack': 'Welcome back', 'form.alreadyStarted': 'You already started a self check-in.', 'form.continueAs': 'Continue as {name}', 'form.startNew': 'Start a new one',
     'share.homeowner': 'You answer {q} questions and {p} photos (about ten minutes), your consultant covers the rest ({x} of {total} checklist fields).',
     'share.how': 'How the checklist was filled',
@@ -394,7 +394,7 @@ export const DICTIONARY = {
     'tab.visit': 'Übersicht', 'tab.conversation': 'Gespräch', 'tab.checklist': 'Checkliste', 'tab.photos': 'Fotos', 'tab.handover': 'Übergabe', 'record.nav': 'Kundenakte',
     'demo.banner': '<b>Demo.</b> Beispieldaten, nicht bei Ihren Kunden gespeichert.', 'demo.exit': 'Demo beenden',
     'form.newVisit': 'Neuer Vor-Ort-Termin', 'form.who': 'Wen besuchen Sie?', 'form.customerName': 'Name des Kunden', 'form.yourName': 'Ihr Name',
-    'form.address': 'Adresse', 'form.namePh': 'z. B. Weber', 'form.addressPh': 'Straße, Hausnummer, Ort', 'form.continue': 'Weiter', 'form.start': 'Starten',
+    'form.address': 'Adresse', 'form.when': 'Datum und Uhrzeit', 'form.namePh': 'z. B. Weber', 'form.addressPh': 'Straße, Hausnummer, Ort', 'form.continue': 'Weiter', 'form.start': 'Starten',
     'form.welcomeBack': 'Willkommen zurück', 'form.alreadyStarted': 'Sie haben bereits eine Selbstauskunft begonnen.', 'form.continueAs': 'Weiter als {name}', 'form.startNew': 'Neu beginnen',
     'share.homeowner': 'Sie beantworten {q} Fragen und machen {p} Fotos (etwa zehn Minuten), den Rest übernimmt Ihr Berater ({x} von {total} Feldern der Checkliste).',
     'share.how': 'Wie die Checkliste gefüllt wurde',
