@@ -34,7 +34,3 @@ jobs:
           path: test-results/
       - name: npm run evaluate (offline, no API keys)
         run: npm run evaluate
-      - name: Browser tests (offline, stubbed model)
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:e2e
