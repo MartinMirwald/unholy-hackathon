@@ -193,11 +193,19 @@ function gapPanel(ctx) {
   const rows = liveRows(ctx)
   const open = counts(ctx.result()).open
   return '<section class="talk-gaps" aria-label="' + t('talk.liveTitle') + '"><h2>' + t('talk.liveTitle') + ' <small>' + t('talk.liveOpen', { n: open }) + '</small></h2>' +
-    '<ol aria-live="polite">' + rows.map(item => '<li class="tier-' + item.tier + (item.state === 'answered' ? ' green' : '') + (live.nudge === item.key ? ' nudge' : '') + '">' +
+    '<ol aria-live="polite">' + rows.map(item => '<li class="tier-' + item.tier + (item.state === 'answered' ? ' green' : '') + (live.nudge === item.key ? ' nudge' : '') + (item === rows.find(row => row.state !== 'answered') ? ' next" data-next="' + t('talk.next') : '') + '">' +
       '<span class="talk-tier">' + (item.state === 'answered' ? icon('check') : item.tier) + '</span><div><b>' + escape(item.follow ? pick(item.title) : fieldTitle(item.field)) + '</b>' +
       (item.state === 'answered'
         ? '<small>' + escape(t('talk.heard', { q: String(item.heard || '').slice(0, 90) })) + '</small>'
         : (live.nudge === item.key ? '<em>' + t('talk.nudge') + '</em>' : '') + '<small>“' + escape(pick(item.question)) + '”</small>') + '</div></li>').join('') + '</ol></section>'
+}
+
+/** One progress number with its bar, and the customer's last sentence, as in the mock's active visit. */
+function liveProgress(ctx) {
+  const { filled, total } = counts(ctx.result())
+  const heard = ctx.state().segments.filter(segment => segment.speaker !== 'Copilot' && segment.text).at(-1)
+  return '<div class="talk-progress"><b>' + t('talk.progress', { filled, total }) + '</b><div class="visit-bar" aria-hidden="true"><i style="width:' + (total ? Math.round(filled / total * 100) : 0) + '%"></i></div>' +
+    (heard ? '<p class="talk-just">' + ctx.icon('audio-lines') + '<span>' + t('talk.justHeard') + ' “' + ctx.escape(String(heard.text).slice(0, 110)) + (String(heard.text).length > 110 ? '…' : '') + '”</span></p>' : '') + '</div>'
 }
 
 function liveScreen(ctx) {
@@ -210,6 +218,7 @@ function liveScreen(ctx) {
     '<div class="guide-orb small" aria-hidden="true"><i></i><i></i><span>' + icon(replay ? 'play' : paused ? 'pause' : 'mic') + '</span></div>' +
     '<div><div class="guide-timer" data-timer>' + (replay ? time(ctx.state().segments.at(-1)?.timeSeconds || 0) : '00:00') + '</div>' +
     '<p class="guide-listen" role="status">' + (replay ? status : paused ? status : t('g.listening')) + '</p>' + (!replay && !paused ? '<small class="talk-status">' + status + '</small>' : '') + '</div></div>' +
+    liveProgress(ctx) +
     gapPanel(ctx) +
     '<div class="talk-live-actions">' + (replay
       // A judge need not wait the 90 seconds: skip runs the rest of the sample through the same analysis at once.
