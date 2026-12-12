@@ -50,6 +50,10 @@ test('fuseRating reads phases and amps from written and spoken ratings', () => {
     ['1x40A', 1, 40],
     ['ein mal vierzig Ampere', 1, 40],
     ['3x35A und 3x63A', 3, 35],
+    ['3malfünfunddreißig Ampere', 3, 35],
+    ['Ich war schon drei mal da, die Hauptsicherung ist 3x35A', 3, 35],
+    ['Einmal ja, 3 x 63 A', 3, 63],
+    ['three by a hundred amps', 3, 100],
   ]
   for (const [text, phases, amps] of cases) assert.deepEqual(fuseRating(text), { phases, amps }, text)
 })
@@ -58,7 +62,7 @@ test('fuseRating returns null for anything that is not clearly a fuse rating', (
   const misses = [
     '35 A', '3x35', 'NYY 4x35 mm²', '5x10 mm²', '3x35 kW', '3 x 35 kWh', '2x35A', '4x35A',
     '3x35,5A', 'I called three times. 35 amps.', '3x0A', '', null, undefined, 42,
-    'The meter is in the hallway.',
+    'The meter is in the hallway.', '1,3x35A', '1.3x35A', 'drei mal da',
   ]
   for (const text of misses) assert.equal(fuseRating(text), null, String(text))
 })
