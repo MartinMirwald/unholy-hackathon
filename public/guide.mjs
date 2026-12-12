@@ -137,7 +137,7 @@ function review(ctx, state) {
   const open = new Set(items.filter(item => item.status === 'missing').map(item => item.title)).size
   const ask = worthAsking(ctx, state)
   const stat = (value, label, tone) => '<div class="guide-stat ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
-  return '<h1>Review</h1><p class="guide-lead">' + (need.length ? need.length + ' answer' + (need.length === 1 ? '' : 's') + ' to check. The rest is filled in.' : 'Nothing to check right now.') + '</p>' +
+  return '<h1>Review</h1><p class="guide-lead">' + (need.length ? need.length + ' answer' + (need.length === 1 ? '' : 's') + ' to check before you leave.' : open ? 'No conflicts. Some questions are still open, see below.' : 'Everything is answered.') + '</p>' +
     '<div class="guide-stats">' + stat(filled, 'answered', 'good') + stat(need.length, 'to check', need.length ? 'warn' : '') + stat(open, 'still open', '') + '</div>' +
     (ask.length ? '<h2>Worth asking before you leave</h2><ul class="guide-list guide-ask">' + ask.slice(0, 5).map(([glyph, text, tone]) => '<li class="' + tone + '">' + icon(glyph) + '<span>' + escape(text) + '</span></li>').join('') +
       (ask.length > 5 ? '<li class="more"><a href="#checklist">and ' + (ask.length - 5) + ' more in the checklist</a></li>' : '') + '</ul>' : '') +
