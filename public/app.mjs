@@ -29,7 +29,7 @@ const tabs = [
   ['photos','Photos','Photos','camera'], ['handover','Planner handover','Handover','clipboard-list'],
   ['evaluation','Evaluation','Evaluation','chart-no-axes-column-increasing'],
 ]
-const brand = '<div class="brand"><img class="brand-logo" src="/reonic-logo.png" alt="Reonic" width="877" height="282"><small>Site Visit Copilot</small></div>'
+const brand = '<div class="brand"><span class="brand-mark">' + icon('zap') + '</span><div><strong>reonic<span>.</span></strong><small>Site Visit Copilot</small></div></div>'
 let boot, state, result, evaluation, modelEvaluation
 const extraViews = ['home', 'customer', 'customers', 'guide', 'conversation', 'signin']
 // Prototype auth (auth.mjs): accounts in this browser, the signed-in user in localStorage. See README "Sign in".
@@ -92,6 +92,12 @@ function restoreDraft() {
 const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
 // The launch screen (wordmark reveal), once per session; never inside the Field Atlas.
 showLaunch({ icon, skip: Boolean(embeddedVisit) })
+// Her logo files, if they are in public/brand/ (reonic-mark.png, reonic-logo.png): used as soon as they load.
+for (const [name, className] of [['reonic-mark', 'has-mark'], ['reonic-logo', 'has-wordmark']]) {
+  const probe = new Image()
+  probe.onload = () => document.documentElement.classList.add(className)
+  probe.src = '/brand/' + name + '.png'
+}
 const audioData = new WeakMap()
 let bridgeRevision = 0
 const bridgeSaves = new Map()
@@ -428,7 +434,7 @@ function showView(target) {
 function top() {
   // Outside a record there are two places: home and the customer list. A record brings its own tabs.
   // A consultant has Home and Customers; a homeowner and a visitor only Home. A record brings its own tabs.
-  const shown = embeddedVisit ? tabs : user?.role === 'consultant' ? [['home','nav.home','nav.home','house'], ['customers','nav.customers','nav.customers','users']] : [['home','nav.home','nav.home','house']]
+  const shown = embeddedVisit ? tabs : user?.role === 'consultant' ? [['home','nav.home','nav.home','house'], ['customers','nav.customers','nav.customers','users'], ['evaluation','nav.evaluation','nav.evaluation','chart-no-axes-column-increasing']] : [['home','nav.home','nav.home','house']]
   const items = mobile => shown.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (embeddedVisit ? (mobile ? short : label) : t(label)) + '</span></a>').join('')
   const profile = user
     ? '<button type="button" class="side-profile" data-action="account-menu" aria-label="' + t('account.menu') + '"><span class="avatar">' + escape(initials(user.name)) + '</span><div><b>' + escape(user.name) + '</b><small>' + t('role.' + user.role) + (boot.connected ? ' · ' + t('account.openai') : '') + '</small></div></button>' +
@@ -2702,8 +2708,16 @@ window.addEventListener('hashchange', () => {
     $('#priorities')?.scrollIntoView({ block: 'start' })
     return
   }
+  if (target === 'demo') return void openDemoLink()
   if (!target || knownView(target.split('/')[0])) showView(target)
 })
+
+// The demo picker has no button in the app. #demo opens it (reviewers and tests), then the address goes back to Home.
+function openDemoLink() {
+  history.replaceState(null, '', '#home')
+  showView('home')
+  homeAction('demo', null, ctx)
+}
 
 // Embedded in the Field Atlas (survey.html), the visit follows that page's own EN/DE switch, which keeps its choice
 // under "reonic-ui-language". The app itself has one switch (i18n.mjs); this only listens.
@@ -2737,7 +2751,7 @@ try {
   restoreDraft()
   // People land on Home. A link straight to a page (#checklist) opens it when there is a record to show.
   if (embeddedVisit) render()
-  else { view = 'home'; showView(location.hash.slice(1)) }
+  else { view = 'home'; if (location.hash === '#demo') openDemoLink(); else showView(location.hash.slice(1)) }
   if (embeddedVisit && view === 'evaluation') loadEvaluation()
   // Saving online (Martin): offline, a notice waits until the connection is back. Not on a deployment without
   // online saving: there the app is local-only as before and works offline once loaded.

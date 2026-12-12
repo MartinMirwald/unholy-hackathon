@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, signOut, startOwnCheckIn, startVisit } from './helpers.mjs'
+import { signIn, signOut, startOwnCheckIn, startVisit, openDemo } from './helpers.mjs'
 
 // Prototype sign-in (public/auth.mjs): accounts in this browser, PBKDF2 hashes, records per user, roles gate the pages.
 test.use({ viewport: { width: 390, height: 844 } })
@@ -34,7 +34,7 @@ test('sign up, sign out, sign in again; wrong password and a taken email are ref
   await expect(page.locator('.account-panel')).toContainText('Eva Weber')
   await expect(page.locator('.account-panel')).toContainText('Consultant · Sonnen GmbH')
   await page.locator('.account-panel + .dialog-actions [data-action="sign-out"]').click()
-  await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  await expect(page.locator('section.home')).toBeVisible()
   await expect(page.getByText('Who are you?')).toBeVisible()
   // Signed out, the session is gone after a reload too.
   await page.reload()
@@ -62,7 +62,7 @@ test('the demo accounts get a judge in with one tap; the demo stays public', asy
   await expect(page.getByRole('button', { name: /Start your self check-in/ })).toBeVisible()
   await signOut(page)
   // Signed out, "See a demo" still works and saves nothing.
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Quick tour: every status and flag' }).click()
   await expect(page.locator('.demo-banner')).toBeVisible()
   await page.locator('.record-tabs a[href="#checklist"]').click()
@@ -136,7 +136,7 @@ test('roles gate the pages: a homeowner has only their check-in, a consultant ha
   await expect(page.locator('.customer')).toHaveCount(0)
   // The consultant can still try the check-in from the demo list.
   await page.goto('/#home')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: 'Homeowner self check-in' }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Probe')
   await page.getByRole('button', { name: 'Start', exact: true }).click()

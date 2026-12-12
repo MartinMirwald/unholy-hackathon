@@ -89,7 +89,7 @@ test('record now: consent first, the live gap panel, private pause, and no dead 
   const gaps = page.locator('.talk-gaps li')
   await expect(gaps).toHaveCount(5)
   await expect(gaps.first().locator('.talk-tier')).toHaveText('1')
-  await page.getByRole('button', { name: 'Private pause' }).click()
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect(page.getByText('Paused. Nothing is recorded.')).toBeVisible()
   await page.getByRole('button', { name: 'Resume recording' }).click()
   await page.waitForTimeout(1200)

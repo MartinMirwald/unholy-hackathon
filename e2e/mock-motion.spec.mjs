@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-// The frozen design mock's motion (home.mjs showLaunch, motion.mjs, style.css "Frozen design mock").
+// Launch and navigation motion (showLaunch, motion.mjs and style.css).
 // The launch is off in every other test; ?launch=first and ?launch=1 force it here.
 
 test('first launch: one centred mark, a centred wave, "by Reonic"; letting go of the wave shows the name, then the app', async ({ page }) => {
@@ -14,18 +14,19 @@ test('first launch: one centred mark, a centred wave, "by Reonic"; letting go of
   const centre = async selector => { const box = await launch.locator(selector).boundingBox(); return box.x + box.width / 2 }
   for (const selector of ['.launch-mark', '.launch-wave', '.launch-hint', '.launch-by']) expect(Math.abs(await centre(selector) - 195), selector).toBeLessThan(1.5)
   await launch.locator('.launch-wave').click()
-  await expect(launch.locator('.launch-name')).toHaveText('Site Visit Copilot')
+  await expect(launch.locator('.launch-name')).toHaveText('Walk Through')
   expect(Math.abs(await centre('.launch-name') - 195)).toBeLessThan(1.5)
   await expect(launch).toHaveCount(0, { timeout: 5000 })
   await expect(page.locator('#main h1')).toBeVisible()
 })
 
-test('later launch: the mark and the name, then the app by itself; the German name fits a 360 px phone', async ({ page }) => {
+test('later launch: the mark and Walk Through name fit on a 360 px phone, then Home opens', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 })
   await page.addInitScript(() => localStorage.setItem('lang', 'de'))
   await page.goto('/?launch=1#home')
-  await expect(page.locator('.launch .launch-name')).toHaveText('Copilot für den Vor-Ort-Termin')
-  const name = await page.locator('.launch .launch-name').boundingBox()
+  await expect(page.locator('.launch .launch-mark')).toBeVisible()
+  await expect(page.locator('.launch .launch-tag')).toHaveText('Walk Through')
+  const name = await page.locator('.launch .launch-tag').boundingBox()
   expect(name.x).toBeGreaterThanOrEqual(0)
   expect(name.x + name.width).toBeLessThanOrEqual(360)
   await expect(page.locator('.launch')).toHaveCount(0, { timeout: 5000 })

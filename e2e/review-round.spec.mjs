@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, startOwnCheckIn, startVisit, passTalk, recordWithConsent, markCostly } from './helpers.mjs'
+import { signIn, startOwnCheckIn, startVisit, passTalk, recordWithConsent, markCostly, openDemo } from './helpers.mjs'
 
 // Findings of the UI review: browser Back, empty record pages, strict but never stuck homeowner chat,
 // one way of counting, long names, dialogs and the plain words people see.
@@ -26,7 +26,7 @@ test('record pages without a record lead Home, never to a demo or an empty recor
   await signIn(page)
   for (const hash of ['visit', 'guide', 'guide/2', 'customer', 'conversation', 'checklist', 'photos', 'handover', 'nonsense', '']) {
     await page.goto('/#' + hash)
-    await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+    await expect(page.locator('section.home')).toBeVisible()
     await expect(page.locator('.demo-banner, .record-bar')).toHaveCount(0)
   }
 })
@@ -53,12 +53,13 @@ test('browser Back walks the guided steps, and a finished visit never reopens it
   // Back to the very first page (no hash) is Home.
   await page.goto('/#customers')
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  await expect(page.locator('section.home')).toBeVisible()
 })
 
 test('a dialog closes when the page changes, starts on its close button and gives focus back', async ({ page }) => {
   await page.goto('/')
-  const demo = page.getByRole('button', { name: 'See a demo' })
+  await signIn(page)
+  const demo = page.getByRole('button', { name: /Start a site visit/ })
   await demo.focus()
   await page.keyboard.press('Enter')
   await expect(page.locator('#dialog')).toBeVisible()
@@ -119,7 +120,7 @@ test('a bare number is not an answer to "anything else, for example a battery or
 
 test('the homeowner done screen has no installer view; the record counts like the checklist and the customer list', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'See a demo' }).click()
+  await openDemo(page)
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   await expect(page.getByRole('region', { name: 'Pipeline progress' }).getByRole('heading')).toHaveText('Checklist filled from this visit')
   // One banner names the demo; no second badge, no breadcrumb repeating the tab.

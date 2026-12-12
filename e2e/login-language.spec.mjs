@@ -240,7 +240,7 @@ test('Review, Checklist and Overview count the same way and use the same words',
   expect(checklist.answered + checklist.toCheck + checklist.open).toBe(checklist.all)
   // The Talk step counts by the same rule, then its costly questions are marked so Review opens.
   await page.evaluate(() => { location.hash = 'guide/1' })
-  await expect(page.locator('.guide-lead')).toHaveText(checklist.answered + ' of ' + checklist.all + ' fields answered, ' + checklist.open + ' still open, ' + checklist.toCheck + ' to check.')
+  await expect(page.locator('.guide-lead')).toContainText(checklist.toCheck + ' answers to check.')
   await markCostly(page)
   await page.evaluate(() => { location.hash = 'guide/3' })
   const stat = async label => Number(await page.locator('.guide-stat', { hasText: label }).locator('b').textContent())

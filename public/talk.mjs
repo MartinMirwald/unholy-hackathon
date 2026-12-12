@@ -118,7 +118,7 @@ function missedScreen(ctx) {
   const openFollow = follow.filter(item => item.state !== 'answered')
   const settled = follow.length - openFollow.length
   return '<h1>' + t('talk.missedTitle') + '</h1>' +
-    '<p class="guide-lead">' + t('talk.counts', { filled: tally.filled, total: tally.total, open: tally.open, check: tally.toCheck }) + '</p>' +
+    '<p class="guide-lead">' + t('talk.counts', { open: shown.filter(item => item.state === 'open').length, check: tally.toCheck }) + '</p>' +
     '<p class="talk-source-line">' + icon('list-checks') + '<span>' + t('talk.sourceLine') + '</span></p>' +
     gateBox(ctx, gate, 'talk') +
     group(1) + group(2) +
@@ -191,7 +191,7 @@ function resetLive() { live.rows = []; live.green = new Map(); live.nudged = new
 function gapPanel(ctx) {
   const { escape, icon } = ctx
   const rows = liveRows(ctx)
-  const open = counts(ctx.result()).open
+  const open = data(ctx).missed.filter(item => item.state === 'open').length
   return '<section class="talk-gaps" aria-label="' + t('talk.liveTitle') + '"><h2>' + t('talk.liveTitle') + ' <small>' + t('talk.liveOpen', { n: open }) + '</small></h2>' +
     '<ol aria-live="polite">' + rows.map(item => '<li class="tier-' + item.tier + (item.state === 'answered' ? ' green' : '') + (live.nudge === item.key ? ' nudge' : '') + '">' +
       '<span class="talk-tier">' + (item.state === 'answered' ? icon('check') : item.tier) + '</span><div><b>' + escape(item.follow ? pick(item.title) : fieldTitle(item.field)) + '</b>' +

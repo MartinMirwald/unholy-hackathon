@@ -746,7 +746,9 @@ function send(response, data, type = 'application/json', status = 200) {
   response.end(type === 'application/json' ? JSON.stringify(data) : data)
 }
 
+const brandFiles = Object.fromEntries(['reonic-mark', 'reonic-logo'].filter(name => existsSync(join(root, 'public/brand/' + name + '.png'))).map(name => ['/brand/' + name + '.png', ['public/brand/' + name + '.png', 'image/png']]))
 const staticFiles = {
+  ...brandFiles,
   '/survey': ['public/survey.html','text/html; charset=utf-8'],
   '/survey.mjs': ['public/survey.mjs','text/javascript; charset=utf-8'],
   '/survey-model.mjs': ['public/survey-model.mjs','text/javascript; charset=utf-8'],

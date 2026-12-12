@@ -10,7 +10,6 @@
 // version so a stale tab cannot overwrite a newer save. The browser copy stays first: without the server (no Supabase
 // on a deployment, offline, a failed upload) everything works locally as before, and the list merges both.
 import { getLanguage, locale, t } from './i18n.mjs'
-import { initials } from './account.mjs'
 import { downloadCustomer, listCustomers, uploadCustomer } from './customer-sync.mjs'
 
 let cache = []
@@ -201,25 +200,20 @@ export function homePage(ctx) {
   const user = ctx.user()
   const [questions, photos] = ctx.checkInSize()
   const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
-  // The hero says what the app does; below it a white sheet holds the choices (no step diagram: one idea per screen).
-  const hero = '<div class="home-hero"><img class="home-mark" src="/reonic-mark.png" alt="" width="186" height="185"><h1>' + t('home.title') + '</h1><p>' + t('home.lead') + '</p></div>'
-  // "See a demo" is a real secondary button under the main choices (no sign-in needed), not a footer link.
-  const foot = (demo = true) => (demo ? '<button type="button" class="btn outline big home-demo" data-action="demo">' + icon('play') + '<span>' + t('home.demo') + '</span></button><p class="home-demo-note">' + t('home.demoSub') + '</p>' : '') +
-    '<div class="home-foot"><a href="#evaluation">' + t('home.tested') + '</a></div>'
-  if (!user) return '<section class="home">' + hero + '<div class="home-sheet">' + '<p class="home-ask">' + t('home.ask') + '</p><div class="home-actions">' +
+  // Home is only the choice: no hero text, no step strip, no demo button, no "how we tested" link (that is in the menu).
+  if (!user) return '<section class="home"><div class="home-sheet">' + '<h1 class="home-ask">' + t('home.ask') + '</h1><div class="home-actions">' +
     start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
-    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div>' + foot() + '</div></section>'
-  const hello = '<p class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</p>'
+    start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div></div></section>'
+  const hello = '<h1 class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</h1>'
   if (user.role === 'homeowner') {
     const own = ownCheckIn()
     const sent = own && finished(own)
-    return '<section class="home">' + hero + '<div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
+    return '<section class="home"><div class="home-sheet">' + hello + (sent ? '<p class="home-note">' + icon('circle-check') + '<span>' + t('home.checkinSent') + '</span></p>' : '') + '<div class="home-actions">' +
       (own && !sent ? start('resume-checkin', 'message-circle', t('home.checkinContinue'), t('home.checkinContinueSub'), true, 'data-id="' + escape(own.id) + '"')
-        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div>' + foot(false) + '</div></section>'
+        : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div></div></section>'
   }
-  return '<section class="home">' + hero + '<div class="home-sheet">' + hello + '<div class="home-actions">' +
-    start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) +
-    '<a class="home-start" href="#customers">' + icon('users') + '<span><b>' + t('home.customers') + '</b><small>' + t('home.customersSub', { n: shown().length }) + '</small></span>' + icon('chevron-right') + '</a></div>' + foot() + '</div></section>'
+  return '<section class="home"><div class="home-sheet">' + hello + '<div class="home-actions">' +
+    start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) + '</div></div></section>'
 }
 
 /** A sent check-in whose homeowner left points open: "Needs on-site check: N items" and their names, highest cost first. */
@@ -234,12 +228,18 @@ function onSite(record) {
   return '<span class="onsite-flag" title="' + escape(names.join(', ')) + '"><b>' + t('customers.onSite', { n: notice.count }) + '</b><small>' + escape(names.slice(0, 3).join(', ')) + (more > 0 ? ' +' + more : '') + '</small></span>'
 }
 
+/** The customer's initial in a round tile (her final list: initials and one status word, no percentages). */
+function ring(record) {
+  const name = String(record.name || '?').trim()
+  return '<span class="ring initial" aria-hidden="true">' + (name[0] || '?').toUpperCase().replace(/[&<>"']/g, '') + '</span>'
+}
+
 /** The database: one row per customer, newest first. */
 export function customersPage(ctx) {
   const { icon, escape } = ctx
   const rows = shown()
   const row = record => { const [tone, label] = status(record); return '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
-    '<td class="who"><div class="who-row"><span class="initial" aria-hidden="true">' + escape(initials(record.name)) + '</span>' + '<div><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small><small class="kind-date">' + kind(record) + (record.created || record.updated ? ' · ' + date(record.created || record.updated) : '') + '</small></div></div></td>' +
+    '<td class="who"><div class="who-row">' + ring(record) + '<div><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></div></div></td>' +
     '<td class="wide">' + kind(record) + '</td><td class="wide">' + (record.created || record.updated ? date(record.created || record.updated) : '') + '</td>' +
     '<td><span class="pill ' + tone + '">' + label + '</span><small>' + t('customers.answered', { filled: Number(record.filled) || 0, total: Number(record.total) || 0 }) + (Number(record.review) ? ' · ' + t('customers.toCheck', { n: Number(record.review) }) : '') + '</small>' + onSite(record) + '</td>' +
     '<td class="go">' + icon('chevron-right') + '</td></tr>' }
@@ -251,8 +251,7 @@ export function customersPage(ctx) {
     (localOnly.length ? ctx.action('sync-local-customers', t('sync.uploadEarlier', { n: localOnly.length }), 'upload', 'outline') : '') + '</div></div>' +
     (listError ? '<p class="muted" role="status">' + escape(listError) + '</p>' : '') +
     (rows.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>' + t('customers.colCustomer') + '</th><th class="wide">' + t('customers.colType') + '</th><th class="wide">' + t('customers.colDate') + '</th><th>' + t('customers.colStatus') + '</th><th></th></tr></thead><tbody>' + rows.map(row).join('') + '</tbody></table></div>'
-      : '<div class="panel empty-state">' + icon('users') + '<b>' + t('customers.empty') + '</b><p class="muted">' + t('customers.emptyText') + '</p><a class="btn outline" href="#home">' + icon('house') + '<span>' + t('customers.goHome') + '</span></a></div>') +
-    '<h2 class="list-head">' + t('customers.try') + '</h2><button type="button" class="panel sample-row" data-action="demo"><span class="initial" aria-hidden="true">' + icon('play') + '</span><span><b>' + t('customers.samples') + '</b><small>' + t('customers.samplesSub') + '</small></span>' + icon('chevron-right') + '</button></section>'
+      : '<div class="panel empty-state">' + icon('users') + '<b>' + t('customers.empty') + '</b><p class="muted">' + t('customers.emptyText') + '</p><a class="btn outline" href="#home">' + icon('house') + '<span>' + t('customers.goHome') + '</span></a></div>') + '</section>'
 }
 
 // The record's sections, in the app's language. The tab bar is the only way between them.
@@ -377,11 +376,9 @@ export function homeSubmit(formElement, data, ctx) {
   return true
 }
 
-// ---- Launch screen (frozen mock, design B): one centred mark, nothing lopsided. ----
-// The very first launch on a device adds a waveform that breathes out from its centre ("Touch and talk"). Touching it
-// moves the bars like a voice; letting go flows them into the mark, and the app's name rises under it. "by Reonic"
-// sits at the bottom. Then the name moves past you and the app opens as a circle from the centre (walk-in).
-// It never waits for long: a tap, a key or a few seconds go on to the app. ?launch=0 or sessionStorage /
+// ---- Launch screen (her mock): the Reonic mark springs in and the wordmark slides out of it, once per session. ----
+// The very first launch on a device adds a waveform under it ("Touch and talk"); touching it moves the bars like a
+// voice. It never waits for long: a tap, a key or a few seconds go on to the app. ?launch=0 or sessionStorage /
 // localStorage "reonic-launch" = "off" turn it off (the browser tests do this); ?launch=1 shows it, ?launch=first the waveform.
 export function showLaunch({ icon, skip = false }) {
   if (!globalThis.document) return
@@ -395,62 +392,37 @@ export function showLaunch({ icon, skip = false }) {
   let first = param === 'first'
   try { if (!localStorage.getItem('reonic-launched')) first = first || param !== '1'; localStorage.setItem('reonic-launched', '1') } catch {}
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  // Bar heights peak in the middle and the idle wave runs out from the centre, so it is symmetric at every moment.
-  const bars = first ? '<div class="launch-wave idle" aria-hidden="true">' + Array.from({ length: 26 }, (_, index) => {
-    const off = Math.abs(index - 12.5)
-    return '<b style="--c:' + off + ';--pk:' + Math.round(10 + 18 * Math.exp(-((off / 6) ** 2))) + 'px"></b>'
-  }).join('') + '</div><p class="launch-hint">' + t('launch.touch') + '</p>' : ''
+  const bars = first ? '<div class="launch-stage"><div class="launch-wave idle" aria-hidden="true">' + Array.from({ length: 26 }, (_, index) => '<b style="--i:' + index + '"></b>').join('') + '</div><p class="launch-hint">' + t('launch.touch') + '</p></div>' : ''
   const node = document.createElement('div')
   node.className = 'launch' + (first ? ' first' : '')
   node.setAttribute('role', 'dialog')
-  node.setAttribute('aria-label', 'Reonic ' + t('launch.tag'))
-  node.innerHTML = '<img class="launch-mark" src="/reonic-mark.png" alt="" width="186" height="185">' + bars +
-    '<p class="launch-by">' + t('launch.by') + '</p>' +
+  node.setAttribute('aria-label', 'Reonic Walk Through')
+  // Her launch: one centred mark, the app's name under it, "by Reonic" at the bottom; Home then opens like a door.
+  node.innerHTML = '<span class="launch-mark brand-mark">' + icon('zap') + '</span><span class="launch-tag">Walk Through</span>' + bars +
+    '<span class="launch-by">' + t('launch.by') + '</span>' +
     '<button type="button" class="launch-skip">' + t('launch.skip') + '</button>'
   document.body.append(node)
-  const mark = node.querySelector('.launch-mark')
-  // Words, not letters, so a long German name still wraps on a narrow phone.
-  const showName = () => {
-    node.classList.add('named')
-    mark.insertAdjacentHTML('afterend', '<p class="launch-name">' + t('launch.tag').split(' ').map((word, index) => '<i style="--i:' + index + '">' + word + '</i>').join(' ') + '</p>')
-  }
   let gone = false
-  const close = (delay = 0) => {
-    if (gone) return
-    gone = true
-    setTimeout(() => {
-      node.classList.add('out')
-      const app = document.querySelector('.layout')
-      if (app && !reduced) { app.classList.add('walk-in'); app.addEventListener('animationend', () => app.classList.remove('walk-in'), { once: true }) }
-      setTimeout(() => node.remove(), reduced ? 10 : 380)
-    }, delay)
-  }
+  const close = (delay = 0) => { if (gone) return; gone = true; setTimeout(() => { node.classList.add('out'); if (!reduced) document.querySelector('.layout')?.classList.add('walkin'); setTimeout(() => node.remove(), reduced ? 10 : 320) }, delay) }
   node.querySelector('.launch-skip').addEventListener('click', () => close())
   addEventListener('keydown', event => { if (['Escape', 'Enter', ' '].includes(event.key)) close() }, { once: true })
-  if (!first) { showName(); node.addEventListener('pointerdown', () => close()); close(reduced ? 900 : 1700); return }
-  // First launch: the bars follow the finger; letting go flows them into the mark, then the name, then the app.
+  if (!first) { node.addEventListener('pointerdown', () => close()); setTimeout(() => close(), reduced ? 900 : 2050); return }
+  // First launch: the bars follow the finger; letting go shows the app's name, then the app.
   const wave = node.querySelector('.launch-wave')
   const lines = [...wave.children]
-  let down = false, done = false
+  let down = false
   const finish = () => {
-    if (gone || done) return
-    done = true
-    wave.classList.remove('idle')
-    node.querySelector('.launch-hint').style.opacity = 0
-    const target = mark.getBoundingClientRect()
-    lines.forEach(line => {
-      const box = line.getBoundingClientRect()
-      line.style.transform = 'translate(' + (target.left + target.width / 2 - box.left - box.width / 2) + 'px,' + (target.top + target.height / 2 - box.top - box.height / 2) + 'px) scale(.4)'
-      line.style.opacity = 0
-    })
+    if (gone) return
     wave.classList.add('gone')
-    setTimeout(() => {
-      if (!reduced) mark.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'cubic-bezier(.23,1,.32,1)' })
-      setTimeout(() => { showName(); close(1300) }, 280)
-    }, reduced ? 0 : 400)
+    node.querySelector('.launch-hint').style.opacity = 0
+    const name = document.createElement('p')
+    name.className = 'launch-name'
+    name.innerHTML = [...'Walk Through'].map((char, index) => '<i style="--i:' + index + '">' + (char === ' ' ? '&nbsp;' : char) + '</i>').join('')
+    setTimeout(() => node.querySelector('.launch-stage').append(name), 300)
+    close(1500)
   }
   const move = event => {
-    if (gone || done) return
+    if (gone) return
     wave.classList.remove('idle')
     const box = wave.getBoundingClientRect()
     const x = (event.clientX - box.left) / box.width
