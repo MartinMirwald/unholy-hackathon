@@ -31,7 +31,7 @@ function talk(ctx, state) {
   if (ctx.busy()) return '<h1>One moment</h1><div class="guide-wait" role="status">' + icon('loader-circle') + '<span>' + ctx.escape(ctx.busy()) + '</span></div>'
   if (state.segments.length) {
     return '<h1>Conversation captured</h1><p class="guide-lead">' + state.segments.length + ' lines. The checklist is filling in.</p>' +
-      '<div class="guide-ok">' + icon('circle-check') + '<span>' + ctx.result().items.filter(item => item.status === 'filled').length + ' answers found so far</span></div>' +
+      '<div class="guide-ok">' + icon('circle-check') + '<span>' + (n => n + ' answer' + (n === 1 ? '' : 's') + ' found so far')(ctx.result().items.filter(item => item.status === 'filled').length) + '</span></div>' +
       ctx.action('guide-go', 'Continue to photos', 'arrow-right', 'primary big', 'data-step="2"') +
       '<div class="guide-more">' + ctx.action('start-mic', 'Record more', 'mic', 'outline') + ctx.action('transcript', 'Read the transcript', 'file-text', 'outline') + '</div>'
   }
