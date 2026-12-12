@@ -493,6 +493,8 @@ table.records td.go .icon { width: 18px; height: 18px; }
 .guide-dots i .icon { width: 13px; height: 13px; }
 .guide-dots .now button { color: var(--ink); }
 .guide-dots .now i, .guide-dots .done i { background: var(--green); color: #fff; }
+/* German step names ("Gespräch", "Prüfen") are wider: on a 360 px phone the three steps sat 3 px past the edge. */
+@media (max-width: 380px) { .guide-dots { gap: 2px; min-width: 0; } .guide-dots button { gap: 4px; padding: 0 4px 0 2px; } }
 .guide-body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding-top: 6vh; }
 .guide-body h1 { margin: 0; font-size: clamp(1.6rem, 6vw, 2.1rem); letter-spacing: -.02em; line-height: 1.15; }
 .guide-body h2 { margin: 14px 0 0; font-size: 1rem; }
@@ -1249,7 +1251,7 @@ details.talk-group[open] > summary::after { transform: rotate(-135deg); }
   --bg: #f7f8fa; --sf: #fff; --ink: #191c24; --muted: #636978; --line: #e7e9ef; --acc: #2864f5; --acc2: #1f55d8; --tint: #edf2ff;
   --ok: #12805c; --wa: #a05600; --ba: #cf2e26; --mint: #ebf7f1; --yel: #fff7e8; --peach: #fff1f0;
   --green: #2864f5; --lime: #edf2ff;
-  --ease-out: cubic-bezier(.23,1,.32,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
+  --ease-out: cubic-bezier(.23,1,.32,1); --ease-drawer: cubic-bezier(.32,.72,0,1); --ease-io: cubic-bezier(.77,0,.175,1);
   --lift: 0 0 0 1px #2864f51f, 0 6px 16px -8px #1746c433, 0 2px 4px -2px #191c2414;
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   color: var(--ink); background: var(--bg);
@@ -1320,14 +1322,11 @@ dialog[open] { animation: skin-pop .25s var(--ease-out) both; }
 /* Toast: dark pill */
 .toast { background: #191c24; color: #fff; border-radius: 999px; padding: 11px 18px; font-weight: 700; font-size: .9rem; }
 
-/* Customers: one list group, rows with a progress ring */
+/* Customers: one list group */
 .table-wrap { border-radius: 16px; }
 table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; font-weight: 700; }
 .who-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .who-row > div { min-width: 0; }
-.ring { --p: 0; width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; background: conic-gradient(var(--acc) calc(var(--p) * 1%), #191c2414 0); }
-.ring::after { content: attr(data-v); width: 35px; height: 35px; border-radius: 50%; background: var(--sf); display: grid; place-items: center; font-size: .68rem; font-weight: 800; color: var(--ink); }
-.ring.done { background: conic-gradient(var(--ok) 100%, #0000 0); }
 
 /* Home: a light-blue hero with the visit as a 1 -> 2 -> 3 path, and a white sheet with the choices */
 .home { max-width: 620px; padding-top: 0; }
@@ -1336,13 +1335,6 @@ table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; f
 .home-mark .icon { width: 24px; height: 24px; }
 .home-hero h1 { font-size: clamp(1.6rem, 6.6vw, 1.9rem); line-height: 1.15; margin: 0 0 6px; }
 .home-hero p { font-size: .95rem; }
-.home-steps { list-style: none; margin: 22px 0 0; padding: 0; display: flex; position: relative; }
-.home-steps::before { content: ''; position: absolute; left: 16.6%; right: 16.6%; top: 24px; height: 2px; background: #2864f533; }
-.home-steps li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; position: relative; padding: 0 4px; }
-.home-steps i { width: 48px; height: 48px; border-radius: 16px; background: var(--sf); color: var(--acc); display: grid; place-items: center; box-shadow: 0 0 0 1px #2864f522, 0 8px 16px -10px #1746c466; }
-.home-steps i .icon { width: 22px; height: 22px; }
-.home-steps b { font-size: .85rem; }
-.home-steps small { font-size: .76rem; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
 .home-sheet { position: relative; margin-top: -16px; padding: 18px 18px 22px; background: var(--sf); border-radius: 28px; box-shadow: 0 -12px 30px -18px #191c2455, 0 0 0 1px var(--line); }
 .home-sheet::before { content: ''; display: block; width: 38px; height: 5px; border-radius: 3px; background: #d7dae2; margin: -6px auto 14px; }
 .home-ask { text-transform: none; letter-spacing: 0; font-size: .82rem; margin: 0 2px 8px; }
@@ -1392,7 +1384,6 @@ table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; f
   dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; max-height: 92dvh; padding: 14px 20px calc(24px + env(safe-area-inset-bottom)); }
   dialog[open] { animation: skin-up .42s var(--ease-drawer) both; }
   .record-tabs a { padding: 0 4px; font-size: .7rem; }
-  .ring { width: 40px; height: 40px; } .ring::after { width: 32px; height: 32px; font-size: .62rem; }
 }
 @keyframes skin-up { from { transform: translateY(100%); } }
 
@@ -1410,35 +1401,64 @@ table.records th { font-size: .78rem; text-transform: none; letter-spacing: 0; f
 .cam-shutter { box-shadow: inset 0 0 0 4px #0d0f14, 0 0 0 4px #fff; }
 
 /* Launch: the mark springs in, the wordmark slides out of it */
-.launch { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #fff; color: var(--ink); transition: opacity .3s ease; }
+/* Launch (home.mjs showLaunch): one centred mark, the wave and the name on its centre line, "by Reonic" at the bottom. */
+.launch { position: fixed; inset: 0; z-index: 1000; background: #fff; color: var(--ink); --m: 72px; transition: opacity .3s ease; }
 .launch.out { opacity: 0; pointer-events: none; }
-.launch-wm { --h: 52px; position: relative; display: flex; align-items: center; gap: 10px; height: var(--h); width: calc(var(--h) * 3.6); overflow: hidden; animation: launch-open 1.5s var(--ease-out) both; }
-.launch-wm .brand-mark { width: var(--h); height: var(--h); border-radius: 15px; flex: none; background: var(--acc); color: #fff; }
-.launch-wm .brand-mark .icon { width: 28px; height: 28px; }
-.launch-wm strong { font: 800 2.3rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; letter-spacing: -.06em; white-space: nowrap; }
-.launch-wm strong span { color: var(--acc); }
-.launch-tag { font-size: .9rem; font-weight: 600; color: var(--muted); animation: skin-rise .5s .9s both; }
-.launch.first .launch-tag { display: none; }
+.launch-mark.brand-mark { position: absolute; left: 50%; top: calc(50% - 70px); width: var(--m); height: var(--m); margin: calc(var(--m) / -2) 0 0 calc(var(--m) / -2); border-radius: 22px; background: var(--ink); color: #fff; display: grid; place-items: center; animation: launch-mark .6s var(--ease-out) both; transition: transform .5s var(--ease-out); }
+.launch-mark .icon { width: 36px; height: 36px; }
+.launch:not(.first) .launch-mark, .launch.named .launch-mark { animation: none; transform: translateY(49px); }
+.launch-wave { position: absolute; left: 0; right: 0; top: calc(50% + 40px); translate: 0 -50%; margin: 0 auto; width: max-content; display: flex; align-items: center; gap: 5px; height: 110px; padding: 0 8px; cursor: pointer; touch-action: none; animation: skin-rise .45s .45s var(--ease-out) both; }
+.launch-wave b { width: 6px; height: 8px; border-radius: 3px; background: var(--acc); transition: height .12s ease-out; }
+.launch-wave.idle b { animation: launch-idle 2.4s ease-in-out infinite; animation-delay: calc(var(--c) * -110ms); }
+.launch-wave.gone b { transition: transform .42s var(--ease-io), opacity .3s .12s; }
+.launch-hint { position: absolute; left: 0; right: 0; top: calc(50% + 108px); margin: 0; text-align: center; font-size: .82rem; font-weight: 600; color: var(--muted); animation: skin-rise .4s .7s both; transition: opacity .2s; }
+.launch-name { position: absolute; left: 24px; right: 24px; top: calc(50% + 45px); translate: 0 -50%; margin: 0; text-align: center; font-size: 1.45rem; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; }
+.launch-name i { font-style: normal; display: inline-block; animation: skin-rise .45s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
+.launch:not(.first) .launch-name i { animation-delay: calc(.3s + var(--i) * 60ms); }
+.launch-by { position: absolute; left: 0; right: 0; bottom: calc(40px + env(safe-area-inset-bottom)); margin: 0; text-align: center; font-size: .82rem; font-weight: 600; color: var(--muted); animation: skin-rise .4s .6s var(--ease-out) both; }
 .launch-skip { position: absolute; top: calc(18px + env(safe-area-inset-top)); right: 18px; border: 0; background: #f1f3f7; color: var(--muted); font-weight: 700; font-size: .82rem; border-radius: 999px; padding: 8px 14px; min-height: 36px; }
-.launch-stage { position: relative; height: 150px; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.launch-wave { display: flex; align-items: center; gap: 5px; height: 110px; padding: 0 8px; cursor: pointer; touch-action: none; animation: skin-rise .45s 1.25s var(--ease-out) both; }
-.launch-wave b { width: 6px; height: 8px; border-radius: 3px; background: var(--acc); transition: height .12s ease-out, opacity .3s; }
-.launch-wave.idle b { animation: launch-idle 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * -90ms); }
-.launch-wave.gone b { height: 3px !important; opacity: 0; transition: height .25s, opacity .3s .15s; }
-.launch-hint { font-size: .82rem; font-weight: 600; color: var(--muted); animation: skin-rise .4s 1.5s both; transition: opacity .3s; }
-.launch-name { position: absolute; left: 50%; top: 55px; transform: translate(-50%, -50%); margin: 0; display: flex; white-space: pre; font-size: 1.15rem; font-weight: 600; }
-.launch-name i { font-style: normal; display: inline-block; animation: skin-rise .45s var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
-@keyframes launch-open { 0% { width: var(--h); transform: scale(.82); opacity: 0; } 25% { width: var(--h); transform: scale(1); opacity: 1; } 45% { width: var(--h); } 100% { width: calc(var(--h) * 3.6); } }
-@keyframes launch-idle { 50% { height: 22px; } }
+.launch.out .launch-mark, .launch.out .launch-name { transform: translateY(49px) scale(1.12); transition: transform .38s var(--ease-io); }
+.launch.out .launch-name { transform: scale(1.12); }
+/* Walk-in: the app opens as a circle from the centre of the screen, like stepping through a door. */
+.layout.walk-in { animation: walk-in .7s var(--ease-drawer) both; }
+@keyframes walk-in { from { clip-path: circle(0% at 50% 50%); transform: scale(.96); } to { clip-path: circle(150% at 50% 50%); transform: none; } }
+@keyframes launch-mark { from { opacity: 0; transform: scale(.86); } }
+@keyframes launch-idle { 50% { height: var(--pk, 22px); } }
 @keyframes skin-rise { from { opacity: 0; transform: translateY(8px); } }
 
 /* Staggered intro: the hero, its steps and the sheet rise in once (Home is drawn once per visit to it). */
-.home > *, .home-steps li { animation: skin-rise .3s var(--ease-out) both; }
-.home-steps li:nth-child(2) { animation-delay: .05s; } .home-steps li:nth-child(3) { animation-delay: .1s; } .home-sheet { animation-delay: .12s; }
+.home > * { animation: skin-rise .3s var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .launch-wm { animation: none; width: calc(var(--h) * 3.6); }
-  .launch-wave.idle b, .launch-name i, .launch-tag, .launch-hint, .launch-wave { animation: none; }
-  .home > *, .home-steps li, dialog[open] { animation: none; }
+  .launch-wave.idle b, .launch-name i, .launch-hint, .launch-wave, .launch-mark, .launch-by { animation: none; }
+  .launch-mark, .launch-wave.gone b { transition: none; }
+  .home > *, dialog[open] { animation: none; }
   .btn:active, .guide-option:active, .guide-option:hover, .home-start:hover { transform: none; }
+}
+
+/* ===== Frozen design mock, phase 1 motion ===== */
+/* Status capsule: every confirmation opens at the top centre as a black capsule that grows out of a small pill
+   (where the iPhone's Dynamic Island sits) and folds back. Transitions, so a second message retargets smoothly. */
+#toast.toast { top: calc(10px + env(safe-area-inset-top)); bottom: auto; left: 50%; right: auto; width: max-content; max-width: calc(100% - 24px); transform: translateX(-50%); z-index: 1100;
+  display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 10px 18px; border-radius: 999px; background: #000; color: #fff; font-size: .88rem; font-weight: 650; text-align: center;
+  opacity: 0; clip-path: inset(0 calc(50% - 60px) round 999px); transition: clip-path .45s var(--ease-drawer), opacity .2s ease, color .2s ease; }
+#toast.toast:not(.shown) { color: transparent; }
+#toast.toast.shown { opacity: 1; clip-path: inset(0 0 round 999px); transform: translateX(-50%); transition: clip-path .45s var(--ease-drawer), opacity .15s ease, color .25s .12s ease; }
+/* Title mask: a new screen's big title rises out of a mask line (motion.mjs revealTitle). */
+h1.mask-in { animation: mask-in .55s var(--ease-out) both; }
+@keyframes mask-in { from { transform: translateY(100%); clip-path: inset(-10% -5% 100% -5%); } to { transform: none; clip-path: inset(-10% -5% -30% -5%); } }
+/* Counter roll (motion.mjs rollNumbers): the new number slides in, the old one (a pseudo-element) slides out. */
+.roll { display: inline-block; overflow: hidden; vertical-align: bottom; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.roll > span { display: block; position: relative; }
+.roll > span::before { content: attr(data-from); position: absolute; left: 0; right: 0; }
+.roll.up > span { animation: roll-up .45s var(--ease-out) both; } .roll.up > span::before { top: -100%; }
+.roll.down > span { animation: roll-down .45s var(--ease-out) both; } .roll.down > span::before { top: 100%; }
+@keyframes roll-up { from { transform: translateY(100%); } }
+@keyframes roll-down { from { transform: translateY(-100%); } }
+/* Customers: an initial instead of a progress ring; the status word says where the record stands. */
+.initial { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; flex: none; background: var(--tint); color: var(--acc); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  #toast.toast, #toast.toast.shown { clip-path: none; transition: opacity .2s ease; }
+  h1.mask-in, .roll > span { animation: none; }
+  .roll > span::before { content: none; }
 }
