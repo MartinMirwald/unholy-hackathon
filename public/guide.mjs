@@ -2,44 +2,69 @@
 // Intro (how it works) → 1 Talk → 2 Photos → 3 Review. Each step says what to do and has one main button.
 // Nothing here is new machinery: the steps start the same recording, uploads, photo checks and checklist
 // review as the record pages, in the order a visit actually happens.
+import { visitQuestions } from './visit.mjs'
 
 const STEPS = ['Talk', 'Photos', 'Review']
-const clock = '<span data-timer>00:00</span>'
+// Steps fade in once when you arrive, not again on every redraw (a language switch, a timer tick).
+let shown = ''
 
 function progress(ctx, step) {
-  return '<ol class="guide-dots" aria-label="Steps">' + STEPS.map((label, index) => '<li class="' + (index + 1 < step ? 'done' : index + 1 === step ? 'now' : '') + '"><button type="button" data-action="guide-go" data-step="' + (index + 1) + '"><i>' + (index + 1 < step ? ctx.icon('check') : index + 1) + '</i>' + label + '</button></li>').join('') + '</ol>'
+  return '<ol class="guide-dots" aria-label="Steps">' + STEPS.map((label, index) => '<li class="' + (index + 1 < step ? 'done' : index + 1 === step ? 'now' : '') + '"><button type="button" data-action="guide-go" data-step="' + (index + 1) + '"' + (index + 1 === step ? ' aria-current="step"' : '') + '><i>' + (index + 1 < step ? ctx.icon('check') : index + 1) + '</i>' + label + '</button></li>').join('') + '</ol>'
+}
+
+// Questions the conversation can answer and nobody has answered yet. Cheap: read from the current result.
+const answerable = item => ['Radio', 'Checkbox', 'Freetext'].includes(item.type)
+function stillToAsk(ctx) {
+  const titles = new Set(ctx.result().items.filter(item => answerable(item) && item.status === 'missing').map(item => item.title))
+  return titles.size
 }
 
 function intro(ctx, state) {
   const { icon, escape } = ctx
-  const line = (glyph, title, text) => '<li>' + icon(glyph) + '<div><b>' + title + '</b><small>' + text + '</small></div></li>'
-  return '<h1>Visit with ' + escape(state.name) + '</h1><p class="guide-lead">Three steps. Everything is saved as you go, so you can stop and continue any time.</p>' +
-    '<ul class="guide-plan">' +
-    line('mic', '1 · Talk', 'Have the conversation as usual. The copilot listens and fills the checklist. You can also upload a recording.') +
-    line('camera', '2 · Photos', 'It shows you which photos the planner needs and checks each one for glare and blur.') +
-    line('list-checks', '3 · Review', 'You confirm the few answers it is not sure about. The rest is done.') + '</ul>' +
-    ctx.action('guide-go', 'Let’s start', 'arrow-right', 'primary big', 'data-step="1"')
+  const title = 'Visit with ' + state.name
+  const line = (index, glyph, name, text) => '<li style="--i:' + index + '">' + icon(glyph) + '<div><b>' + name + '</b><small>' + text + '</small></div></li>'
+  return '<div class="guide-intro"><span class="guide-mark" aria-hidden="true">' + icon('audio-lines') + '</span>' +
+    '<h1><span class="typed" style="--n:' + title.length + '">' + escape(title) + '</span></h1>' +
+    '<p class="guide-lead">3 short steps. Everything is saved as you go.</p>' +
+    '<ol class="guide-plan">' +
+    line(0, 'mic', 'Talk', 'Have the conversation as usual. The copilot listens and fills the checklist.') +
+    line(1, 'camera', 'Photos', 'It shows which photos the planner needs and checks each one.') +
+    line(2, 'list-checks', 'Review', 'Confirm the few answers it is not sure about.') + '</ol>' +
+    ctx.action('guide-go', 'Let’s start', 'arrow-right', 'primary big guide-appear', 'data-step="1" style="--i:3"') + '</div>'
+}
+
+function languageSwitch(state) {
+  const current = state.language === 'de' ? 'de' : 'en'
+  return '<div class="guide-lang segmented" role="group" aria-label="Spoken language">' +
+    [['en', 'English'], ['de', 'Deutsch']].map(([code, label]) => '<button type="button" data-action="guide-lang" data-lang="' + code + '" aria-pressed="' + (current === code) + '"' + (current === code ? ' class="active"' : '') + '>' + label + '</button>').join('') + '</div>'
 }
 
 function talk(ctx, state) {
   const { icon } = ctx
   const latest = state.recordings?.[0]
   if (ctx.recording()) {
-    return '<h1>Listening</h1><p class="guide-lead">Just talk with the customer. Put the phone on the table.</p>' +
-      '<div class="guide-live"><i></i>' + clock + '</div>' + ctx.action('stop', 'Stop recording', 'square', 'primary big')
+    const left = stillToAsk(ctx)
+    return '<h1 class="sr-only">Recording</h1><div class="guide-rec">' +
+      '<div class="guide-orb" aria-hidden="true"><i></i><i></i><span>' + icon('mic') + '</span></div>' +
+      '<div class="guide-timer" data-timer>00:00</div>' +
+      '<p class="guide-listen" role="status">Copilot is listening</p>' +
+      (left ? '<p class="guide-left">Still to ask: ' + left + '</p>' : '') + '</div>' +
+      ctx.action('stop', 'Stop recording', 'square', 'primary big')
   }
   if (ctx.busy()) return '<h1>One moment</h1><div class="guide-wait" role="status">' + icon('loader-circle') + '<span>' + ctx.escape(ctx.busy()) + '</span></div>'
   if (state.segments.length) {
-    return '<h1>Conversation captured</h1><p class="guide-lead">' + state.segments.length + ' lines. The checklist is filling in.</p>' +
-      '<div class="guide-ok">' + icon('circle-check') + '<span>' + (n => n + ' answer' + (n === 1 ? '' : 's') + ' found so far')(ctx.result().items.filter(item => item.status === 'filled').length) + '</span></div>' +
+    const found = ctx.result().items.filter(item => item.status === 'filled').length
+    return '<h1>Conversation captured</h1><p class="guide-lead">' + state.segments.length + ' line' + (state.segments.length === 1 ? '' : 's') + '. The checklist is filling in.</p>' +
+      '<div class="guide-ok">' + icon('circle-check') + '<span>' + found + ' answer' + (found === 1 ? '' : 's') + ' found so far</span></div>' +
       ctx.action('guide-go', 'Continue to photos', 'arrow-right', 'primary big', 'data-step="2"') +
-      '<div class="guide-more">' + ctx.action('start-mic', 'Record more', 'mic', 'outline') + ctx.action('transcript', 'Read the transcript', 'file-text', 'outline') + '</div>'
+      '<div class="guide-more">' + ctx.action('start-mic', 'Record more', 'mic', 'outline') + '</div>'
   }
-  const option = (action, glyph, title, text, attrs = '') => '<button type="button" class="guide-option" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
-  return '<h1>The conversation</h1><p class="guide-lead">How do you want to capture it?</p>' +
-    option('start-mic', 'mic', 'Record now', 'Tell the customer you are recording, then tap.') +
-    option('import-audio', 'upload', 'Upload a recording', 'An audio file from your phone or recorder.') +
-    option('upload-transcript', 'file-text', 'Upload a transcript', 'A text or JSON file of the conversation.') +
+  const option = (index, action, glyph, title, text) => '<button type="button" class="guide-option guide-appear" style="--i:' + index + '" data-action="' + action + '">' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span></button>'
+  return '<h1>The conversation</h1><p class="guide-lead">How do you want to capture it?</p>' + languageSwitch(state) +
+    '<div class="guide-options">' +
+    option(0, 'start-mic', 'mic', 'Record now', 'Tell the customer first, then tap.') +
+    option(1, 'import-audio', 'upload', 'Upload a recording', 'An audio file from your phone.') +
+    option(2, 'upload-transcript', 'file-text', 'Upload a transcript', 'A text or JSON file.') + '</div>' +
     (latest && latest.status !== 'ready'
       ? '<p class="guide-note">' + icon('info') + 'Your recording is saved. It could not be turned into text yet, so the answers from it are still missing.</p>' +
         ctx.action('guide-go', 'Continue to photos', 'arrow-right', 'primary big', 'data-step="2"')
@@ -67,6 +92,23 @@ function photos(ctx, state) {
     '<div class="guide-more">' + ctx.action('import-photos', 'Add photos from the gallery', 'images', 'outline') + '</div>'
 }
 
+/** What the copilot thinks was missed or unclear, as short suggestions, most important first. */
+export function worthAsking(ctx, state) {
+  const result = ctx.result()
+  const items = result.items.filter(item => item.type !== 'Signature')
+  const seen = new Set()
+  const once = title => !seen.has(title) && seen.add(title)
+  const list = []
+  for (const item of items) if (item.status === 'conflict' && once(item.title)) list.push(['triangle-alert', 'Sources disagree: ' + item.title, 'warn'])
+  for (const item of items) if (item.status === 'needs human' && once(item.title)) list.push(['circle-help', 'Confirm: ' + item.title, 'warn'])
+  const questions = visitQuestions(result, { photos: state.photos, segments: state.segments, language: 'en', asked: new Set() })
+  for (const question of questions) if (once(question.field)) list.push(['message-circle-question', 'Ask: ' + question.text, ''])
+  // Photos have their own step; here only what the conversation can still settle.
+  for (const action of result.actions) if (action.when === 'now' && !action.role && !action.photoId && !questions.some(question => question.id === action.id) && once(action.title.en)) list.push([action.icon || 'circle-alert', action.title.en, ''])
+  for (const item of items) if (answerable(item) && item.status === 'missing' && once(item.title)) list.push(['message-circle-question', 'Ask: ' + item.title, ''])
+  return list
+}
+
 function review(ctx, state) {
   const { icon, escape } = ctx
   const result = ctx.result()
@@ -75,37 +117,47 @@ function review(ctx, state) {
   const seen = new Set()
   // A question asked in two blocks is one decision.
   const need = items.filter(item => (item.status === 'conflict' || item.status === 'needs human') && !seen.has(item.title) && seen.add(item.title))
-  const missing = items.filter(item => item.status === 'missing').length
+  const open = new Set(items.filter(item => item.status === 'missing').map(item => item.title)).size
+  const ask = worthAsking(ctx, state)
   const stat = (value, label, tone) => '<div class="guide-stat ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
-  return '<h1>Review</h1><p class="guide-lead">' + (need.length ? 'The copilot filled what it could. ' + need.length + ' answer' + (need.length === 1 ? ' needs' : 's need') + ' you.' : 'Nothing needs your decision right now.') + '</p>' +
-    '<div class="guide-stats">' + stat(filled, 'filled', 'good') + stat(need.length, 'need you', need.length ? 'warn' : '') + stat(missing, 'still open', '') + '</div>' +
-    (need.length ? '<ul class="guide-list">' + need.slice(0, 4).map(item => '<li>' + icon(item.status === 'conflict' ? 'triangle-alert' : 'circle-help') + '<span>' + escape(item.title) + '</span></li>').join('') + (need.length > 4 ? '<li class="muted">and ' + (need.length - 4) + ' more</li>' : '') + '</ul>' +
-      ctx.action('guide-review', 'Check these ' + need.length, 'list-checks', 'primary big') : '') +
-    (result.actions.length ? '<h2>Before you leave</h2><ul class="guide-list">' + result.actions.slice(0, 5).map(action => '<li>' + icon(action.icon || 'circle-alert') + '<span><b>' + escape(action.title.en) + '</b></span></li>').join('') + '</ul>' : '') +
-    ctx.action('guide-finish', 'Finish visit', 'check', (need.length ? 'outline' : 'primary') + ' big')
+  return '<h1>Review</h1><p class="guide-lead">' + (need.length ? need.length + ' answer' + (need.length === 1 ? ' needs' : 's need') + ' you. The rest is filled in.' : 'Nothing needs your decision right now.') + '</p>' +
+    '<div class="guide-stats">' + stat(filled, 'answered', 'good') + stat(need.length, 'need you', need.length ? 'warn' : '') + stat(open, 'still open', '') + '</div>' +
+    (ask.length ? '<h2>Worth asking before you leave</h2><ul class="guide-list guide-ask">' + ask.slice(0, 5).map(([glyph, text, tone]) => '<li class="' + tone + '">' + icon(glyph) + '<span>' + escape(text) + '</span></li>').join('') +
+      (ask.length > 5 ? '<li class="more"><a href="#checklist">and ' + (ask.length - 5) + ' more in the checklist</a></li>' : '') + '</ul>' : '') +
+    '<div class="guide-end">' + (need.length ? ctx.action('guide-review', 'Check ' + (need.length === 1 ? 'this answer' : 'these ' + need.length), 'list-checks', 'primary big') : '') +
+    ctx.action('guide-finish', 'Finish visit', 'check', (need.length ? 'outline' : 'primary') + ' big') + '</div>'
 }
 
 export function guidePage(ctx) {
   const state = ctx.state()
   const step = Math.max(0, Math.min(3, state.guideStep || 0))
-  return '<section class="guide"><div class="guide-top"><a class="back" href="#visit">' + ctx.icon('chevron-left') + 'Record</a>' + (step ? progress(ctx, step) : '') + '</div>' +
-    '<div class="guide-body">' + [intro, talk, photos, review][step](ctx, state) + '</div></section>'
+  const screen = state.id + ':' + step + ':' + ctx.recording() + ':' + state.segments.length
+  const enter = screen !== shown
+  shown = screen
+  return '<section class="guide' + (enter ? ' enter' : '') + '"><div class="guide-top"><a class="back" href="#visit">' + ctx.icon('chevron-left') + 'Record</a>' + (step ? progress(ctx, step) : '') + '</div>' +
+    '<div class="guide-body step-' + step + '">' + [intro, talk, photos, review][step](ctx, state) + '</div></section>'
 }
 
 export function guideAction(kind, button, ctx) {
   const state = ctx.state()
   if (kind === 'guide-go') { state.guideStep = Number(button.dataset.step) || 0; ctx.save(); ctx.navigate('guide'); ctx.render(); window.scrollTo(0, 0); return true }
+  if (kind === 'guide-lang') { state.language = button.dataset.lang === 'de' ? 'de' : 'en'; ctx.save(); ctx.render(); return true }
   if (kind === 'guide-review') { ctx.setFilter('review'); ctx.navigate('checklist'); return true }
-  if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.navigate('visit'); return true }
+  if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.flash('Visit finished and saved.'); ctx.navigate('visit'); return true }
   if (kind === 'guide-open') { ctx.navigate('guide'); return true }
   return false
 }
 
-/** On the record overview: the way back into the guided visit while it is not finished. */
-export function guideCta(ctx) {
+/** At the top of a record's overview: the one way back into an unfinished visit or check-in. */
+export function continueCard(ctx) {
   const state = ctx.state()
-  if (ctx.embedded || state.sample || state.caseId || state.mode === 'customer') return ''
+  if (ctx.embedded || state.sample || state.caseId) return ''
+  const { icon } = ctx
+  if (state.mode === 'customer') {
+    if (state.customer?.finished) return ''
+    return '<div class="continue-card">' + icon('message-circle') + '<span><b>Check-in paused</b><small>It continues where the customer stopped.</small></span>' + ctx.action('customer-resume', 'Continue check-in', 'arrow-right', 'primary') + '</div>'
+  }
+  if (state.done) return ''
   const step = state.guideStep || 0
-  return '<div class="guide-cta">' + ctx.icon('route') + '<span><b>' + (state.done ? 'Visit finished' : step ? 'Guided visit · step ' + step + ' of 3' : 'Guided visit') + '</b><small>' + (state.done ? 'You can still add photos or correct answers.' : 'Talk, photos, review: one step at a time.') + '</small></span>' +
-    ctx.action('guide-open', state.done ? 'Open' : step ? 'Continue' : 'Start', 'arrow-right', state.done ? 'outline' : 'primary') + '</div>'
+  return '<div class="continue-card">' + icon('route') + '<span><b>Visit not finished</b><small>' + (step ? 'At step ' + step + ' of 3: ' + STEPS[step - 1] : 'Not started yet') + '</small></span>' + ctx.action('guide-open', 'Continue visit', 'arrow-right', 'primary') + '</div>'
 }

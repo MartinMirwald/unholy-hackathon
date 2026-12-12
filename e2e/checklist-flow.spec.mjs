@@ -56,9 +56,8 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
   // 3. A second source disagrees: an email gives another timeline. Flagged, fixed by the user, the checklist updates.
   const timeline = field(page, 'When should the project be carried out?')
   await expect(timeline.locator('summary .pill').last()).toHaveText('filled')
-  await page.locator('.record-tabs a[href=\"#visit\"]').first().click()
-  await page.getByRole('button', { name: 'Open transcript' }).click()
-  await page.getByRole('button', { name: 'Add email or message' }).click()
+  await page.locator('.record-tabs a[href=\"#conversation\"]').first().click()
+  await page.getByRole('button', { name: 'Add an email' }).click()
   await page.getByLabel('Message').fill('In 2-3 months would suit us after all.')
   await page.getByRole('button', { name: 'Add and analyze' }).click()
   // A new source that contradicts an answer takes the consultant straight to the conflict.
@@ -92,7 +91,8 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
 test('unsorted photos go in together; the asbestos roof and the half-timbered house are flagged', async ({ page }) => {
   await offline(page)
   await page.goto('/#visit')
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Batch import')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   // A new visit opens the guided flow; these tests work on the record pages.
@@ -150,7 +150,8 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     bodies.push(route.request().postDataJSON())
     await route.fulfill({ json: replies[bodies.length - 1] })
   })
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Photo step')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   // A new visit opens the guided flow; these tests work on the record pages.

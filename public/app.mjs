@@ -2,8 +2,9 @@ import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, reta
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
-import { customersPage, homeAction, homePage, homeSubmit, isDemo, recordBar, refreshRecords, saveRecord } from './home.mjs'
-import { guideAction, guideCta, guidePage } from './guide.mjs'
+import { offlineTranscript } from './transcript-rules.mjs'
+import { customersPage, homeAction, homePage, homeSubmit, isDemo, recordBar, refreshRecords, saveRecord, showActiveTab } from './home.mjs'
+import { continueCard, guideAction, guidePage } from './guide.mjs'
 import { bindCustomer, customerAction, customerPage, customerShown, customerSubmit } from './customer.mjs'
 
 const $ = selector => document.querySelector(selector)
@@ -20,9 +21,11 @@ const tabs = [
 ]
 const brand = '<div class="brand"><span class="brand-mark">' + icon('zap') + '</span><div><strong>reonic<span>.</span></strong><small>Site Visit Copilot</small></div></div>'
 let boot, state, result, evaluation, modelEvaluation
-const extraViews = ['home', 'customer', 'customers', 'guide']
-// The sections of one customer's record.
-const recordTabs = [['visit', 'Overview'], ['checklist', 'Checklist'], ['photos', 'Photos'], ['handover', 'Handover']]
+const extraViews = ['home', 'customer', 'customers', 'guide', 'conversation']
+// The sections of one customer's record. The tab bar is the only way between them.
+const recordTabs = [['visit', 'Overview'], ['conversation', 'Conversation'], ['checklist', 'Checklist'], ['photos', 'Photos'], ['handover', 'Handover']]
+// One calm line on the record after an action ("Visit finished and saved."), gone when you leave the page.
+let flashLine = ''
 const knownView = name => tabs.some(tab => tab[0] === name) || extraViews.includes(name)
 let view = knownView(location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
 let filter = 'all'
@@ -121,7 +124,7 @@ function blank(sample = false) {
 const ctx = {
   state: () => state, setState: next => { state = next; pipeline = null; clearAudio() }, result: () => result, fresh: () => review(activeFields(), state), view: () => view, db: () => database,
   get embedded() { return Boolean(embeddedVisit) },
-  save: () => save(), render: () => render(), navigate: target => navigate(target), notify: message => notify(message),
+  save: () => save(), render: () => render(), navigate: target => navigate(target), notify: message => notify(message), flash: message => { flashLine = message },
   request: (path, data) => request(path, data), addPhoto: (...args) => addPhoto(...args), photoReason: image => photoReviewReason(image),
   realtime: () => Boolean(boot?.realtime?.available), busy: () => busy, recording: () => recording, guide: () => boot.guide, setFilter: value => { filter = value },
   blank: sample => blank(sample), modal: (title, body) => modal(title, body), closeDialog: () => dialog.close(), action, icon, escape,
@@ -192,6 +195,7 @@ function navigate(target) {
 }
 
 function showView(target) {
+  if (target !== view && view !== 'guide') flashLine = ''
   view = target
   render()
   window.scrollTo(0,0)
@@ -209,8 +213,8 @@ function top() {
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
-  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (tabs.find(tab => tab[0] === view)?.[1] || ({ home: 'Home', customers: 'Customers', guide: 'Guided visit' })[view] || 'Self check-in') + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
-    (recording ? recordingStatus + liveStatus : ['home', 'customers'].includes(view) ? '' : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
+  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (!embeddedVisit && recordTabs.find(tab => tab[0] === view)?.[1] || tabs.find(tab => tab[0] === view)?.[1] || ({ home: 'Home', customers: 'Customers', guide: 'Guided visit', conversation: 'Conversation' })[view] || 'Self check-in') + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
+    (recording ? recordingStatus + liveStatus : '') + '</div>'
 }
 
 function signatures() {
@@ -232,8 +236,10 @@ function render() {
   top()
   // The self check-in and the guided visit take the whole screen: one thing at a time.
   document.body.classList.toggle('customer-mode', view === 'customer' || view === 'guide')
-  const page = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage, home: () => homePage(ctx), customers: () => customersPage(ctx), guide: () => guidePage(ctx), customer: () => customerPage(ctx) })[view]()
-  main.innerHTML = (recordTabs.some(tab => tab[0] === view) ? recordBar(ctx, recordTabs) : '') + page
+  const page = ({ visit: overview, conversation: conversationPage, checklist, photos, handover, evaluation: evaluationPage, home: () => homePage(ctx), customers: () => customersPage(ctx), guide: () => guidePage(ctx), customer: () => customerPage(ctx) })[view]()
+  const inRecord = recordTabs.some(tab => tab[0] === view)
+  main.innerHTML = (inRecord ? recordBar(ctx, recordTabs) : '') + (inRecord && flashLine ? '<p class="flash-line" role="status">' + icon('circle-check') + escape(flashLine) + '</p>' : '') + page
+  if (inRecord) showActiveTab(main)
   if (view === 'customer') customerShown()
   main.setAttribute('aria-busy', 'false')
   updateTimer()
@@ -259,12 +265,75 @@ function reminder(item) {
 }
 
 function overview() {
+  if (embeddedVisit) return embeddedOverview()
+  if (state.named && !isDemo(state)) return recordSummary()
+  return demoOverview()
+}
+
+/** A demo visit: the same summary as a record, with the recording controls on top. */
+function demoOverview() {
+  return '<section class="hero ' + (state.hero ? 'has-image' : '') + (state.done && !recording ? ' done' : '') + '">' +
+    (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
+    '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : 'Demo visit') + '</div>' +
+    '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
+    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + '</div></div></section>' +
+    (recording ? voiceControls() : '') + summaryBody(true)
+}
+
+/** A customer's record: the way back into an unfinished visit, then what was captured and what is open. */
+function recordSummary() {
+  return continueCard(ctx) + summaryBody()
+}
+
+// The content of an overview: progress, a few figures, what is still open, the address check. No links.
+function summaryBody(demo = false) {
+  const items = result.items.filter(item => item.type !== 'Signature')
+  const filled = items.filter(item => item.status === 'filled').length
+  const check = new Set(items.filter(item => item.status === 'conflict' || item.status === 'needs human').map(item => item.title)).size
+  const latest = state.recordings[0]
+  const figure = (value, label, tone = '') => '<div class="figure ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
+  const captured = state.segments.length || state.photos.length
+  const open = result.actions
+  return pipelinePanel() + (demo ? changeBanner() : '') +
+    (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
+    (demo && !recording && !busy && latest && latest.status !== 'ready' ? '<p class="flash-line quiet" role="status">' + icon('audio-lines') + escape(latest.error || 'Recording saved, not turned into text yet.') + '</p>' : '') +
+    '<section class="figures" aria-label="Progress">' + figure(filled + '<span> of ' + items.length + '</span>', 'answered', 'good') + figure(state.photos.length, state.photos.length === 1 ? 'photo' : 'photos') + figure(check, 'to check', check ? 'warn' : '') + '</section>' +
+    (captured ? '<section class="panel" id="priorities">' + cardHead('Still open', 'Sorted by what a missed item would cost.', open.length ? '<span class="pill dark">' + open.length + '</span>' : '') +
+      (open.length ? '<div class="list">' + open.slice(0, 5).map(reminder).join('') + '</div>' +
+        (open.length > 5 ? '<details class="more-open"><summary>Show all ' + open.length + '</summary><div class="list">' + open.slice(5).map(reminder).join('') + '</div></details>' : '')
+        : '<p class="empty">Nothing open.</p>') + '</section>'
+      : '<p class="empty-line">Nothing captured yet.</p>') +
+    openDataPanel()
+}
+
+/** The conversation of a record: every line with who said it, and the ways to add one. */
+function conversationPage() {
+  const timestamp = seconds => seconds == null ? '' : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
+  const lines = state.segments
+  // Speakers are often anonymous ("Speaker 1"): name their role once the transcript makes it clear.
+  const offline = lines.length ? offlineTranscript(lines) : { household: [], consultants: [] }
+  const roles = new Map([...offline.household.map(speaker => [speaker, 'Homeowner']), ...offline.consultants.map(speaker => [speaker, 'Consultant']),
+    ...(state.extracted?.speakers || []).filter(item => ['homeowner', 'consultant'].includes(item.role)).map(item => [item.speaker, item.role[0].toUpperCase() + item.role.slice(1)])])
+  const role = segment => segment.speaker === 'Copilot' ? '' : roles.get(segment.speaker) || ''
+  const who = segment => [segment.speaker || 'Unidentified speaker', segment.reference || (role(segment).toLowerCase() === String(segment.speaker).toLowerCase() ? '' : role(segment))].filter(Boolean).join(' · ')
+  const kind = segment => segment.speaker === 'Copilot' ? 'copilot' : role(segment) === 'Consultant' || /consultant|berater/i.test(segment.speaker) ? 'consultant' : 'other'
+  const off = busy || recording ? 'disabled' : ''
+  return '<section class="conversation-page"><div class="page-head conversation-head"><div><h1>Conversation</h1><p>' + (lines.length ? lines.length + ' line' + (lines.length === 1 ? '' : 's') : state.recordings.length ? 'Recording saved, no transcript yet' : 'Nothing recorded yet') + '</p></div>' +
+    '<div class="head-actions">' + action('import-audio', 'Add recording', 'upload', 'outline', off) + action('upload-transcript', 'Upload transcript', 'file-text', 'outline', off) + '</div></div>' +
+    (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
+    (state.recordings.length ? '<div class="conversation-recordings">' + state.recordings.map(recordingCard).join('') + '</div>' : '') +
+    (lines.length ? '<ol class="transcript-lines">' + lines.map(segment => '<li class="' + kind(segment) + '"><div class="line-meta"><b>' + escape(who(segment)) + '</b>' + (segment.timeSeconds != null ? '<time>' + timestamp(segment.timeSeconds) + '</time>' : '') + '</div><p>' + escape(segment.text) + '</p></li>').join('') + '</ol>'
+      : state.recordings.length ? '' : '<div class="panel empty-state">' + icon('message-circle') + '<b>No conversation yet</b><p class="muted">Add a recording or upload a transcript. The checklist fills in from it.</p></div>') +
+    '<div class="conversation-more">' + action('add-message', 'Add an email', 'mail', 'link') + action('transcript', 'Edit as text', 'pencil', 'link') + '</div></section>'
+}
+
+/** The overview inside the spatial survey (embedded). Unchanged: the survey depends on it. */
+function embeddedOverview() {
   const resolved = result.items.filter(item => item.status === 'filled').length
   const count = result.items.filter(item => item.type !== 'Signature').length
   const onsite = result.actions.filter(item => item.when === 'now').length
   const selected = result.actions.find(item => item.role)
   const latest = state.recordings[0]
-  if (!embeddedVisit && state.named && !isDemo(state)) return recordSummary()
   const stats = [
     ['list-checks', resolved + '<span> / ' + count + '</span>', 'Checklist fields filled', 'checklist'],
     ['camera', state.photos.length, 'Photos captured', 'photos'],
@@ -276,7 +345,6 @@ function overview() {
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
     '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '') + '</div></div></section>' +
     (recording && (state.sample || state.caseId || embeddedVisit) ? voiceControls() : '') +
-    guideCta(ctx) +
     pipelinePanel() + changeBanner() +
     (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
@@ -296,32 +364,6 @@ function overview() {
     action('import-audio', 'Import recording', 'upload', 'outline full', busy || recording ? 'disabled' : '') + '</section></div></div>'
 }
 
-/** A customer's record: what was captured, in four rows, then what is still open. */
-function recordSummary() {
-  const own = state.mode === 'customer'
-  const count = result.items.filter(item => item.type !== 'Signature')
-  const filled = count.filter(item => item.status === 'filled').length
-  const check = count.filter(item => item.status === 'conflict' || item.status === 'needs human').length
-  const planner = result.actions.filter(item => item.when === 'planner').length
-  const lines = state.segments.filter(segment => segment.speaker !== 'Copilot').length
-  const thumbs = state.photos.slice(0, 4).map(image => '<img src="' + escape(image.url) + '" alt="">').join('')
-  const row = (attrs, glyph, title, text, extra = '') => '<' + attrs + ' class="record-row">' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + extra + icon('chevron-right') + '</' + attrs.split(' ')[0] + '>'
-  const selfCheck = own ? '<div class="guide-cta">' + icon('message-circle') + '<span><b>' + (state.customer?.finished ? 'Self check-in sent' : 'Self check-in in progress') + '</b><small>' +
-    (state.customer?.finished ? 'Answered by the customer before the visit.' : 'The customer paused. It continues where they stopped.') + '</small></span>' +
-    (state.customer?.finished ? '' : action('customer-resume', 'Continue', 'arrow-right', 'primary')) + '</div>' : ''
-  return selfCheck + guideCta(ctx) + pipelinePanel() +
-    (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
-    '<section class="record-rows" aria-label="What was recorded">' +
-    row('button type="button" data-action="transcript"', 'mic', 'Conversation', lines ? lines + ' line' + (lines === 1 ? '' : 's') + (own ? ' from the self check-in' : ' recorded') : state.recordings?.length ? 'Recording saved, not turned into text yet' : 'Nothing recorded yet') +
-    row('a href="#photos"', 'camera', 'Photos', state.photos.length ? state.photos.length + ' photo' + (state.photos.length === 1 ? '' : 's') : 'No photos yet', thumbs ? '<i class="record-thumbs">' + thumbs + '</i>' : '') +
-    row('a href="#checklist"', 'list-checks', 'Checklist', filled + ' of ' + count.length + ' answered' + (check ? ' · ' + check + ' to check' : '')) +
-    row('a href="#handover"', 'clipboard-list', 'Handover', planner ? planner + ' point' + (planner === 1 ? '' : 's') + ' for the planner' : 'Summary for the planner') +
-    '</section>' +
-    (!state.segments.length && !state.photos.length ? '' : '<section class="panel" id="priorities">' + cardHead(state.done || own ? 'Still open' : 'Before you leave', state.done || own ? 'What the planner or the next visit has to settle.' : 'Sorted by what a missed item would cost.', result.actions.length ? '<span class="pill dark">' + result.actions.length + '</span>' : '') +
-    (result.actions.length ? '<div class="list">' + result.actions.map(reminder).join('') + '</div>' : '<p class="empty">Nothing open.</p>') + '</section>') +
-    openDataPanel()
-}
-
 // The four pipeline steps, shown while a visit is processed and kept as a summary afterwards.
 function pipelinePanel() {
   if (!pipeline) return ''
@@ -336,7 +378,7 @@ function pipelinePanel() {
     ['list-checks', 'Fill the checklist', filled + ' filled · ' + result.actions.length + ' flags', pipeline.running ? false : true],
   ]
   return '<section class="panel pipeline" aria-label="Pipeline progress"><div class="pipeline-head"><h2>' + (pipeline.running ? 'Filling the checklist…' : 'Checklist filled from this visit') + '</h2>' +
-    (pipeline.running ? '' : '<div class="pipeline-actions"><a class="btn primary" href="#checklist">' + icon('list-checks') + '<span>Review checklist</span></a>' + action('dismiss-pipeline', 'Hide', 'x', 'outline') + '</div>') + '</div>' +
+    (pipeline.running ? '' : '<div class="pipeline-actions">' + action('dismiss-pipeline', 'Hide', 'x', 'outline') + '</div>') + '</div>' +
     '<ol>' + steps.map(([glyph, title, detail, done], index) => '<li class="' + (done === true ? 'done' : done === false ? 'working' : 'idle') + '"><span class="step-mark">' + icon(done === true ? 'check' : glyph) + '</span><div><b>' + (index + 1) + '. ' + title + '</b><small>' + escape(detail) + '</small></div></li>').join('') + '</ol></section>'
 }
 
@@ -783,7 +825,9 @@ async function startRecording() {
   }
   const visitId = state.id
   const live = $('#live-captions')?.checked
-  const language = $('#record-language')?.value || ''
+  // The record dialog asks for the language; the guided visit keeps it on the visit (English by default).
+  const picker = $('#record-language')
+  const language = picker ? picker.value : state.language || 'en'
   const id = uuid()
   let stream
   busy = 'Waiting for microphone permission…'
@@ -1286,7 +1330,8 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
     state.photos = [image, ...state.photos]
     save()
     const reason = photoReviewReason(image)
-    if (!quiet) notify(reason?.en || 'Photo added as checklist evidence.')
+    // In the guided visit the photo row and the review step show this; no toast over the buttons.
+    if (!quiet && view !== 'guide') notify(reason?.en || 'Photo added as checklist evidence.')
   } catch {
     notify('“' + file.name + '” could not be opened. Try a JPEG, PNG or WebP file.')
   } finally {
@@ -1687,7 +1732,7 @@ $('#audio-input').addEventListener('change', async event => {
   const type = types[extension]
   if (!type) return notify('Choose a WebM, MP4, M4A, MP3, WAV, Ogg or FLAC recording.')
   if (dialog.open) dialog.close()
-  await addRecording(new Blob([file], { type }), { name: file.name })
+  await addRecording(new Blob([file], { type }), { name: file.name, language: state.language || '' })
 })
 
 window.addEventListener('hashchange', () => {

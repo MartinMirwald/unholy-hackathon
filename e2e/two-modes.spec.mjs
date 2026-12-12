@@ -5,13 +5,22 @@ test.use({ viewport: { width: 390, height: 844 } })
 test('home asks who you are; the consultant is guided through talk, photos and review, and the visit becomes a record', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
+  // Home holds the two roles and nothing else: the customer list lives in the navigation only.
+  await expect(page.locator('#main button, #main a')).toHaveCount(4)
+  await expect(page.locator('#topbar').getByRole('button', { name: 'New visit' })).toHaveCount(0)
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Weber')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Visit with Weber' })).toBeVisible()
+  await expect(page.getByText('3 short steps. Everything is saved as you go.')).toBeVisible()
   await page.getByRole('button', { name: /Let’s start/ }).click()
   await expect(page.getByRole('button', { name: /Record now/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Upload a recording/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Upload a transcript/ })).toBeVisible()
+  // The spoken language is kept on the visit (English by default).
+  await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Deutsch' }).click()
+  await expect(page.getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true')
   // The experimental voice panel and its wording are not part of the guided visit.
   await expect(page.getByText(/next pause|WebRTC/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Skip for now' }).click()
@@ -19,15 +28,43 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.locator('.guide-photo')).toHaveCount(6)
   await page.getByRole('button', { name: /Continue to review/ }).click()
   await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Worth asking before you leave' })).toBeVisible()
+  await expect(page.locator('.guide-ask li').first()).toContainText(/Ask|Confirm|disagree/)
   await page.getByRole('button', { name: 'Finish visit' }).click()
-  // The record: whose it is, and its sections.
+  // The record: whose it is, one calm line, a summary, and one tab bar as the only way around.
   await expect(page.locator('.record-who')).toContainText('Weber')
-  await expect(page.getByRole('navigation', { name: 'Record' })).toContainText('Checklist')
-  await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: 'Checklist' }).click()
+  await expect(page.locator('.flash-line')).toHaveText('Visit finished and saved.')
+  const tabs = page.getByRole('navigation', { name: 'Record' })
+  await expect(tabs.getByRole('link')).toHaveText(['Overview', 'Conversation', 'Checklist', 'Photos', 'Handover'])
+  await expect(page.locator('.figures .figure')).toHaveCount(3)
+  // Each section is reached once, from the tab bar.
+  await expect(page.locator('#main a[href="#checklist"], #main a[href="#photos"], #main a[href="#handover"], #main [data-action="transcript"]')).toHaveCount(3)
+  await expect(page.locator('.continue-card')).toHaveCount(0)
+  await tabs.getByRole('link', { name: 'Checklist' }).click()
   await expect(page.getByRole('heading', { name: 'Checklist' })).toBeVisible()
+  await expect(page.locator('.flash-line')).toHaveCount(0)
   await page.locator('.record-bar .back').click()
   await expect(page.locator('table.records')).toContainText('Weber')
   await expect(page.locator('table.records')).toContainText('Done')
+  // A customer in the list always opens the record, never the guided flow.
+  await page.locator('table.records tr', { hasText: 'Weber' }).click()
+  await expect(page.locator('.record-who')).toContainText('Weber')
+  await expect(page.locator('.guide')).toHaveCount(0)
+})
+
+test('an unfinished visit opens as a record with one way to continue', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await page.locator('#customer-new-form input[name=name]').fill('Bauer')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: /Let’s start/ }).click()
+  await page.goto('/#customers')
+  await expect(page.getByRole('button', { name: /New site visit/ })).toHaveCount(0)
+  await page.locator('table.records tr', { hasText: 'Bauer' }).click()
+  await expect(page.locator('.record-who')).toContainText('Bauer')
+  await expect(page.locator('.continue-card')).toContainText('step 1 of 3')
+  await page.getByRole('button', { name: 'Continue visit' }).click()
+  await expect(page.getByRole('heading', { name: 'The conversation' })).toBeVisible()
 })
 
 test('the demo is labelled as a demo and can be left', async ({ page }) => {
@@ -39,6 +76,7 @@ test('the demo is labelled as a demo and can be left', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /fills in its own checklist/ })).toBeVisible()
   await page.goto('/#customers')
   await expect(page.getByText('No customers yet')).toBeVisible()
+  await expect(page.getByText('Start a visit from Home.')).toBeVisible()
 })
 
 test('a customer answers alone: explanation on request, "I don\'t know" stays open, the checklist shows their words', async ({ page }) => {
@@ -46,6 +84,7 @@ test('a customer answers alone: explanation on request, "I don\'t know" stays op
   await page.getByRole('button', { name: /I’m the homeowner/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Huber')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
   const last = page.locator('.bubble.them').last()
   await expect(last).toContainText('Hello Huber')
   await page.locator('#customer-form input').fill('what do you mean?')
@@ -75,14 +114,22 @@ test('a self check-in can be paused and continues where it stopped', async ({ pa
   await page.getByRole('button', { name: /I’m the homeowner/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Huber')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
   await page.locator('.customer-chips button').first().click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
   await page.getByRole('button', { name: 'Pause and go back' }).click()
-  await expect(page.getByRole('button', { name: /Continue with Huber/ })).toBeVisible()
+  // Records never show on Home.
+  await expect(page.getByText(/Continue with Huber/)).toHaveCount(0)
   await page.getByRole('button', { name: /I’m the homeowner/ }).click()
   await page.getByRole('button', { name: /Continue as Huber/ }).click()
   await expect(page.locator('.customer-count')).toContainText('1 of')
   await expect(page.locator('.bubble.you')).toHaveCount(1)
+  // From the customer list it opens as a record, with one way back into the check-in.
+  await page.goto('/#customers')
+  await page.locator('table.records tr', { hasText: 'Huber' }).click()
+  await expect(page.locator('.record-who')).toContainText('Huber')
+  await page.getByRole('button', { name: 'Continue check-in' }).click()
+  await expect(page.locator('.customer-count')).toContainText('1 of')
 })
 
 // The live voice call of customer mode, with OpenAI's side played by the test.
@@ -99,6 +146,7 @@ test('customer call: the voice model leads, answers are checked against the opti
   await page.getByRole('button', { name: /I’m the homeowner/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Huber')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
   await page.getByRole('button', { name: 'Talk instead' }).click()
   await expect.poll(() => offer?.mode).toBe('customer')
   expect(offer.agenda.length).toBeGreaterThan(10)
@@ -135,7 +183,29 @@ test('a record keeps the conversation next to the checklist, photos and handover
   await page.goto('/#visit')
   const tabs = page.getByRole('navigation', { name: 'Record' })
   await expect(tabs).toContainText('Overview')
-  await tabs.getByRole('button', { name: 'Conversation' }).click()
-  await expect(page.locator('#dialog')).toBeVisible()
-  await expect(page.locator('#dialog')).toContainText(/Speaker|Consultant|Homeowner/)
+  await tabs.getByRole('link', { name: 'Conversation' }).click()
+  await expect(page).toHaveURL(/#conversation$/)
+  await expect(page.locator('#dialog')).not.toBeVisible()
+  await expect(page.locator('.transcript-lines li').first()).toContainText(/Speaker|Consultant|Homeowner/)
+  await expect(page.locator('.transcript-lines')).toContainText('Consultant')
+  await expect(page.getByRole('button', { name: 'Add recording' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Upload transcript' })).toBeVisible()
+})
+
+test('on a small phone the open record tab stays in view and nothing overflows', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await page.locator('#customer-new-form input[name=name]').fill('Klein')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('link', { name: 'Record' }).click()
+  for (const tab of ['Overview', 'Conversation', 'Checklist', 'Photos', 'Handover']) {
+    await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: tab }).click()
+    const fits = await page.evaluate(() => {
+      const bar = document.querySelector('.record-tabs').getBoundingClientRect()
+      const active = document.querySelector('.record-tabs .active').getBoundingClientRect()
+      return active.left >= bar.left - 1 && active.right <= bar.right + 1 && document.documentElement.scrollWidth <= innerWidth
+    })
+    expect(fits, tab).toBe(true)
+  }
 })
