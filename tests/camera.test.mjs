@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cameraSupported, frameBox, frameFor, levelState, nextSubject, neededList, PITCH_LIMIT, ROLL_LIMIT, SUBJECT_FRAMES, subjectOfSlot, tiltFrom } from '../public/camera.mjs'
+import { cameraSupported, frameBox, frameFor, levelState, liveHint, nextSubject, neededList, PITCH_LIMIT, ROLL_LIMIT, SUBJECT_FRAMES, subjectOfSlot, tiltFrom } from '../public/camera.mjs'
 import { guide } from '../public/visit.mjs'
 import { t } from '../public/i18n.mjs'
 
@@ -104,4 +104,23 @@ test('the needed list is status only: no capture buttons, one row per photo, esc
   assert.match(html, /Meter &lt;cabinet&gt;/)
   assert.match(html, /\[circle-check\]/)
   assert.match(html, /class="need now"/)
+})
+
+test('live hint: dark, glare, shaking and flat frames each get their hint in EN and DE; a good frame gets none', () => {
+  const W = 96, H = 72
+  const make = fn => { const data = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = fn(x, y); return { width: W, height: H, data } }
+  const textured = make((x, y) => ((x >> 1) + (y >> 1)) % 2 ? 160 : 100)
+  assert.equal(liveHint(make(() => 20), null), 'cam.hint.dark')
+  assert.equal(liveHint(make(() => 255), null), 'cam.hint.glare')
+  assert.equal(liveHint(make(() => 128), null), 'cam.hint.focus')
+  assert.equal(liveHint(textured, null), '')
+  assert.equal(liveHint(textured, textured), '')
+  const shifted = make((x, y) => ((x >> 1) + (y >> 1)) % 2 ? 100 : 160)
+  assert.equal(liveHint(shifted, textured), 'cam.hint.steady')
+  assert.equal(liveHint(null, null), '')
+  for (const key of ['cam.hint.dark', 'cam.hint.glare', 'cam.hint.steady', 'cam.hint.focus']) {
+    assert.notEqual(t(key, {}, 'en'), key)
+    assert.notEqual(t(key, {}, 'de'), key)
+    assert.notEqual(t(key, {}, 'en'), t(key, {}, 'de'))
+  }
 })

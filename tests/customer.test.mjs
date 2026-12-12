@@ -128,3 +128,13 @@ test('review round: German wording, shared bounds named both, and the read-back 
   assert.equal(localTurn({ focus: size, next: null, message: 'okay', confirm: { values: ['7-10 kWp'] } }).intent, 'clarify')
   assert.equal(localTurn({ focus: size, next: null, message: 'ja', confirm: { values: ['7-10 kWp'] }, lang: 'de' }).intent, 'answer')
 })
+
+test('check-in share: questions and photos from the agenda, the consultant covers the rest of the checklist', async () => {
+  const { checkInShare } = await import('../public/customer-agenda.mjs')
+  const share = checkInShare(empty)
+  const list = agenda(empty)
+  assert.equal(share.questions, list.filter(item => item.kind === 'question').length)
+  assert.equal(share.photos, list.filter(item => item.kind === 'photo').length)
+  assert.equal(share.total, empty.items.filter(item => item.type !== 'Signature').length)
+  assert.ok(share.consultant > 0 && share.consultant < share.total)
+})

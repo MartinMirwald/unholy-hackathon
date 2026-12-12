@@ -85,6 +85,34 @@ export function levelState(tilt, role) {
   return 'level'
 }
 
+// Live hint: a small grayscale frame of the video, sampled every HINT_EVERY ms, checked for light, steadiness,
+// glare and detail (ported from cameraHint in guided-camera.mjs). Pure: frame = { width, height, data } with one
+// luma byte per pixel; previous = the frame before (or null). Returns an i18n key, or '' when the view is fine.
+export const HINT_EVERY = 400
+export const HINT_SIZE = { width: 96, height: 72 }
+export function liveHint(frame, previous) {
+  const { width, height, data } = frame || {}
+  if (!width || !height || !data) return ''
+  let total = 0, bright = 0, difference = 0, detail = 0, count = 0
+  const same = previous && previous.width === width && previous.height === height
+  for (let y = Math.max(1, Math.floor(height / 5)); y < height * 0.8; y++) {
+    for (let x = Math.max(1, Math.floor(width / 5)); x < width * 0.8; x++) {
+      const i = y * width + x, value = data[i]
+      total += value
+      if (value > 248) bright++
+      detail += Math.abs(value - data[i - 1]) + Math.abs(value - data[i - width])
+      if (same) difference += Math.abs(value - previous.data[i])
+      count++
+    }
+  }
+  if (!count) return ''
+  if (total / count < 45) return 'cam.hint.dark'
+  if (bright / count > 0.2) return 'cam.hint.glare'
+  if (same && difference / count > 16) return 'cam.hint.steady'
+  if (detail / count < 6) return 'cam.hint.focus'
+  return ''
+}
+
 /** True where the live camera can work: a secure page with getUserMedia. Otherwise use the file input. */
 export function cameraSupported(scope = globalThis) {
   return Boolean(scope.isSecureContext !== false && scope.navigator?.mediaDevices?.getUserMedia)
@@ -159,7 +187,7 @@ export async function openCamera(options) {
   const place = () => {
     const subject = me.subject()
     // Between the instruction lines at the top and the shutter at the bottom.
-    const above = [...me.ui.querySelectorAll('.cam-top, .cam-line, .cam-level')].reduce((low, node) => Math.max(low, node.getBoundingClientRect().bottom), 0)
+    const above = [...me.ui.querySelectorAll('.cam-top, .cam-line, .cam-level, .cam-hint')].reduce((low, node) => Math.max(low, node.getBoundingClientRect().bottom), 0)
     const below = me.ui.querySelector('.cam-bottom')?.getBoundingClientRect().top || root.clientHeight - 120
     const top = above + 14, room = Math.max(120, Math.min(below, root.clientHeight - 110) - 14 - top)
     const box = frameBox(subject?.role, root.clientWidth, room)
@@ -190,7 +218,8 @@ export async function openCamera(options) {
       ? '<button type="button" class="cam-round" data-cam="next" aria-label="' + say('cam.next') + '">' + icon('chevron-right') + '</button>' : ''
     const top = '<div class="cam-top"><button type="button" class="cam-round" data-cam="close" aria-label="' + say('cam.close') + '">' + icon('x') + '</button>' +
       '<div class="cam-subject">' + switcher + '<div><b>' + esc(subject?.title || '') + '</b><small>' + say('cam.count', { n: done, total: items.length }) + (index >= 0 && subject?.done ? ' · ' + say('cam.alreadyDone') : '') + '</small></div>' + switcherNext + '</div></div>'
-    const line = '<p class="cam-line">' + esc(subject?.line || '') + '</p><p class="cam-level" aria-live="polite"></p>'
+    const line = '<p class="cam-line">' + esc(subject?.line || '') + '</p><p class="cam-level" aria-live="polite"></p>' +
+      '<p class="cam-hint" aria-live="polite">' + (me.phase === 'live' && me.hint ? esc(say(me.hint)) : '') + '</p>'
     const chip = me.nextChip ? '<p class="cam-chip" role="status">' + icon('arrow-right') + esc(me.nextChip) + '</p>' : ''
     let bottom = ''
     if (me.phase === 'live' || me.phase === 'starting') {
@@ -216,7 +245,29 @@ export async function openCamera(options) {
   }
   me.draw = draw
 
-  const live = () => { me.phase = 'live'; me.still.removeAttribute('src'); draw() }
+  const live = () => { me.phase = 'live'; me.still.removeAttribute('src'); me.hint = ''; me.previous = null; draw() }
+  // Live hint: every HINT_EVERY ms a small grayscale frame, only while the live view shows.
+  const sample = document.createElement('canvas')
+  sample.width = HINT_SIZE.width; sample.height = HINT_SIZE.height
+  const sampleContext = sample.getContext('2d', { willReadFrequently: true })
+  const hintTick = () => {
+    if (sheet !== me || me.phase !== 'live' || document.hidden || me.video.readyState < 2 || !me.video.videoWidth || !sampleContext) return
+    let frame
+    try {
+      sampleContext.drawImage(me.video, 0, 0, sample.width, sample.height)
+      const pixels = sampleContext.getImageData(0, 0, sample.width, sample.height).data
+      const data = new Uint8Array(sample.width * sample.height)
+      for (let i = 0; i < data.length; i++) data[i] = (pixels[4 * i] * 54 + pixels[4 * i + 1] * 183 + pixels[4 * i + 2] * 19) >> 8
+      frame = { width: sample.width, height: sample.height, data }
+    } catch { return }
+    const key = liveHint(frame, me.previous)
+    me.previous = frame
+    if (key === me.hint) return
+    me.hint = key
+    const node = me.ui.querySelector('.cam-hint')
+    if (node) node.textContent = key ? say(key) : ''
+  }
+  me.hintTimer = setInterval(hintTick, HINT_EVERY)
   const shoot = async () => {
     const video = me.video
     if (!video.videoWidth) return
@@ -314,6 +365,7 @@ export function closeCamera() {
   if (!me) return
   sheet = null
   me.timers.forEach(clearTimeout)
+  clearInterval(me.hintTimer)
   me.stream?.getTracks().forEach(track => track.stop())
   if (me.stillUrl) URL.revokeObjectURL(me.stillUrl)
   removeEventListener('resize', me.resize)

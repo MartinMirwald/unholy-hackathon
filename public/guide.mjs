@@ -229,6 +229,8 @@ export async function guideAction(kind, button, ctx) {
   if (kind === 'guide-open') { ctx.navigate('guide'); return true }
   // In the Photos step the one capture button (and "Take again" on a refused photo) opens the guided camera.
   // Without a live camera the app's own file input with capture="environment" takes over (app.mjs).
+  // The record's Photos tab has the same one capture button: it opens the guided camera too, and each photo is sorted by its check.
+  if (kind === 'photo' && ctx.view() === 'photos' && !ctx.embedded && !ctx.busy() && cameraSupported()) { ctx.closeDialog(); openGuideCamera(ctx, button.dataset.role || ''); return true }
   if ((kind === 'photo' || kind === 'photo-retake') && ctx.view() === 'guide' && !ctx.busy() && cameraSupported()) {
     if (kind === 'photo') { ctx.closeDialog(); openGuideCamera(ctx, button.dataset.role || ''); return true }
     const image = state.photos.find(photo => photo.id === button.dataset.id)

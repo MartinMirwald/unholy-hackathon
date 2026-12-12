@@ -23,19 +23,20 @@ Say once in the video that the test visits pair Reonic's photos and conversation
 
 Record on the deployed app with the API key set, after the checks in `VERIFY_WITH_KEY.md`. Record the phone-size part in a narrow browser window. Use a public building address, never a customer's.
 
-| Time | Screen | Say |
-|---|---|---|
-| 0:00 | Home: "Who are you?" | "After every home visit a Reonic consultant fills a 55-field checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. Our copilot fills it from the conversation and the photos, and it never invents an answer." |
-| 0:12 | I'm the consultant → name → the three steps → Let's start | "The consultant gets three steps: talk, photos, review. Nothing else on the screen." |
-| 0:22 | Talk: Record now, a few seconds, stop (or Upload a recording) | "He just talks with the customer. One tap records, or he uploads the recording afterwards." |
-| 0:35 | Photos: take two, one with glare | "The app shows the six photos the planner needs, with an example for each, and asks for a retake when the label is not readable." |
-| 0:50 | Review → Finish visit | "At the end he sees only what needs him: the answers the copilot is not sure about, and what to do before he leaves." |
-| 1:00 | See a demo → Visit 1 → Checklist: Tile type, then the timeline | "A real 30-minute Reonic conversation with nine unsorted photos. Every answer shows its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. We take the correction and keep the old quote visible." |
-| 1:25 | Overview → flags, Address check with a public building | "Flags: old meter cabinet with the €3,500 he quoted, a possible asbestos roof. And data the homeowner does not have: the Bavarian monument register and the building map." |
-| 1:40 | Home → I'm the homeowner → Talk instead | "Second way in: the homeowner prepares the visit alone. A voice assistant asks what a homeowner can answer, explains a question when asked, accepts I don't know, and guides five safe photos. Pause, come back later, it continues." |
-| 2:05 | Customers → open the record → Overview, Checklist, Photos, Handover | "Everything lands in one record per customer: conversation, photos, checklist, handover. Answers from the homeowner are marked as said by the customer." |
-| 2:20 | Evaluation page | "How we know it works: answer keys for all three Reonic conversations with their traps. N of 79 with the model, zero invented. This is what still fails." |
-| 2:35 | Export JSON, other checklist, close | "Reonic's output format, and any checklist built from the same blocks. Thank you." |
+Click paths match the final app (ux-final). Labels in quotes are the exact button texts in English.
+
+1. **0:00 Sign in.** Home "Who are you?" → "I'm the consultant" → "Use demo account". Say: "After every home visit a Reonic consultant fills a 55-field checklist by hand. Our copilot fills it from the conversation and the photos, and it never invents an answer."
+2. **0:10 Quick tour.** "See a demo" → "Quick tour: every status and flag". Open Checklist, tap "Tile type". Say: "Every answer shows its evidence. The homeowner guessed, the consultant corrected him, the photo agrees. The old quote stays visible." Then "Exit demo".
+3. **0:30 Guided visit.** Home → "Start a site visit" → customer name → "Continue" → "Let's start". Say: "Three steps: Talk, Photos, Review."
+4. **0:40 Talk with consent.** Tap record: the "Before you record" sheet, tick "Everyone present has agreed to the recording.", "Agreed, start recording". For the video use "Replay sample visit". Show "What the conversation left open": mark one item "Ask now" or "Not applicable", then "Continue to photos". Say: "Recording only with consent, audio deleted once it is text. What the conversation left open is listed by cost."
+5. **1:05 One-button camera.** "Take photo" opens the guided camera: a frame per subject, the level turns green when straight, a live hint line (add light, hold steady, glare, focus). Shutter → "Use photo". The verdict shows; an accepted photo moves on to "Next: ...". "Choose from gallery" is the small link for existing photos. Say: "One button. Every photo is checked and sorted into its slot; a glare shot is refused with the reason."
+6. **1:25 Review flags and Finish.** "Continue to review": "Flags for the planner" (meter cabinet, asbestos). "Finish visit". Say: "At the end only what needs him, and what changes the offer."
+7. **1:40 Record tabs.** Customers → open the record. Overview (figures, Follow-ups, the line "In the check-in the homeowner answers N questions and N photos, you cover the rest (X of 55 checklist fields)"), Talk, Checklist, Photos (one "Take photo" on top, slot status with "Example", Move / Use anyway / Delete only on photos that need a decision), Handover. Say: "One record per customer: conversation, photos, checklist, handover."
+8. **2:00 Homeowner check-in.** Account → "Sign out" → "I'm the homeowner" → "Use demo account" → "Start your self check-in" → "Start". Intro line: "You answer N questions and N photos (about ten minutes), your consultant covers the rest". Answer two questions, tap "I don't know" on one, take one photo, "Send to my installer". Say: "The homeowner prepares the visit alone and can say I don't know: nothing is invented."
+9. **2:20 Consultant notice.** Sign back in as consultant → Customers: the row shows "Needs on-site check: N items"; open it, the overview lists what to check on site, highest cost first. Say: "What the homeowner could not answer becomes the consultant's on-site list."
+10. **2:32 EN/DE switch.** Tap "DE" in the top bar: the record, the camera and the check-in switch to German. Tap "EN" back. Say: "English and German, the checklist values stay canonical. Thank you."
+
+Total 2:45. If time runs short, drop step 2 (the Quick tour) first.
 
 ## 2. Live demo, 5 minutes
 

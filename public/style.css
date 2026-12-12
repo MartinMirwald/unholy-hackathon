@@ -1231,3 +1231,15 @@ details.talk-group[open] > summary::after { transform: rotate(-135deg); }
 .guide-grid button { min-width: 0; }
 .guide-grid button > span:not(.icon) { min-width: 0; overflow-wrap: break-word; hyphens: auto; }
 .guide-grid .icon { flex: none; }
+
+/* Live camera hint (light, steadiness, glare, focus) under the level line. */
+.cam-hint { min-height: 22px; margin: 4px auto 0; padding: 2px 10px; border-radius: 99px; font-size: .8rem; font-weight: 700; color: #fff; background: #1c1c1ccc; width: fit-content; max-width: 92%; text-align: center; }
+.cam-hint:empty { visibility: hidden; }
+
+/* Record Photos tab: one Take photo, a small gallery link, and an Example link per slot. */
+.photo-head { align-items: center; }
+.photo-head .photo-gallery, .slot .slot-example { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted, #52645a); font-size: .82rem; font-weight: 700; text-decoration: underline; cursor: pointer; justify-self: start; }
+.photo-head .photo-gallery .icon, .slot .slot-example .icon { width: 14px; height: 14px; }
+
+/* Who covers what: one plain line in the check-in intro and on the consultant's overview. */
+.share-line { margin: 8px 0 12px; color: var(--muted); font-size: .88rem; line-height: 1.4; }

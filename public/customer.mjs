@@ -11,7 +11,7 @@
 // the homeowner's own words contain it (answer-check.mjs): "okay", "hm" or a counter-question are not answers.
 
 import { realtimeVoice } from './realtime.mjs'
-import { agenda, language, toYou } from './customer-agenda.mjs'
+import { agenda, checkInShare, language, toYou } from './customer-agenda.mjs'
 import { cameraSupported, neededList, openCamera, SUBJECT_EXAMPLES, subjectOfSlot } from './camera.mjs'
 import { getLanguage, t } from './i18n.mjs'
 
@@ -1000,6 +1000,13 @@ function listen(ctx) {
   recognition.start()
 }
 
+/** One plain line: what the homeowner answers and what the consultant covers, counted from the real agenda and checklist. */
+export function shareLine(result, key, lang) {
+  if (!result?.items?.length) return ''
+  const share = checkInShare(result)
+  return '<p class="share-line">' + t(key, { q: share.questions, p: share.photos, x: share.consultant, total: share.total }, lang) + '</p>'
+}
+
 function introPage(ctx, L, list) {
   const { icon, escape } = ctx
   const state = ctx.state()
@@ -1008,7 +1015,9 @@ function introPage(ctx, L, list) {
   return '<section class="customer customer-intro" lang="' + lang + '"><header class="customer-head"><button type="button" class="btn outline customer-back" data-action="customer-back" aria-label="' + L.back + '">' + icon('chevron-left') + '</button>' +
     '<div><b>' + escape(state.name) + '</b><small>' + L.saved + '</small></div>' +
     '<div class="customer-lang" role="group" aria-label="' + L.languageLabel + '">' + choice('en', 'English') + choice('de', 'Deutsch') + '</div></header>' +
-    '<div class="customer-intro-body"><h1>' + L.introTitle + '</h1><p class="muted">' + L.introLead(list.filter(item => item.kind === 'question').length, list.filter(item => item.kind === 'photo').length) + '</p>' +
+    '<div class="customer-intro-body"><h1>' + L.introTitle + '</h1>' +
+    // One line: what the homeowner answers, how long it takes, and what the consultant covers (real counts).
+    (shareLine(ctx.result(), 'share.homeowner', lang) || '<p class="muted">' + L.introLead(list.filter(item => item.kind === 'question').length, list.filter(item => item.kind === 'photo').length) + '</p>') +
     '<ol class="customer-howto">' + L.steps.map(([name, title, text], index) => '<li style="--i:' + index + '"><span class="customer-howto-mark">' + icon(name) + '</span><div><b>' + (index + 1) + '. ' + title + '</b><small>' + text + '</small></div></li>').join('') + '</ol>' +
     '<p class="customer-savednote" style="--i:3">' + icon('cloud-check') + '<span>' + L.savedNote + '</span></p></div>' +
     '<div class="customer-controls"><button type="button" class="btn primary customer-begin" data-action="customer-begin">' + L.begin + icon('arrow-right') + '</button></div></section>'

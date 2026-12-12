@@ -9,7 +9,7 @@ import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, isD
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
 import { talkPause, talkSpeech, talkSubmit } from './talk.mjs'
 import { closeCamera } from './camera.mjs'
-import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, onSiteCard, reaskOpenQuestion } from './customer.mjs'
+import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, onSiteCard, reaskOpenQuestion, shareLine } from './customer.mjs'
 import { fieldTitle, getLanguage, guideEntry, labelText, locale, noteText, onLanguageChange, optionLabel, registerFields, sectionLabel, setLanguage, t } from './i18n.mjs'
 import { browserStore, createAuth } from './auth.mjs'
 import { accountAction, accountSubmit, initials, signinPage } from './account.mjs'
@@ -558,6 +558,8 @@ function summaryBody(demo = false) {
     (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (demo && !recording && !busy && latest && latest.status !== 'ready' ? '<p class="flash-line quiet" role="status">' + icon('audio-lines') + escape(recordingError(latest)) + '</p>' : '') +
     '<section class="figures" aria-label="' + t('fig.progress') + '">' + figure(filled + '<span>' + t('fig.of', { total }) + '</span>', t('fig.answered'), 'good') + figure(photoTotal, t('fig.photos', { n: photoTotal })) + figure(check, t('fig.toCheck'), check ? 'warn' : '') + '</section>' +
+    // Who covers what: the homeowner's check-in and the consultant's share, counted from the real agenda and checklist.
+    shareLine(result, 'share.consultant') +
     (captured ? '<section class="panel" id="priorities">' + cardHead(t('open.title'), t('open.lead'), open.length ? '<span class="pill dark">' + open.length + '</span>' : '') +
       (open.length ? '<div class="list">' + open.slice(0, 5).map(reminder).join('') + '</div>' +
         (open.length > 5 ? '<details class="more-open"><summary>' + t('open.showAll', { n: open.length }) + '</summary><div class="list">' + open.slice(5).map(reminder).join('') + '</div></details>' : '')
@@ -852,12 +854,14 @@ function slotBoard() {
   const thumbs = item => state.photos.filter(image => item.evidence.some(source => source.url === image.url)).slice(0, 3)
   // The latest refused photo meant for this slot: the slot says why and offers to take it again.
   const refused = item => state.photos.find(image => image.status === 'rejected' && image.verdict?.slot === item.title)
+  const roleOf = item => Object.keys(boot.guide).find(id => boot.guide[id].field === item.title) || ''
   return '<section class="panel slot-board">' + cardHead(t('ph.slots'), t('ph.slotsLead'), '<span class="pill dark">' + t('ph.slotsFilled', { n: [...slots.values()].filter(item => item.status === 'filled').length, total: slots.size }) + '</span>') +
     '<div class="slot-grid">' + [...slots.values()].map(item => '<div class="slot ' + (item.status === 'filled' ? 'filled' : item.status === 'needs human' ? 'suggested' : 'empty') + '"><div class="slot-thumbs">' +
       (thumbs(item).map(image => '<button type="button" data-action="photo-detail" data-id="' + escape(image.id) + '" aria-label="' + escape(t('ph.open', { name: image.name })) + '"><img src="' + escape(image.url) + '" alt=""></button>').join('') || icon(item.mentioned ? 'image-off' : 'image-plus')) + '</div>' +
       '<b>' + escape(fieldTitle(item)) + '</b><small>' + (item.status === 'filled' ? t('ph.nPhotos', { n: item.evidence.length }) : refused(item) ? t('ph.needsNew') : item.status === 'needs human' ? t('ph.suggested') : item.mentioned ? t('ph.takenNotUploaded') : t('ph.missing')) + '</small>' +
-      (item.status !== 'filled' && refused(item) ? '<small class="slot-reason">' + escape(said(refused(item).verdict.message)) + '</small>' + action('photo-retake', t('ph.takeAgain'), 'camera', 'primary', 'data-id="' + escape(refused(item).id) + '"') :
-        item.status === 'filled' ? '' : action('photo', t('ph.add'), 'camera', 'outline', 'data-slot="' + item.id + '"')) + '</div>').join('') + '</div></section>'
+      (item.status !== 'filled' && refused(item) ? '<small class="slot-reason">' + escape(said(refused(item).verdict.message)) + '</small>' : '') +
+      // No capture button per slot: the one Take photo on top sorts every photo. Each slot links its example.
+      (roleOf(item) ? '<button type="button" class="link slot-example" data-action="guide" data-role="' + roleOf(item) + '" aria-label="' + escape(t('need.show', { title: fieldTitle(item) })) + '">' + icon('image') + t('ph.example') + '</button>' : '') + '</div>').join('') + '</div></section>'
 }
 
 function photos() {
@@ -868,7 +872,8 @@ function photos() {
   const notes = image => (contextPhoto(image) ? '<p class="muted">' + t('ph.context') + '</p>' : '') + meterTextLines(image)
   const total = photoCount(state)
   return pageHead(t('ph.title'), t('ph.count', { n: total }) + (boot.visionAvailable ? t('ph.leadVision') : t('ph.leadPlain')),
-    '<div class="head-actions">' + action('import-photos',t('photo.import'),'images','outline') + action('photo',t('photo.take'),'camera','primary') + '</div>') +
+    // One capture button (the guided camera, every photo sorted by its check) and a small gallery link.
+    '<div class="head-actions photo-head">' + action('photo',t('photo.take'),'camera','primary','data-camera') + '<button type="button" class="link photo-gallery" data-action="import-photos">' + icon('images') + t('g.chooseGallery') + '</button></div>') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     slotBoard() +
     '<section class="photo-grid">' + (kept.length ? kept.map(image => image.verdict ? '<div class="panel photo-card verdict-card">' + verdictCard(image, (image.status === 'accepted' && chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') + notes(image)) + '</div>' : '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(labelText(image.name)) + '"><div><h2>' + escape(labelText(image.name)) + '</h2>' +
@@ -876,9 +881,7 @@ function photos() {
       (chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') +
       action('photo-detail', photoReviewReason(image) && !image.confirmedSlots?.length ? t('ph.review') : t('ph.details'), 'arrow-up-right', 'outline', 'data-id="' + escape(image.id) + '"') + '</div></article>').join('') : '<p class="empty">' + t('ph.empty') + '</p>') +
     '</section>' + (rejected.length ? '<section class="panel rejected-group" aria-label="' + t('ph.rejectedLabel') + '">' + cardHead(t('ph.rejected', { n: rejected.length }), t('ph.rejectedLead')) + '<div class="photo-grid">' +
-      rejected.map(image => verdictCard(image)).join('') + '</div></section>' : '') + '<section class="panel guide-panel">' + cardHead(t('ph.examples'),t('ph.examplesLead')) + '<div class="guide-grid">' +
-    Object.entries(boot.guide).map(([id, entry]) => '<button type="button" data-action="guide" data-role="' + id + '">' + icon('camera') + '<span>' + escape(guideEntry(id, entry).title) + '</span>' + icon('chevron-right') + '</button>').join('') +
-    '</div></section>'
+      rejected.map(image => verdictCard(image)).join('') + '</div></section>' : '')
 }
 
 // ---- The verdict on one photo, and the person's choice. Same card in the guided visit, the Photos tab and the photo dialog.

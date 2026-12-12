@@ -92,3 +92,16 @@ export function agenda(result, lang = 'en') {
       ask: /\?$/.test(ask) ? ask : ask + '?', help: plain(item.title)?.[lang === 'de' ? 4 : 3] || '' }
   }), ...photos.map(item => ({ kind: 'photo', id: item.id, title: item.title, words: item.words, options: [], labels: [] }))]
 }
+
+/**
+ * The split between the homeowner's check-in and the consultant, from the real agenda and checklist:
+ * { questions, photos } the homeowner is asked, and { consultant, total } checklist fields (signatures excluded)
+ * the check-in does not cover, so the consultant covers them.
+ */
+export function checkInShare(result) {
+  const list = agenda(result)
+  const titles = new Set(list.map(item => item.title))
+  const fields = result.items.filter(item => item.type !== 'Signature')
+  const covered = fields.filter(item => titles.has(item.title)).length
+  return { questions: list.filter(item => item.kind === 'question').length, photos: list.filter(item => item.kind === 'photo').length, consultant: fields.length - covered, total: fields.length }
+}
