@@ -183,6 +183,16 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 - **Answer keys** in `public/visit.mjs` (`reonicCases`): each expected answer names the segments or the photo it comes from.
 - **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST`. Every model call is a trace (photos included), tagged with its pipeline step and grouped into one session per visit. Scores are computed in code (for example whether the second photo pass agreed with the first) and sent when the consultant corrects a suggestion. `npm run evaluate` records a dataset run with the field accuracy per visit, so two versions can be compared. Setup and the three judge prompts: `docs/LANGFUSE.md`. Not verified in our sandbox, where the Langfuse packages are stand-ins.
 
+## Two ways in: consultant mode and customer mode
+
+The app opens on **Customers**: a list of records and two buttons.
+
+- **New customer visit** (the brief): the consultant is on site. Three steps under the header say what is next: Conversation, Photos, Review. "Finish and save" puts the visit in the records.
+- **Customer does it themselves**: the homeowner prepares the visit alone on their phone. An assistant asks what a homeowner can answer (about 14 questions), explains a question when asked, accepts "I don't know" without inventing an answer, and then guides five photos that are safe to take (roof from the ground, meter cabinet without touching anything, meter, heating, outdoor spot). A mic button and a voice switch make it work by speaking. Every answer lands in the same checklist with the customer's own words as evidence ("Customer said"), so the consultant sees what is filled and what is still open before driving out. This extends the brief's stretch goal "ask the homeowner for missing info".
+- **Demo** is separate: "See a demo with sample data". A demo visit carries a banner and is never saved to the records.
+
+How customer mode works: the agenda (what is open, what comes next) is plain code in `public/customer.mjs`. The model is asked one thing per turn through `POST /api/customer-turn`: read the reply against the question that was asked, and word the next sentence. Without a key, simple local rules do both. Limits: records live in the browser, so the customer and the consultant share one device unless a shared database is connected; the voice is the browser's own speech, not a live voice model; the model path of customer mode has not been run against the live API in our sandbox.
+
 ## Field Atlas (spatial workspace)
 
 `/survey` is a second workspace by the team: room layouts in 3D, meter evidence per room, a departure check, offline use. It is outside Reonic's brief and not part of the checklist demo. Details: `docs/FIELD_ATLAS.md`. The workspaces and API are public. Keep customer visits out of any Supabase project connected to a public demo.

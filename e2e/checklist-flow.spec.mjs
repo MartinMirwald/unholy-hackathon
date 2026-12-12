@@ -29,11 +29,12 @@ const field = (page, title) => page.locator('details.check-item').filter({ has: 
 
 test('a visit happens, the checklist fills itself, a conflict is flagged and fixed, the result is exported', async ({ page }) => {
   await offline(page)
-  await page.goto('/')
+  await page.goto('/#visit')
   await expect(page.locator('#main')).toHaveAttribute('aria-busy', 'false')
 
   // 1. A visit happens: photos and a transcript go in.
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /See a demo/ }).click()
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   const pipeline = page.getByRole('region', { name: 'Pipeline progress' })
   await expect(pipeline.getByRole('heading')).toHaveText('Checklist filled from this visit')
@@ -90,10 +91,10 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
 
 test('unsorted photos go in together; the asbestos roof and the half-timbered house are flagged', async ({ page }) => {
   await offline(page)
-  await page.goto('/')
+  await page.goto('/#visit')
   await page.getByRole('button', { name: 'New visit' }).click()
-  await page.getByLabel('Visit name').fill('Batch import')
-  await page.getByRole('button', { name: 'Create visit' }).click()
+  await page.getByLabel('Customer name').fill('Batch import')
+  await page.getByRole('button', { name: 'Start visit' }).click()
   await page.locator('#photos-input').setInputFiles([25, 27, 19, 35, 20].map(photoFile))
   const pipeline = page.getByRole('region', { name: 'Pipeline progress' })
   await expect(pipeline).toContainText('5 of 5 photos')
@@ -110,8 +111,9 @@ test('unsorted photos go in together; the asbestos roof and the half-timbered ho
 
 test('another checklist built from the same blocks is filled by the same pipeline', async ({ page }) => {
   await offline(page)
-  await page.goto('/')
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#visit')
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /See a demo/ }).click()
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   await expect(page.getByRole('region', { name: 'Pipeline progress' }).getByRole('heading')).toHaveText('Checklist filled from this visit')
   await page.locator('.nav-link[href="#checklist"]').first().click()
@@ -136,7 +138,7 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     { status: 'accepted', role: 'cabinet', slots: null, quality: [], findings: { caption: 'Old meter cabinet', confidence: .8, facts: { fuseType: 'Screw-in fuses', board: 'Wooden board', meterType: 'Ferraris (rotating disc)' }, suggested: [] } },
     { status: 'confirm', role: '', slots: [], quality: [{ en: 'This looks like “Heat pump location outdoors”. Confirm the slot to attach it.', de: '' }], findings: { caption: 'Lawn beside the house', confidence: .6, facts: {}, suggested: null } },
   ]
-  await page.goto('/')
+  await page.goto('/#visit')
   await expect(page.locator('#main')).toHaveAttribute('aria-busy', 'false')
   const boot = await (await page.request.get('/api/bootstrap')).json()
   const slotId = title => boot.fields.find(item => item.title === title).id
@@ -147,8 +149,8 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     await route.fulfill({ json: replies[bodies.length - 1] })
   })
   await page.getByRole('button', { name: 'New visit' }).click()
-  await page.getByLabel('Visit name').fill('Photo step')
-  await page.getByRole('button', { name: 'Create visit' }).click()
+  await page.getByLabel('Customer name').fill('Photo step')
+  await page.getByRole('button', { name: 'Start visit' }).click()
 
   await page.locator('#photos-input').setInputFiles(photoFile(19))
   await expect(page.locator('#priorities')).toContainText('Review meter cabinet replacement')

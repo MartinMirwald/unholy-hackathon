@@ -52,10 +52,10 @@ async function speak(page, transcript) {
 test('human interruption stops copilot playback and preserves the human reply separately', async ({ page }) => {
   await page.addInitScript(fakeRealtime)
   await stubNetwork(page)
-  await page.goto('/')
+  await page.goto('/#visit')
   await page.getByRole('button', { name: 'Start recording' }).click()
   await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
-  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await panel(page).getByRole('button', { name: 'Turn on voice assistant' }).click()
   await page.getByRole('button', { name: 'Connect live voice' }).click()
   await page.waitForFunction(() => window.__realtime.channel?.readyState === 'open')
   await emit(page, { type: 'session.created', session: { id: 'test' } })
@@ -91,10 +91,10 @@ test('human interruption stops copilot playback and preserves the human reply se
 test('a queued question is dropped when the homeowner answers before playback', async ({ page }) => {
   await page.addInitScript(fakeRealtime)
   await stubNetwork(page)
-  await page.goto('/')
+  await page.goto('/#visit')
   await page.getByRole('button', { name: 'Start recording', exact: true }).click()
   await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
-  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await panel(page).getByRole('button', { name: 'Turn on voice assistant' }).click()
   await page.getByRole('button', { name: 'Connect live voice' }).click()
   await page.waitForFunction(() => window.__realtime.channel?.readyState === 'open')
   await emit(page, { type: 'session.created' })
@@ -109,7 +109,7 @@ test('a queued question is dropped when the homeowner answers before playback', 
 })
 
 test('the visit workspace keeps photo capture and excludes display capture', async ({ page, request }) => {
-  await page.goto('/')
+  await page.goto('/#visit')
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'Visual copilot' })).toHaveCount(0)
@@ -123,7 +123,7 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   await page.addInitScript(fakeRealtime)
   const calls = await stubNetwork(page)
 
-  await page.goto('/')
+  await page.goto('/#visit')
   await expect(page.locator('#main')).toHaveAttribute('aria-busy', 'false')
 
   // Start a visit: recording uses Chromium's fake microphone.
@@ -136,7 +136,7 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   await expect(panel(page).getByRole('heading')).toHaveText('Live copilot')
 
   // Join the live copilot. The fake peer connects once the stubbed server answers.
-  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await panel(page).getByRole('button', { name: 'Turn on voice assistant' }).click()
   await page.getByRole('button', { name: 'Connect live voice' }).click()
   await expect(status(page)).toHaveText('Connecting to OpenAI…')
   await expect(page.locator('#topbar .live-indicator')).toHaveText('Connecting')
@@ -185,7 +185,7 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   // Hang up the live session. The visit recording keeps going.
   await panel(page).getByRole('button', { name: 'Leave live session' }).click()
   await expect(panel(page).getByRole('heading')).toHaveText('Live copilot')
-  await expect(panel(page).getByRole('button', { name: 'Join with WebRTC' })).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: 'Turn on voice assistant' })).toBeVisible()
   await expect(page.locator('#topbar .live-indicator')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Stop recording' })).toBeVisible()
   await expect.poll(() => calls.ended).toEqual(['/api/realtime/session/00000000-0000-4000-8000-000000000001/end'])

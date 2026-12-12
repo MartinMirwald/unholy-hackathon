@@ -2,6 +2,8 @@ import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, reta
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
+import { homeAction, homePage, homeSubmit, refreshRecords, saveRecord, stepsStrip } from './home.mjs'
+import { bindCustomer, customerAction, customerPage, customerShown, customerSubmit } from './customer.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -17,7 +19,9 @@ const tabs = [
 ]
 const brand = '<div class="brand"><span class="brand-mark">' + icon('zap') + '</span><div><strong>reonic<span>.</span></strong><small>Site Visit Copilot</small></div></div>'
 let boot, state, result, evaluation, modelEvaluation
-let view = tabs.some(tab => tab[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
+const extraViews = ['home', 'customer']
+const knownView = name => tabs.some(tab => tab[0] === name) || extraViews.includes(name)
+let view = knownView(location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
 let filter = 'all'
 let role = ''
 let targetSlot = ''
@@ -111,6 +115,15 @@ function blank(sample = false) {
   }
 }
 
+const ctx = {
+  state: () => state, setState: next => { state = next; pipeline = null; clearAudio() }, result: () => result, fresh: () => review(activeFields(), state), view: () => view, db: () => database,
+  get embedded() { return Boolean(embeddedVisit) },
+  save: () => save(), render: () => render(), navigate: target => navigate(target), notify: message => notify(message),
+  request: (path, data) => request(path, data), addPhoto: (...args) => addPhoto(...args), photoReason: image => photoReviewReason(image),
+  blank: sample => blank(sample), modal: (title, body) => modal(title, body), closeDialog: () => dialog.close(), action, icon, escape,
+}
+bindCustomer(ctx)
+
 async function loadSaved() {
   if (!window.indexedDB) return null
   return new Promise(resolve => {
@@ -135,6 +148,7 @@ function save() {
   const tx = database.transaction('visit', 'readwrite')
   tx.objectStore('visit').put(state, embeddedVisit || 'active')
   tx.onerror = () => notify('This browser could not save your changes.')
+  saveRecord(ctx)
   publishConversation().catch(() => notify('Audio backup could not be prepared. Keep this visit open and download the recording.'))
 }
 
@@ -178,16 +192,18 @@ function showView(target) {
   window.scrollTo(0,0)
   main.focus({ preventScroll: true })
   if (target === 'evaluation' && !evaluation) loadEvaluation()
+  if (target === 'home') refreshRecords(ctx)
 }
 
 function top() {
-  const items = mobile => tabs.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (mobile ? short : label) + '</span></a>').join('')
-  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace">' + items(false) + '<a href="/survey" class="nav-link">' + icon('box') + '<span>Spatial survey ↗</span></a></nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
+  const shown = embeddedVisit ? tabs : [['home','Customers','Customers','users'], ...tabs.filter(tab => tab[0] !== 'evaluation')]
+  const items = mobile => shown.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (mobile ? short : label) + '</span></a>').join('')
+  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace">' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
   $('.mobile-nav').innerHTML = items(true)
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
-  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + tabs.find(tab => tab[0] === view)[1] + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
+  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (tabs.find(tab => tab[0] === view)?.[1] || (view === 'home' ? 'Customers' : 'Customer self-check')) + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
     (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
 }
 
@@ -208,7 +224,9 @@ function render() {
   } else changed = new Set()
   lastSignature = now
   top()
-  main.innerHTML = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage })[view]()
+  document.body.classList.toggle('customer-mode', view === 'customer')
+  main.innerHTML = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage, home: () => homePage(ctx), customer: () => customerPage(ctx) })[view]()
+  if (view === 'customer') customerShown()
   main.setAttribute('aria-busy', 'false')
   updateTimer()
   tellParent('status', { recording, live: Boolean(liveVoice) })
@@ -245,10 +263,11 @@ function overview() {
   ]
   return '<section class="hero ' + (state.hero ? 'has-image' : '') + '">' +
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
-    '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
+    '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample || state.caseId ? 'Demo visit' : state.done ? 'Saved' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
     '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '') + '</div></div></section>' +
     (recording ? voiceControls() : '') +
+    stepsStrip(ctx) +
     pipelinePanel() + changeBanner() +
     (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
@@ -353,7 +372,7 @@ function voiceControls() {
     '</p></div>' + (queuedQuestion || speakingQuestion
     ? action('cancel-question', 'Cancel question', 'x', 'outline')
     : question ? action('next-question', canWait ? 'Ask at next pause' : 'Ask question', 'volume-2', 'outline') : '') +
-    '<div class="live-join">' + action('connect-live', 'Join with WebRTC', 'headphones', 'outline') +
+    '<div class="live-join">' + action('connect-live', 'Turn on voice assistant', 'headphones', 'outline') +
     '<small class="muted">' + (boot.realtime.available ? 'Streams microphone audio to OpenAI. API usage is billed.' : 'Optional OpenAI live voice. Configure a server API key to connect.') + '</small></div></section>'
 }
 
@@ -406,7 +425,7 @@ function checklist() {
   const proof = item => {
     const first = item.evidence.find(source => !source.superseded)
     if (!first || item.type === 'Signature') return ''
-    const from = first.kind === 'photo' ? 'Photo' + (first.ai ? ' (read by the model)' : '') : first.kind === 'transcript' ? (first.label.includes('Email') ? 'Email' : 'Conversation') + (first.quote ? ' · “' + first.quote.slice(0, 54) + (first.quote.length > 54 ? '…' : '') + '”' : '')
+    const from = first.kind === 'photo' ? 'Photo' + (first.ai ? ' (read by the model)' : '') : first.kind === 'transcript' ? (first.label.includes('Email') ? 'Email' : first.label.includes('Customer self-check') ? 'Customer said' : 'Conversation') + (first.quote ? ' · “' + first.quote.slice(0, 54) + (first.quote.length > 54 ? '…' : '') + '”' : '')
       : first.kind === 'manual' ? 'Consultant' : first.kind === 'opendata' ? 'Monument register' : first.kind === 'map' ? 'Building map' : 'Rule'
     const more = item.evidence.filter(source => !source.superseded).length - 1
     const sure = item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? ' · ' + Math.round(item.confidence * 100) + '%' : ''
@@ -1299,9 +1318,11 @@ document.addEventListener('click', async event => {
   if (!button || button.disabled || !boot) return
   const { action: kind, id, role: photoRole } = button.dataset
   if (kind === 'spatial') tellParent('space')
+  if (await homeAction(kind, button, ctx) || await customerAction(kind, button, ctx)) return
   if (kind === 'close') dialog.close()
   if (kind === 'new') {
     if (recording || busy) return notify('Finish the current capture first.')
+    return void homeAction('new-customer', button, ctx)
     modal('New site visit', '<form id="new-form"><p class="muted">This replaces the visit currently stored on this device.</p><label class="field">Visit name<input name="name" placeholder="e.g. Weber residence" required></label><label class="field">Location<input name="place" placeholder="e.g. Munich, Germany"></label><div class="dialog-actions"><button class="btn primary">Create visit</button>' + action('reset-demo','Load demo',null,'outline') + '</div></form>' +
       '<div class="test-visits"><h3>Run a complete test visit</h3><p class="muted">A real Reonic conversation with our photo picks. Photos and transcript go through the whole pipeline' + (boot.connected ? ' with the model.' : ' with the local rules and photo labels.') + '</p><div class="dialog-actions">' +
       [['1','Heat pump and PV'],['2','PV, battery and heat pump'],['3','Oil heating to heat pump']].map(([number, label]) => action('load-case', 'Visit ' + number + ' · ' + label, 'play', 'outline', 'data-id="' + number + '"')).join('') + '</div></div>')
@@ -1510,6 +1531,7 @@ document.addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.target
   const data = new FormData(form)
+  if (homeSubmit(form, data, ctx) || customerSubmit(form, data, ctx)) return
   if (form.id === 'new-form') {
     state = { ...blank(), name: data.get('name').trim() || 'New site visit', place: data.get('place').trim() || 'Location pending' }
     pipeline = null
@@ -1650,7 +1672,7 @@ window.addEventListener('hashchange', () => {
     $('#priorities')?.scrollIntoView({ block: 'start' })
     return
   }
-  if (tabs.some(tab => tab[0] === target)) showView(target)
+  if (knownView(target)) showView(target)
 })
 
 try {
@@ -1660,10 +1682,13 @@ try {
     document.body.classList.add('embedded-visit')
     tellParent('ready')
   }
+  // People land on their customer list. A link straight to a page (#checklist) still opens that page.
+  if (!embeddedVisit && !location.hash) view = 'home'
   state.recordings ||= []
   if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
   render()
   if (view === 'evaluation') loadEvaluation()
+  if (view === 'home') refreshRecords(ctx)
 } catch (error) {
   main.textContent = 'Could not load the visit. ' + error.message
   main.setAttribute('aria-busy','false')

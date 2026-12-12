@@ -41,7 +41,7 @@ test('judge flow: answered queue, unreadable meter, retake, evidence and shared 
   await visit.getByRole('button',{name:'Start recording',exact:true}).click()
   await movie.add(12, 'Record with consent', [['Consultant', 'Before we begin, is everyone happy for me to record the visit so our planner has the right details?'], ['Homeowner', 'Yes, that’s fine.']])
   await visit.getByRole('button',{name:'Everyone agrees. Start recording'}).click()
-  await visit.getByRole('button',{name:'Join with WebRTC'}).click()
+  await visit.getByRole('button',{name:'Turn on voice assistant'}).click()
   await visit.getByRole('button',{name:'Connect live voice'}).click()
   const frame = page.frames().find(frame => frame.url().includes('embedded=1'))
   const emit = event => frame.evaluate(event => window.__realtime.emit(event),event)
