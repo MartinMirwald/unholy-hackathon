@@ -346,3 +346,9 @@ body.embedded-visit .workspace { margin: 0; width: 100%; padding-bottom: 0; }
 .embedded-tabs { display: flex; gap: 14px; font-size: 13px; }
 .embedded-tabs a { color: #2864f5; white-space: nowrap; }
 body.embedded-visit .desktop-crumb, body.embedded-visit .mobile-brand { display: none; }
+
+/* Where an answer comes from, visible without opening the row */
+.check-item summary em.proof { font-style: normal; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; line-height: 1.35; }
+.check-item summary em.proof .icon { width: 13px; height: 13px; flex: none; opacity: .75; }
+.check-item summary em.proof span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.open-data-result .attribution { display: block; margin-top: 6px; font-size: 11px; opacity: .75; }

@@ -184,7 +184,7 @@ function showView(target) {
 
 function top() {
   const items = mobile => tabs.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (mobile ? short : label) + '</span></a>').join('')
-  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace"><a href="/survey" class="nav-link">' + icon('box') + '<span>Spatial survey ↗</span></a>' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
+  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace">' + items(false) + '<a href="/survey" class="nav-link">' + icon('box') + '<span>Spatial survey ↗</span></a></nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
   $('.mobile-nav').innerHTML = items(true)
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
@@ -249,7 +249,7 @@ function overview() {
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
-    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '<a class="btn hero-secondary" href="/survey" target="_blank" rel="noopener">Spatial survey ↗</a>') + '</div></div></section>' +
+    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '') + '</div></div></section>' +
     (recording ? voiceControls() : '') +
     pipelinePanel() + changeBanner() +
     (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
@@ -394,15 +394,25 @@ function checklist() {
   const status = { filled: 'green', missing: 'neutral', conflict: 'red', 'needs human': 'amber' }
   const fillable = result.items.filter(item => item.type !== 'Signature')
   const count = name => fillable.filter(item => item.status === name).length
-  const filters = [['all', 'All', fillable.length], ['review', 'Needs review', count('conflict') + count('needs human')], ['missing', 'Missing', count('missing')], ['filled', 'Filled', count('filled')]]
+  if (filter === 'conflict' && !count('conflict')) filter = 'all' // the last conflict was settled
+  const filters = [['all', 'All', fillable.length], ...(count('conflict') ? [['conflict', 'Conflicts', count('conflict')]] : []), ['review', 'Needs review', count('conflict') + count('needs human')], ['missing', 'Missing', count('missing')], ['filled', 'Filled', count('filled')]]
   const sections = new Map()
   for (const item of result.items) {
     if (filter === 'review' && !['conflict', 'needs human'].includes(item.status) || filter !== 'all' && item.type === 'Signature') continue
-    if (filter === 'missing' && item.status !== 'missing' || filter === 'filled' && item.status !== 'filled') continue
+    if (filter === 'missing' && item.status !== 'missing' || filter === 'filled' && item.status !== 'filled' || filter === 'conflict' && item.status !== 'conflict') continue
     const name = item.block + ' · ' + item.section
     sections.set(name, [...(sections.get(name) || []), item])
   }
   const answer = item => item.values.join(', ') || (item.type === 'Signature' ? 'Left empty: a person signs' : item.mentioned ? 'Photo mentioned, not uploaded' : 'No answer yet')
+  const proof = item => {
+    const first = item.evidence.find(source => !source.superseded)
+    if (!first || item.type === 'Signature') return ''
+    const from = first.kind === 'photo' ? 'Photo' + (first.ai ? ' (read by the model)' : '') : first.kind === 'transcript' ? (first.label.includes('Email') ? 'Email' : 'Conversation') + (first.quote ? ' · “' + first.quote.slice(0, 54) + (first.quote.length > 54 ? '…' : '') + '”' : '')
+      : first.kind === 'manual' ? 'Consultant' : first.kind === 'opendata' ? 'Monument register' : 'Rule'
+    const more = item.evidence.filter(source => !source.superseded).length - 1
+    const sure = item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? ' · ' + Math.round(item.confidence * 100) + '%' : ''
+    return '<em class="proof">' + icon(first.kind === 'photo' ? 'camera' : first.kind === 'manual' ? 'pencil' : 'message-circle') + '<span>' + escape(from + (more > 0 ? ' +' + more : '') + sure) + '</span></em>'
+  }
   const body = item => {
     const openConflict = item.status === 'conflict' && item.options?.length > 1
     return '<div class="check-body">' +
@@ -410,7 +420,7 @@ function checklist() {
       (openConflict ? '<div class="resolve"><b>Which one is right?</b>' + item.options.map((option, index) => '<button type="button" class="btn outline" data-action="resolve" data-id="' + item.id + '" data-option="' + index + '">' + icon('check') + '<span>' + escape(option.values.join(', ')) + '<small>' + escape(option.evidence.label) + '</small></span></button>').join('') + '</div>' : '') +
       (item.suggestion ? '<div class="resolve"><b>The evidence says “' + escape(item.suggestion.values.join(', ')) + '”</b><small>' + escape(item.suggestion.evidence?.label || '') + '. Your correction stays until you change it.</small>' +
         action('reset-edit', 'Use the evidence', 'rotate-ccw', 'outline', 'data-id="' + item.id + '"') + '</div>' : '') +
-      item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' ? '<p class="muted">Confidence: ' + Math.round(item.confidence * 100) + '%</p>' : '') +
+      item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? '<p class="muted">Confidence: ' + Math.round(item.confidence * 100) + '%</p>' : '') +
       (item.type === 'Signature' ? '' : item.type === 'Image' ? action('photo', 'Add photo', 'camera', 'outline', 'data-slot="' + item.id + '"') + action('import-photos', 'Import from library', 'images', 'outline', 'data-slot="' + item.id + '"')
         : '<div class="dialog-actions">' + action('edit', 'Correct answer', 'pencil', 'outline', 'data-id="' + item.id + '"') +
           (item.status === 'needs human' && item.values.length && !state.edits[item.id] ? action('accept', 'Confirm answer', 'check', 'primary', 'data-id="' + item.id + '"') : '') + '</div>') + '</div>'
@@ -420,7 +430,7 @@ function checklist() {
     changeBanner() +
     '<div class="segmented" aria-label="Checklist filter">' + filters.map(([id, label, total]) => action('filter-' + id, label + ' <i>' + total + '</i>', null, filter === id ? 'selected' : '')).join('') + '</div>' +
     '<div class="checklist">' + ([...sections].map(([name,items]) => '<section class="panel"><div class="check-heading"><h2>' + escape(name) + '</h2><span>' + items.length + ' field' + (items.length === 1 ? '' : 's') + '</span></div>' +
-    items.map(item => '<details class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(item.title) + '</b><small>' + escape(answer(item)) + '</small></span>' +
+    items.map(item => '<details class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(item.title) + '</b><small>' + escape(answer(item)) + '</small>' + proof(item) + '</span>' +
       (changed.has(item.id) ? '<span class="pill blue">updated</span>' : '') + '<span class="pill ' + status[item.status] + '">' + item.status + '</span>' + icon('chevron-down') + '</summary>' + body(item) + '</details>').join('') + '</section>').join('') ||
       '<p class="empty">No fields in this view.</p>') + '</div>'
 }
@@ -1578,7 +1588,9 @@ document.addEventListener('submit', async event => {
     const lines = data.get('message').split(/(?<=[.!?])\s+|\r?\n/).map(text => text.trim()).filter(Boolean)
     const from = data.get('from').trim() || 'Homeowner'
     await analyzeTranscript([...state.segments, ...lines.map(text => ({ timeSeconds: null, speaker: from, text, reference: 'Email' }))])
-    notify('Message added as a source.')
+    const conflicts = result.items.filter(item => item.status === 'conflict').length
+    notify(conflicts ? 'Message added. ' + conflicts + ' answer' + (conflicts === 1 ? '' : 's') + ' now disagree' + (conflicts === 1 ? 's' : '') + ' with another source.' : 'Message added as a source.')
+    if (conflicts) { filter = 'conflict'; navigate('checklist') }
   }
 })
 
@@ -1612,7 +1624,8 @@ $('#transcript-input').addEventListener('change', async event => {
   if (!file || busy || recording) return
   try {
     const raw = await file.text()
-    const segments = /\.json$/i.test(file.name) ? JSON.parse(raw).segments : parseTranscript(raw)
+    let segments
+    try { segments = /\.json$/i.test(file.name) ? JSON.parse(raw).segments : parseTranscript(raw) } catch { throw new Error('This file is not valid JSON. Choose a Reonic transcript JSON or a plain text file.') }
     if (!Array.isArray(segments) || !segments.every(segment => typeof segment?.text === 'string' && typeof segment?.speaker === 'string')) throw new Error('Choose a Reonic transcript JSON or a plain text file.')
     dialog.close()
     await analyzeTranscript(segments)

@@ -60,8 +60,9 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
   await page.getByRole('button', { name: 'Add email or message' }).click()
   await page.getByLabel('Message').fill('In 2-3 months would suit us after all.')
   await page.getByRole('button', { name: 'Add and analyze' }).click()
+  // A new source that contradicts an answer takes the consultant straight to the conflict.
   await expect(page.locator('.change-banner')).toContainText('1 checklist field updated')
-  await page.locator('.change-banner a').click()
+  await expect(page.getByRole('button', { name: /Conflicts/ })).toBeVisible()
   await expect(timeline.locator('summary .pill').last()).toHaveText('conflict')
   await expect(timeline.locator('summary .pill.blue')).toHaveText('updated')
   await expect(timeline.locator('.note')).toContainText('Sources disagree')
