@@ -450,7 +450,7 @@ function matches(item, expected) {
   return expected.contains.every(part => values.some(v => compact(v).includes(compact(part))))
 }
 
-function scoreCases(fields, cases) {
+export function scoreCases(fields, cases) {
   const checks = cases.flatMap(visit => {
     const { items, actions } = review(fields, visit)
     const ids = new Set(actions.map(action => action.id))

@@ -94,6 +94,7 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 - **Photo labels** in `public/photo-labels.mjs`: our hand-written labels for the 48 challenge photos. Offline, an uploaded challenge photo with its original file name uses these labels instead of the vision model.
 - **Real case**: Reonic transcript 1 with our photo picks and hand-checked answers (`reonicCases`), scored as its own suite. Offline it only shows what the local rules can do; run `npm run evaluate -- --model` for the model.
 - **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST` to trace every model call (photos included).
+- **Synthetic cases** in `public/synthetic-cases.mjs`: invented German and English transcripts (marked `synthetic: true`) paired with our labelled challenge photos, scored as their own suite by `npm run evaluate`; they are not real visits. See `docs/EVAL_DATA_WANTED.md` for the real data we still need.
 - **Tests**: `npm test` (all files in `tests/`).
 
 OpenAI setup references are available in the [quickstart](https://developers.openai.com/api/docs/quickstart), the [vision guide](https://developers.openai.com/api/docs/guides/images-vision), and the [transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).

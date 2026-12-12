@@ -9,6 +9,7 @@ import AdmZip from 'adm-zip'
 import { caseVisit, demo, guide, reonicCases, runSuite, simulatedVisits } from './public/visit.mjs'
 import { finishPhotoReview, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, planPhotoReview } from './public/photo-review.mjs'
 import { traceGeneration } from './langfuse.mjs'
+import { withSyntheticSuite } from './public/synthetic-cases.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 try { process.loadEnvFile(join(root, '.env')) } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -332,7 +333,7 @@ const server = createServer(async (request, response) => {
     if (request.method === 'GET' && /^\/api\/transcript\/[123]$/.test(path)) {
       return send(response, archive('transcript-' + path.at(-1) + '.json'))
     }
-    if (request.method === 'GET' && path === '/api/evaluation') return send(response, await runSuite(fields, undefined, undefined, undefined, realCases()))
+    if (request.method === 'GET' && path === '/api/evaluation') return send(response, withSyntheticSuite(await runSuite(fields, undefined, undefined, undefined, realCases()), fields))
     if (request.method === 'POST') {
       if (path === '/api/realtime/session') {
         const offer = JSON.parse((await readBody(request, 65_536)).toString('utf8'))
@@ -377,7 +378,7 @@ const server = createServer(async (request, response) => {
 })
 
 if (process.argv.includes('--evaluate')) {
-  console.log(JSON.stringify(await (process.argv.includes('--model') ? modelSuite() : runSuite(fields, undefined, undefined, undefined, realCases())), null, 2))
+  console.log(JSON.stringify(await (process.argv.includes('--model') ? modelSuite() : withSyntheticSuite(await runSuite(fields, undefined, undefined, undefined, realCases()), fields)), null, 2))
 } else {
   const port = Number(process.env.PORT || 4173)
   server.listen(port, process.env.BIND_HOST || '127.0.0.1', () => console.log('Site Visit Copilot at http://localhost:' + port))
