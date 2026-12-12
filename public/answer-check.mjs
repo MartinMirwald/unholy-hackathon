@@ -348,7 +348,7 @@ const REASONS = {
   no_content: () => 'The customer has not given this answer: their words hold no answer to this question. Ask again.',
   negate: () => 'The customer has not given this answer: a bare "no" does not answer this question. Ask again.',
   denied: () => 'The customer said no to your read-back. Nothing is filed. Ask the item again.',
-  confirm: values => 'Not filed yet. Read the answer back in one short sentence (for example "So that is ' + values.join(', ') + ', right?") and wait. Only when they clearly say yes, call record_answer again with their confirming words as quote and confidence high.',
+  confirm: values => 'Not filed yet. Read the answer back in one short sentence, exactly like "You said ' + values.join(', ') + ', is that right?", and wait. The screen shows Yes and No buttons too. Only when they clearly say yes, call record_answer again with their confirming words as quote and confidence high. If they say no, ask the item again.',
 }
 const reasonFor = read => read.reason === 'negated' ? 'mismatch' : REASONS[read.reason] ? read.reason : REASONS[read.intent] ? read.intent : 'filler'
 
@@ -413,7 +413,9 @@ export function checkAnswer({ item, values, quote, confidence, transcripts = [],
   }
   if (read.intent === 'answer' || read.intent === 'confirm') {
     if (item.options?.length && !(filed.every(value => read.values.includes(value)) && read.values.every(value => filed.includes(value)))) return fail('mismatch')
-    if (read.intent === 'answer' && String(confidence ?? '').toLowerCase() === 'high') return { ok: true, ...result }
+    // The rule of the voice call: only an exact answer (an option named in full, a clear yes or no, an exact number),
+    // said without "I think" or "about" and given with high confidence, is filed at once. Everything else is read back.
+    if (read.intent === 'answer' && String(confidence ?? '').toLowerCase() === 'high' && exactVoiceAnswer(item, isYesNo(item) ? turn : said, filed) && !polarity(turn).hedge) return { ok: true, ...result }
     return { ...fail('confirm', filed), ...result }
   }
   const code = reasonFor(read)
@@ -432,6 +434,50 @@ export function recentWords(messages, { since = 0, used = {}, itemId } = {}) {
       const taken = uses.filter(use => use.item !== itemId).flatMap(use => use.positions || [])
       return { text: String(message.text), segment: message.segment, taken }
     }).filter(({ text, taken }) => taken.length < words(text).length)
+}
+
+/**
+ * A voice answer that may be filed without a read-back: an option named in full (or a clear yes or no to a yes/no
+ * question), or, for an open question, an exact number. Anything interpreted is read back first. Typed answers do not use this.
+ */
+export function exactVoiceAnswer(item, text, values = []) {
+  const read = readReply(item, text)
+  const list = (Array.isArray(values) ? values : []).map(String).filter(Boolean)
+  if (read.intent !== 'answer' || !list.length || polarity(text).hedge) return false
+  if (!item?.options?.length) return list.every(value => /^\d+(\.\d+)?$/.test(normalize(value)) && words(text).includes(normalize(value)))
+  return list.every(value => read.values.includes(value)) && read.values.every(value => list.includes(value))
+}
+
+// ---- The voice call: is a transcript real speech of the homeowner at all? ----
+// Server turn detection for the homeowner's call. A higher threshold and a longer silence so room noise and slow speakers
+// do not start or end a turn early. The app, not the server, decides whether a turn is answered (create_response false),
+// and noise never cuts the assistant off (interrupt_response false): the app does that once real words were heard.
+export const VOICE_TURN = { type: 'server_vad', threshold: .6, prefix_padding_ms: 600, silence_duration_ms: 1000, create_response: false, interrupt_response: false }
+/** Shorter speech than this is a click, a cough or a breath, not an answer. The server has no such setting, so the app checks it. */
+export const MIN_SPEECH_MS = 300
+/** Speech that starts this soon after the assistant's voice stopped is most likely the tail of its own voice. */
+export const ECHO_COOLDOWN_MS = 600
+// What speech recognition writes for silence or noise. Whole transcripts only, after normalize().
+const PHANTOM_EXACT = new Set(['you', 'bye', 'bye bye', 'thank you', 'thank you very much', 'thanks for watching', 'thank you for watching', 'vielen dank', 'danke fürs zuschauen',
+  'vielen dank fürs zuschauen', 'tschüss', 'untertitel', 'the end', 'music', 'musik', 'applause', 'applaus', 'silence', 'stille'].map(normalize))
+const PHANTOM_PART = /untertitel|subtitles? by|amara ?org|for watching|fürs zuschauen|für ihre aufmerksamkeit|please subscribe|abonnier|copyright|www\s/
+
+/**
+ * Why a final transcript of the call must be ignored, or null when it is real speech.
+ * speech: a speech start was seen for this turn (or the homeowner tapped to talk). durationMs: how long the speech lasted,
+ * when known. sinceAssistantMs: how long after the assistant's voice stopped the speech started, when known.
+ * assistant: the assistant's last sentence, to catch its own voice heard back.
+ */
+export function phantomReason(text, { speech = false, durationMs = null, sinceAssistantMs = null, assistant = '' } = {}) {
+  if (!speech) return 'no_speech'
+  const value = normalize(text)
+  // Fewer than two letters is a click or a breath; a single digit ("8") is a real answer.
+  if (value.replace(/[^\p{L}\p{N}]/gu, '').length < 2 && !/\d/.test(value)) return 'short'
+  if (PHANTOM_EXACT.has(value) || PHANTOM_PART.test(value)) return 'hallucination'
+  if (Number.isFinite(durationMs) && durationMs < MIN_SPEECH_MS) return 'too_short'
+  if (Number.isFinite(sinceAssistantMs) && sinceAssistantMs >= 0 && sinceAssistantMs < ECHO_COOLDOWN_MS) return 'cooldown'
+  if (assistant && words(text).length >= 2 && cover(text, assistant).share >= .8) return 'echo'
+  return null
 }
 
 /** A short note for the model after repeated failed attempts on the same item. */

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, signOut, startDemoCheckIn, startOwnCheckIn, startVisit } from './helpers.mjs'
+import { signIn, signOut, startDemoCheckIn, startOwnCheckIn, startVisit, passTalk, markCostly } from './helpers.mjs'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -30,13 +30,17 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.getByRole('button', { name: /Record now/ })).toBeVisible()
   // The experimental voice panel and its wording are not part of the guided visit.
   await expect(page.getByText(/next pause|WebRTC/)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await passTalk(page)
   await expect(page.getByRole('heading', { name: 'The photos' })).toBeVisible()
   await expect(page.locator('.guide-photo')).toHaveCount(6)
   await page.getByRole('button', { name: /Continue to review/ }).click()
   await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Worth asking before you leave' })).toBeVisible()
   await expect(page.locator('.guide-ask li').first()).toContainText(/Ask|Confirm|disagree/)
+  // Finish waits for the costly photos: one sentence, and each photo can be marked here.
+  await expect(page.getByRole('button', { name: 'Finish visit' })).toHaveCount(0)
+  await expect(page.locator('.talk-gate')).toContainText('costly items are still open')
+  await markCostly(page)
   await page.getByRole('button', { name: 'Finish visit' }).click()
   // The record: whose it is, one calm line, a summary, and one tab bar as the only way around.
   await expect(page.locator('.record-who')).toContainText('Weber')
@@ -180,6 +184,7 @@ test('customer call: the voice model leads, answers are checked against the opti
   await emit({ type: 'response.output_audio_transcript.done', transcript: 'Hi! Would you like the system to manage your energy automatically?' })
   // The model files an answer before the transcript of the sentence arrives.
   await emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_1', arguments: JSON.stringify({ item_id: smart.id, values: ['Yes'], quote: 'yes that sounds good', confidence: 'high' }) })
+  await emit({ type: 'input_audio_buffer.speech_started' })
   await emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Yes, that sounds good.' })
   // An option that does not exist is refused, so the model has to ask again.
   await emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_2', arguments: JSON.stringify({ item_id: size.id, values: ['Huge'], quote: 'huge', confidence: 'high' }) })

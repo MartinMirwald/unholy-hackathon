@@ -111,7 +111,8 @@ test('voice call: only answers the homeowner said are filed, the heard words are
   await page.route('**/api/realtime/session/*/end', route => route.fulfill({ json: { closed: true } }))
   const emit = event => page.evaluate(event => window.__realtime.emit(event), event)
   const outputs = async () => (await page.evaluate(() => window.__realtime.sent)).filter(event => event.type === 'conversation.item.create' && event.item.type === 'function_call_output').map(event => JSON.parse(event.item.output))
-  const said = text => emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: text })
+  // A transcript counts only after a speech start of the same turn (real server VAD sends both).
+  const said = async text => { await emit({ type: 'input_audio_buffer.speech_started' }); await emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: text }) }
   let calls = 0
   const record = (item, values, quote, confidence = 'high') => emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'call_' + ++calls, arguments: JSON.stringify({ item_id: item.id, values, quote, confidence }) })
   await startCheckIn(page)
@@ -202,7 +203,7 @@ test('a German call asks the model for German, with German wording next to the o
   expect(Object.keys(smart)).toEqual(['id', 'title'])
   await page.evaluate(() => window.__realtime.emit({ type: 'session.created' }))
   await expect(page.locator('.customer-live')).toContainText('Im Gespräch')
-  await page.evaluate(() => window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Ja, gerne.' }))
+  await page.evaluate(() => { window.__realtime.emit({ type: 'input_audio_buffer.speech_started' }); window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Ja, gerne.' }) })
   await page.evaluate(id => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'c1', arguments: JSON.stringify({ item_id: id, values: ['Ja'], quote: 'ja gerne', confidence: 'high' }) }), smart.id)
   await expect(page.locator('.customer-count')).toContainText('1 von')
   await expect(page.locator('.customer-heard')).toContainText('Ja, gerne.')
@@ -242,7 +243,7 @@ test('with a model connected, the homeowner\'s words still decide; a read-back i
   await expect.poll(() => offer?.mode).toBe('customer')
   await page.evaluate(() => window.__realtime.emit({ type: 'session.created' }))
   const size = offer.agenda.find(item => /Desired system size/.test(item.title))
-  await page.evaluate(() => window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Yes.' }))
+  await page.evaluate(() => { window.__realtime.emit({ type: 'input_audio_buffer.speech_started' }); window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Yes.' }) })
   await page.evaluate(id => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'c1', arguments: JSON.stringify({ item_id: id, values: ['7-10 kWp'], quote: 'yes', confidence: 'high' }) }), size.id)
   // The same tool call delivered twice is answered once.
   await page.evaluate(id => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: 'c1', arguments: JSON.stringify({ item_id: id, values: ['7-10 kWp'], quote: 'yes', confidence: 'high' }) }), size.id)
@@ -254,7 +255,7 @@ test('with a model connected, the homeowner\'s words still decide; a read-back i
   const creates = () => page.evaluate(() => window.__realtime.sent.filter(event => event.type === 'response.create').length)
   const before = await creates()
   for (const id of ['c2', 'c3']) await page.evaluate(([callId, item]) => window.__realtime.emit({ type: 'response.function_call_arguments.done', name: 'record_answer', call_id: callId, arguments: JSON.stringify({ item_id: item, values: ['5-7 kWp'], quote: 'five to seven kWp', confidence: 'high' }) }), [id, size.id])
-  await page.evaluate(() => window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Five to seven kWp.' }))
+  await page.evaluate(() => { window.__realtime.emit({ type: 'input_audio_buffer.speech_started' }); window.__realtime.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Five to seven kWp.' }) })
   const late = await page.evaluate(() => window.__realtime.sent.filter(event => event.type === 'conversation.item.create' && event.item.type === 'function_call_output').map(event => [event.item.call_id, JSON.parse(event.item.output)]))
   expect(late.map(([id]) => id)).toEqual(['c1', 'c2', 'c3'])
   expect(late[1][1].error).toMatch(/Replaced by a newer record_answer/)

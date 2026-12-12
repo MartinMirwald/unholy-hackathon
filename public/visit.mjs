@@ -612,6 +612,10 @@ export function exportChecklist(result, meta = {}) {
       file: image.file || image.name, for_slot: image.verdict?.slot || null, suggested_slot: image.verdict?.suggested || null,
       shows: image.verdict?.subject || null, reason: image.verdict?.message?.en || null, confidence: image.verdict?.confidence ?? null })),
     flags: result.actions.map(action => ({ id: action.id, level: action.level || 'medium', text: action.title.en + ': ' + action.description.en, for: action.when === 'now' ? 'consultant' : 'planner', ...(action.cost ? { quoted_cost_eur: action.cost } : {}) })),
+    // The guided Talk step: questions the consultant marked (the customer will send it, not applicable), and the follow-ups.
+    ...(meta.marks && Object.keys(meta.marks).length ? { marked: Object.entries(meta.marks).map(([key, mark]) => ({ question: key.replace(/^fu:/, 'follow-up: '), mark: mark === 'na' ? 'not applicable' : 'customer will send' })) } : {}),
+    ...(meta.segments ? { follow_ups: followUps(meta.segments, { result, answers: meta.followUpAnswers || {}, marks: meta.marks || {}, model: meta.extracted?.followUps }).map(item => ({
+      id: item.id, tier: item.tier, question: item.question.en, reason: item.reason.en, heard: item.quote, segment: item.index, state: item.state, ...(item.answer ? { answer: item.answer } : {}), source: item.source })) } : {}),
   }
 }
 
@@ -634,6 +638,243 @@ export function visitQuestions(result, { photos, segments, language, asked, incl
   ]
   return questions.filter(([id, field, eligible]) => eligible && missing(field) && (includeAsked || !asked.has(id)))
     .map(([id, field, , en, de]) => ({ id, field, text: language === 'de' ? de : en }))
+}
+
+// ---- The guided Talk step: what to ask, how costly it is to miss, and what to ask next. ----
+// Questions come from two places, both deterministic and offline:
+//   1. the checklist itself (flattenChecklist): every Radio, Checkbox, Freetext and Image field, grouped by title,
+//      with a tier (1 costly if missed, 2 important, 3 nice to have), the reason and the exact question in plain words;
+//   2. follow-up rules on what was said (followUps): a topic heard in the conversation proposes the question a
+//      senior consultant would ask next (old meter cabinet, roof material, heat pump outdoor unit, wallbox, battery…).
+// A model, when configured, may add follow-ups through the transcript extraction (extracted.followUps); the rules alone work offline.
+
+/** Tier names, used by the UI through t('talk.tier' + n). */
+export const TIERS = [1, 2, 3]
+
+// Checklist fields of the Reonic example, by title: [tier, scope, question EN, question DE, why EN, why DE].
+// scope: the field matters only when that topic is part of the visit (heatPump); outside it the tier drops to 3.
+// Any other checklist works too: an unknown field is tier 3 and its title is the question.
+const FIELD_GUIDE = {
+  'Meter cabinet replacement': [1, null, 'Can I see the meter cabinet with the door open? Is there free space for a new meter, and how old is it?', 'Kann ich den Zählerschrank offen sehen? Ist Platz für einen neuen Zähler, und wie alt ist er?', 'A new cabinet costs thousands of euros. It is the most expensive surprise on installation day.', 'Ein neuer Zählerschrank kostet mehrere tausend Euro. Er ist die teuerste Überraschung am Montagetag.'],
+  'Is the building listed (heritage protection)?': [1, null, 'Is the building listed, or part of a protected ensemble?', 'Steht das Gebäude unter Denkmalschutz oder in einem geschützten Ensemble?', 'Solar on a listed building needs a permit first. Finding out later stops the project.', 'PV auf einem Denkmal braucht vorher eine Erlaubnis. Wer das spät erfährt, stoppt das Projekt.'],
+  'Can scaffolding be put up?': [1, null, 'Is there room for scaffolding along the eaves? Is it your ground or the public pavement?', 'Ist entlang der Traufe Platz für ein Gerüst? Ist das Ihr Grundstück oder der Gehweg?', 'Without space for a scaffold you need a lift or a permit. Both cost extra and delay the installation.', 'Ohne Platz für ein Gerüst braucht es eine Hebebühne oder eine Genehmigung. Beides kostet extra und verzögert die Montage.'],
+  'Tile type': [1, null, 'Which roof tiles are these? Is there a spare tile I can look at?', 'Welche Dachziegel sind das? Gibt es einen Ersatzziegel, den ich ansehen kann?', 'The tile decides the roof hooks and their price. A wrong guess means the wrong parts on installation day.', 'Der Ziegel bestimmt die Dachhaken und ihren Preis. Falsch geschätzt heißt falsche Teile am Montagetag.'],
+  'How is hot water supplied?': [1, 'heatPump', 'Is your hot water from a storage tank or from an instantaneous water heater?', 'Kommt Ihr Warmwasser aus einem Speicher oder aus einem Durchlauferhitzer?', 'Without a tank a heat pump needs a new one. That is space and cost in the offer.', 'Ohne Speicher braucht eine Wärmepumpe einen neuen. Das kostet Platz und Geld im Angebot.'],
+  "How far is the heat pump's location from neighbouring buildings?": [1, 'heatPump', 'Where would the outdoor unit stand, and how far is that from the nearest neighbouring building?', 'Wo würde das Außengerät stehen, und wie weit ist es bis zum nächsten Nachbargebäude?', 'Under 5 m the noise limits can rule the spot out.', 'Unter 5 m können die Schallgrenzwerte den Standort ausschließen.'],
+  "What are the dimensions of the narrowest and lowest passage on the way to the room where the new heat pump's indoor unit will stand?": [1, 'heatPump', 'On the way to the boiler room, how wide is the narrowest door and how high is the lowest point, in cm?', 'Wie breit ist auf dem Weg zum Heizraum die engste Tür und wie hoch die niedrigste Stelle, in cm?', 'If the indoor unit or the tank does not fit through, the installation fails on the day.', 'Passen Inneneinheit oder Speicher nicht durch, scheitert die Montage am Tag selbst.'],
+  'Photos of the meter cabinet': [1, null, 'Take a photo of the whole meter cabinet with the door open.', 'Fotografieren Sie den ganzen Zählerschrank mit offener Tür.', 'The planner decides on a new cabinet from this photo. Without it, someone comes back.', 'Die Planung entscheidet anhand dieses Fotos über einen neuen Zählerschrank. Ohne Foto muss jemand wiederkommen.'],
+  'Photo of the service connection box': [1, null, 'Take a photo of the service connection box with its rating label. Do not open sealed covers.', 'Fotografieren Sie den Hausanschlusskasten mit seinem Typenschild. Plombierte Abdeckungen nicht öffnen.', 'The main fuse decides whether a heat pump and a wallbox fit on the grid connection.', 'Die Hauptsicherung entscheidet, ob Wärmepumpe und Wallbox an den Netzanschluss passen.'],
+  'Photo of meter 1.8.0 (readable meter number and reading)': [1, null, 'Take a photo of the meter with the meter number and the 1.8.0 reading in one frame.', 'Fotografieren Sie den Zähler mit Zählernummer und Zählerstand 1.8.0 in einem Bild.', 'The grid registration needs both. A missing photo delays it by weeks.', 'Die Netzanmeldung braucht beides. Ein fehlendes Foto verzögert sie um Wochen.'],
+  'Roof pitch': [2, null, 'What is the roof pitch in degrees? Is it from the building plan or measured?', 'Wie groß ist die Dachneigung in Grad? Steht sie im Bauplan oder wurde sie gemessen?', 'It decides the mounting system and the yield in the offer.', 'Sie bestimmt das Montagesystem und den Ertrag im Angebot.'],
+  'When should the project be carried out?': [2, null, 'When should the installation be finished: as soon as possible, in 2-3, 4-6 or 6-12 months?', 'Wann soll die Anlage fertig sein: so schnell wie möglich, in 2-3, 4-6 oder 6-12 Monaten?', 'It sets the planning queue and the subsidy deadlines.', 'Er bestimmt die Planung und die Fristen der Förderung.'],
+  'Desired system size in kWp': [2, null, 'How big should the solar system be, in kWp? Or as much as the roof allows?', 'Wie groß soll die PV-Anlage sein, in kWp? Oder so viel, wie aufs Dach passt?', 'It sets the number of modules, the inverter and the price.', 'Sie bestimmt Modulzahl, Wechselrichter und Preis.'],
+  'Ownership': [2, null, 'Do you own the house, and do you live here yourself?', 'Gehört Ihnen das Haus, und wohnen Sie selbst hier?', 'Only the owner can sign the contract. It also changes the subsidy.', 'Nur der Eigentümer kann unterschreiben. Es verändert auch die Förderung.'],
+  'Existing PV system (incl. balcony solar)': [2, null, 'Is there already a solar system here, even a plug-in balcony kit?', 'Gibt es hier schon eine PV-Anlage, auch ein Balkonkraftwerk?', 'Existing systems must be named in the grid registration.', 'Bestehende Anlagen müssen in der Netzanmeldung stehen.'],
+  'Is there a solar thermal system?': [2, null, 'Is there a solar thermal system on the roof, and does it stay?', 'Gibt es eine Solarthermieanlage auf dem Dach, und bleibt sie?', 'Collectors take roof area and tie into the hot water tank.', 'Kollektoren belegen Dachfläche und hängen am Warmwasserspeicher.'],
+  'Meter number': [2, null, 'Can I read the meter number off the meter?', 'Kann ich die Zählernummer am Zähler ablesen?', 'The grid registration needs it. A wrong number delays it.', 'Die Netzanmeldung braucht sie. Eine falsche Nummer verzögert sie.'],
+  'Meters need merging?': [2, null, 'Are there several electricity meters in the house? Should they be merged?', 'Gibt es im Haus mehrere Stromzähler? Sollen sie zusammengelegt werden?', 'A second meter changes the cabinet work and the registration.', 'Ein zweiter Zähler verändert die Arbeit am Zählerschrank und die Anmeldung.'],
+  'Meter change needed?': [2, null, 'Is it still an old meter with a rotating disc?', 'Ist es noch ein alter Zähler mit Drehscheibe?', 'Old meters are swapped when PV or a heat pump is registered.', 'Alte Zähler werden bei der Anmeldung von PV oder Wärmepumpe getauscht.'],
+  'Photos of the roof surfaces': [2, null, 'Take a photo of each roof surface from a safe spot.', 'Fotografieren Sie jede Dachfläche von einem sicheren Standort.', 'The planner lays out the modules from these photos.', 'Die Planung legt die Module anhand dieser Fotos aus.'],
+  'Photo of a roof tile': [2, null, 'Take a close-up of a roof tile with its profile.', 'Fotografieren Sie einen Dachziegel aus der Nähe mit seinem Profil.', 'The profile decides the roof hook.', 'Das Profil bestimmt den Dachhaken.'],
+  'Photos of the current heating system': [2, 'heatPump', 'Take a photo of the current heating system and its nameplate.', 'Fotografieren Sie die jetzige Heizung und ihr Typenschild.', 'The planner sizes the heat pump and plans the removal from it.', 'Die Planung legt danach die Wärmepumpe und den Rückbau aus.'],
+  'Heat pump location outdoors': [2, 'heatPump', 'Take a photo of the spot for the outdoor unit.', 'Fotografieren Sie den Standort für das Außengerät.', 'The planner checks space, distance and the pipe run.', 'Die Planung prüft Platz, Abstand und Leitungsweg.'],
+  'Does the customer want smart energy management?': [3, null, 'Would you like an energy manager that runs the heat pump, battery and car on your own solar power?', 'Möchten Sie ein Energiemanagement, das Wärmepumpe, Speicher und Auto mit Ihrem Solarstrom steuert?', 'It changes the components in the offer.', 'Es verändert die Komponenten im Angebot.'],
+  'Competing offer received?': [3, null, 'Have you already received another offer?', 'Haben Sie schon ein anderes Angebot bekommen?', 'It helps the planner price the offer.', 'Es hilft der Planung beim Preis.'],
+  'Other customer wishes': [3, null, 'Is there anything else we should plan for?', 'Gibt es noch etwas, das wir einplanen sollen?', 'Wishes that are not written down get lost before the offer.', 'Wünsche, die nicht notiert sind, gehen vor dem Angebot verloren.'],
+  'Property type': [3, null, 'Is this a single-family, semi-detached or multi-family house?', 'Ist das ein Einfamilien-, Doppel- oder Mehrfamilienhaus?', 'The grid registration asks for it.', 'Die Netzanmeldung fragt danach.'],
+  "Customer's date of birth": [3, null, 'What is the date of birth of the person whose name is on the electricity contract?', 'Wie ist das Geburtsdatum der Person, auf die der Stromvertrag läuft?', 'The grid registration needs it. A person always confirms it.', 'Die Netzanmeldung braucht es. Eine Person bestätigt es immer.'],
+  'Option for reduced grid fees (§ 14a EnWG)': [3, null, 'Module 1 (a flat discount) or Module 2 (a reduced rate, needs its own meter)?', 'Modul 1 (Pauschale) oder Modul 2 (reduzierter Arbeitspreis, eigener Zähler nötig)?', 'Module 2 needs a second meter in the cabinet.', 'Modul 2 braucht einen zweiten Zähler im Schrank.'],
+  'Connection to the control box': [3, null, 'Should the heat pump connect to the control box digitally (EEBUS) or by relay?', 'Soll die Wärmepumpe digital (EEBUS) oder per Relais an die Steuerbox?', 'It decides the wiring in the cabinet.', 'Es bestimmt die Verdrahtung im Schrank.'],
+  'Details of the existing system (kWp, inverter type, year installed)': [3, null, 'How big is the existing system, which inverter does it have, and from which year is it?', 'Wie groß ist die bestehende Anlage, welcher Wechselrichter, und aus welchem Jahr?', 'The grid operator asks for it.', 'Der Netzbetreiber fragt danach.'],
+  'Meter location': [3, null, 'Where is the meter: basement, hallway or outside?', 'Wo ist der Zähler: Keller, Flur oder außen?', 'The registration asks for it.', 'Die Anmeldung fragt danach.'],
+}
+// Titles that are not questions to the customer.
+const notAsked = /^photo quality check$/i
+
+const spokenText = segments => segments.filter(segment => segment.speaker !== 'Copilot')
+
+/** What the visit is about, from what was said and the photos: only these topics raise their fields to their full tier. */
+export function talkScope(segments = [], photos = []) {
+  const text = spokenText(segments).map(segment => segment.text).join(' ')
+  return {
+    talked: text.trim().length > 0,
+    heatPump: photos.some(photo => photo.role === 'heating' && photo.status !== 'rejected') || /\bheat ?pumps?\b|wärmepumpe/i.test(text),
+  }
+}
+
+const quoteOf = item => item.evidence?.find(source => source.kind === 'transcript' && source.quote)?.quote || null
+
+/**
+ * The checklist as questions, one per field title (a title in two blocks is one question), with its tier and state.
+ * kinds: 'talk' (what a conversation can answer) or 'all' (photos too). marks: { [title]: 'customer' | 'na' }.
+ * state: 'answered' (any field of the title has an answer), 'customer', 'na', or 'open'.
+ */
+export function missedItems(result, { segments = [], photos = [], marks = {}, kinds = 'talk' } = {}) {
+  const scope = talkScope(segments, photos)
+  const groups = new Map()
+  for (const item of result.items) {
+    if (!['Radio', 'Checkbox', 'Freetext', 'Image'].includes(item.type) || notAsked.test(item.title)) continue
+    if (kinds === 'talk' && item.type === 'Image') continue
+    const group = groups.get(item.title) || { key: item.title, title: item.title, type: item.type, items: [] }
+    group.items.push(item)
+    groups.set(item.title, group)
+  }
+  const list = [...groups.values()].map((group, order) => {
+    const entry = FIELD_GUIDE[group.title]
+    const outOfScope = entry?.[1] && scope.talked && !scope[entry[1]]
+    const tier = !entry ? 3 : outOfScope ? 3 : entry[0]
+    const answered = group.items.find(item => item.status !== 'missing')
+    const state = answered ? 'answered' : marks[group.key] || 'open'
+    const fallback = group.type === 'Image' ? bilingual('Take a photo: ' + group.title + '.', 'Foto aufnehmen: ' + group.title + '.') : bilingual(group.title.replace(/\?*$/, '?'), group.title.replace(/\?*$/, '?'))
+    return {
+      key: group.key, title: group.title, type: group.type, ids: group.items.map(item => item.id), field: group.items[0], order, tier,
+      state, question: entry ? bilingual(entry[2], entry[3]) : fallback,
+      why: entry ? bilingual(entry[4], entry[5]) : bilingual('It is part of your checklist.', 'Es steht in Ihrer Checkliste.'),
+      outOfScope: Boolean(outOfScope),
+      answer: answered ? { values: answered.values, quote: quoteOf(answered), manual: answered.evidence?.[0]?.kind === 'manual' } : null,
+    }
+  })
+  return list.sort((a, b) => a.tier - b.tier || a.order - b.order)
+}
+
+// Follow-up rules. A rule fires on the first spoken segment where its cue matches and its topic was mentioned in the
+// same segment or within `window` segments before it. It stays open until `done` is heard from the trigger on, or its
+// checklist field is answered. `not` skips a mention that is negated ("No balcony module either?", "We don't have an electric car").
+const NEG = /\b(no|not|don't|do not|never|nope|without)\b|\bkein\w*|\bnicht\b|\bnein\b/i
+// The clause with the mention is negated, or the next line answers "No".
+const negated = (text, cue, next) => NEG.test(String(text).split(/[.?!;]/).find(part => cue.test(part)) || '') || /^\s*(no|nope|nein)\b/i.test(next || '')
+const FOLLOW_UPS = [
+  { id: 'old-cabinet', tier: 1, window: 8, topic: /meter cabinet|\bcabinet\b|zählerschrank|sicherungskasten/i,
+    cue: /\b(old|older|outdated|ancient|wooden|screw[- ]?in|has to go|replac\w*)\b|\balte[nrs]?\b|veraltet|tausch|holzbrett|schraubsicherung/i,
+    done: [/\b(photo\w*|picture|pictures)\b|\bfoto/i, /\b(room|space|years?|stays|has to go|free)\b|\b(19|20)\d\d\b|platz|jahre|bleibt|\bfrei\b/i],
+    field: 'Meter cabinet replacement',
+    title: bilingual('Old meter cabinet', 'Alter Zählerschrank'),
+    question: bilingual('How old is the meter cabinet, is there free space for a new meter, and can I photograph it with the door open?', 'Wie alt ist der Zählerschrank, ist Platz für einen neuen Zähler, und darf ich ihn mit offener Tür fotografieren?'),
+    reason: bilingual('An old cabinet (wooden board, screw-in fuses, no free space) usually has to be replaced before PV or a heat pump. It is one of the most expensive surprises.', 'Ein alter Schrank (Holzbrett, Schraubsicherungen, kein freier Platz) muss vor PV oder Wärmepumpe meist ersetzt werden. Das ist eine der teuersten Überraschungen.') },
+  { id: 'roof-material', tier: text => /corrugat|fib(re|er) cement|eternit|asbest|wellplatt|faserzement/i.test(text) ? 1 : 2, window: 0,
+    topic: /\broof\b|\bdach|eternit|corrugat|fib(re|er) cement|wellplatt|faserzement/i,
+    cue: /\b(old|corrugated|wavy|sheets?|eternit|asbestos)\b|fib(re|er) cement|wellplatt|faserzement|asbest|\balte[nrs]?\b/i,
+    done: [/\b(tiles?|clay|concrete|slate|metal|fibre cement|fiber cement)\b|ziegel|beton|schiefer|blech/i, /\b(19|20)\d\d\b|\byears?\b|jahre/i],
+    title: bilingual('Roof material and age', 'Dachmaterial und Alter'),
+    question: bilingual('What is the roof covering made of, and when was it laid? Is it fibre cement from before 1993?', 'Woraus ist die Dacheindeckung, und wann wurde sie verlegt? Ist es Faserzement von vor 1993?'),
+    reason: bilingual('Corrugated fibre cement from before 1993 can contain asbestos. Removing it needs a specialist and changes the price and the timeline.', 'Wellfaserzement von vor 1993 kann Asbest enthalten. Der Rückbau braucht eine Fachfirma und verändert Preis und Zeitplan.') },
+  { id: 'heat-pump-outdoor', tier: 1, window: 0, topic: /\bheat ?pumps?\b|wärmepumpe/i, cue: /\bheat ?pumps?\b|wärmepumpe/i,
+    done: [/\b(neighbou?rs?|neighbou?ring)\b[^.?!]{0,80}(\d|\bmetres?\b|\bmeters?\b)|(\d|\bmetres?\b|\bmeters?\b)[^.?!]{0,80}\bneighbou?r|nachbar[^.?!]{0,80}(\d|meter)/i],
+    field: "How far is the heat pump's location from neighbouring buildings?",
+    title: bilingual('Heat pump outdoor unit', 'Außengerät der Wärmepumpe'),
+    question: bilingual('Where would the outdoor unit stand? How far is that from the neighbours\' house and windows, and is noise a concern there?', 'Wo würde das Außengerät stehen? Wie weit ist es bis zum Nachbarhaus und seinen Fenstern, und ist Lärm dort ein Thema?'),
+    reason: bilingual('The outdoor unit makes noise. Under 5 m to the neighbours the noise limits can rule the spot out, and the pipe run changes the price.', 'Das Außengerät ist hörbar. Unter 5 m zum Nachbarn können die Schallgrenzwerte den Standort ausschließen, und der Leitungsweg verändert den Preis.') },
+  { id: 'hot-water-tank', tier: 1, window: 0, topic: /instantaneous|tankless|combi boiler|no (hot water )?tank|durchlauferhitzer|kombitherme|kein(en)? speicher/i,
+    cue: /instantaneous|tankless|combi boiler|no (hot water )?tank|durchlauferhitzer|kombitherme|kein(en)? speicher/i,
+    done: [/\b(space|room|fits|square metres?)\b|platz|passt/i],
+    title: bilingual('Room for a hot water tank', 'Platz für einen Warmwasserspeicher'),
+    question: bilingual('Where could a hot water tank stand? Is there about one square metre of floor and enough height?', 'Wo könnte ein Warmwasserspeicher stehen? Gibt es etwa einen Quadratmeter Fläche und genug Höhe?'),
+    reason: bilingual('A heat pump needs a hot water tank. Without the space for one, the system has to change.', 'Eine Wärmepumpe braucht einen Warmwasserspeicher. Ohne Platz dafür muss das System anders geplant werden.') },
+  { id: 'access', tier: 1, window: 2, topic: /\b(stairs?|doors?|passage|hallway|basement)\b|treppe|\btür|durchgang|keller/i,
+    cue: /\b(narrow|tight|low ceiling|steep|mind your head|watch your head)\b|\beng\b|niedrig|steil|kopf/i,
+    done: [/\d+\s*(cm|centimet\w*)|\b(wide|clear|high)\b|\bbreit\b|\bhoch\b/i],
+    field: "What are the dimensions of the narrowest and lowest passage on the way to the room where the new heat pump's indoor unit will stand?",
+    title: bilingual('Narrow or low way in', 'Enger oder niedriger Zugang'),
+    question: bilingual('Let me measure the narrowest door and the lowest point on the way to the boiler room: width and height in cm.', 'Ich messe die engste Tür und die niedrigste Stelle auf dem Weg zum Heizraum: Breite und Höhe in cm.'),
+    reason: bilingual('If the indoor unit or the tank does not fit through, installation day fails.', 'Passen Inneneinheit oder Speicher nicht durch, scheitert der Montagetag.') },
+  { id: 'main-fuse', tier: 1, window: 0, topic: /main fuse|fuse box|connection box|hausanschluss|hauptsicherung/i, cue: /main fuse|fuse box|connection box|hausanschluss|hauptsicherung/i,
+    done: [/\b\d{2,3}\s*(a|amps?|ampere)\b|\b(thirty-five|fifty|sixty-three|thirty five)\s*(a|amps?|ampere)\b|\d{2,3}\s*ampere/i],
+    title: bilingual('Main fuse rating', 'Wert der Hauptsicherung'),
+    question: bilingual('What is the main fuse rating? It is on the label of the service connection box, for example 3 x 35 A. Do not open sealed covers.', 'Wie hoch ist die Hauptsicherung? Das steht auf dem Schild am Hausanschlusskasten, zum Beispiel 3 x 35 A. Plombierte Abdeckungen nicht öffnen.'),
+    reason: bilingual('A heat pump and a wallbox draw a lot of current. A main fuse that is too small means a grid upgrade.', 'Wärmepumpe und Wallbox ziehen viel Strom. Ist die Hauptsicherung zu klein, braucht es eine Netzverstärkung.') },
+  { id: 'heritage', tier: 1, window: 0, topic: /\b(heritage|listed building|is the house listed|listed\b|monument|protected ensemble)\b|denkmal/i, cue: /\b(heritage|listed|monument|ensemble)\b|denkmal/i,
+    done: [/\b(not listed|isn't listed|is not listed|no heritage)\b|kein denkmal|nicht denkmal|nicht unter denkmalschutz/i],
+    field: 'Is the building listed (heritage protection)?',
+    title: bilingual('Heritage protection', 'Denkmalschutz'),
+    question: bilingual('Is the building or the street under heritage protection? Is there a letter from the monument authority?', 'Steht das Gebäude oder die Straße unter Denkmalschutz? Gibt es ein Schreiben der Denkmalbehörde?'),
+    reason: bilingual('Solar on a listed building needs a permit first. Without it the project stops.', 'PV auf einem Denkmal braucht vorher eine Erlaubnis. Ohne sie steht das Projekt.') },
+  { id: 'wallbox', tier: 2, window: 0, topic: /wall ?box|\bcharger\b|charging point|electric car|\bev\b|e-?auto|elektroauto|ladestation|ladepunkt/i,
+    cue: /wall ?box|\bcharger\b|charging point|electric car|\bev\b|e-?auto|elektroauto|ladestation|ladepunkt/i, not: true,
+    done: [/\b(garage|carport|driveway|parking|park it|parks)\b|stellplatz|einfahrt|parkt|garage/i, /\d+\s*(m|metres?|meters?)\b|\b(metres?|meters?)\b/i],
+    title: bilingual('Wallbox and parking', 'Wallbox und Stellplatz'),
+    question: bilingual('Where do you park, and how long is the cable run from the meter cabinet to that spot?', 'Wo parken Sie, und wie lang ist der Kabelweg vom Zählerschrank bis dorthin?'),
+    reason: bilingual('The cable length and route decide the wallbox price, and a wallbox adds load on the main fuse.', 'Kabellänge und Leitungsweg bestimmen den Preis der Wallbox, und eine Wallbox belastet die Hauptsicherung.') },
+  { id: 'battery', tier: 2, window: 0, topic: /\bbatter(y|ies)\b|batteriespeicher|stromspeicher|\bbatterie\b|heimspeicher/i, cue: /\bbatter(y|ies)\b|batteriespeicher|stromspeicher|\bbatterie\b|heimspeicher/i, not: true,
+    done: [/(batter(y|ies)|batterie|speicher)[^.?!]{0,60}\b(basement|cellar|utility|garage|room)\b|\b(basement|cellar|utility room|garage)\b[^.?!]{0,60}batter|(batterie|speicher)[^.?!]{0,60}(keller|raum|garage)/i],
+    title: bilingual('Battery location', 'Ort für den Batteriespeicher'),
+    question: bilingual('Where would the battery go: basement, utility room or garage? Is it dry and frost-free, and how far from the meter cabinet?', 'Wo soll der Speicher hin: Keller, Hauswirtschaftsraum oder Garage? Ist es dort trocken und frostfrei, und wie weit ist es bis zum Zählerschrank?'),
+    reason: bilingual('A battery needs a dry, frost-free place with space and a short cable to the cabinet. The location changes the installation cost.', 'Ein Speicher braucht einen trockenen, frostfreien Platz und einen kurzen Weg zum Zählerschrank. Der Ort verändert die Montagekosten.') },
+  { id: 'existing-pv', tier: 2, window: 0, topic: /balcony (module|kit|solar)|plug-in|balkonkraftwerk|steckersolar|existing (pv|solar)|already (have|got) (solar|pv|panels)/i,
+    cue: /balcony (module|kit|solar)|plug-in|balkonkraftwerk|steckersolar|existing (pv|solar)|already (have|got) (solar|pv|panels)/i, not: true,
+    done: [/\d+\s*(w|watts?|kwp|kw)\b|\b(watts?|kilowatts?)\b/i],
+    field: 'Details of the existing system (kWp, inverter type, year installed)',
+    title: bilingual('Existing solar system', 'Bestehende PV-Anlage'),
+    question: bilingual('How big is the existing system (watts or kWp), which inverter does it use, and from which year is it?', 'Wie groß ist die bestehende Anlage (Watt oder kWp), welcher Wechselrichter, und aus welchem Jahr?'),
+    reason: bilingual('Existing systems, even a balcony kit, must be named in the grid registration and count towards the feed-in.', 'Bestehende Anlagen, auch ein Balkonkraftwerk, müssen in die Netzanmeldung und zählen zur Einspeisung.') },
+  { id: 'solar-thermal', tier: 2, window: 0, topic: /solar thermal|solarthermie|\bcollectors?\b|kollektor/i, cue: /solar thermal|solarthermie|\bcollectors?\b|kollektor/i,
+    done: [/(solar thermal|collectors?|solarthermie|kollektor)[^.?!]{0,60}\b(stays?|comes? off|removed?|goes)\b|\b(stays?|comes? off|removed?)\b[^.?!]{0,40}(solar thermal|collectors?)|(solarthermie|kollektor)[^.?!]{0,60}(bleibt|kommt weg|abbauen)/i],
+    title: bilingual('Solar thermal on the roof', 'Solarthermie auf dem Dach'),
+    question: bilingual('Is there a solar thermal system now? If so, does it stay or come off, and where is its tank?', 'Gibt es jetzt eine Solarthermie? Wenn ja, bleibt sie oder kommt sie weg, und wo steht ihr Speicher?'),
+    reason: bilingual('Collectors take roof area and tie into the hot water tank. Removing them changes the module layout and the tank plan.', 'Kollektoren belegen Dachfläche und hängen am Warmwasserspeicher. Ein Rückbau verändert die Modulbelegung und die Speicherplanung.') },
+]
+// A number said with a hedge ("about four thousand kilowatt hours", "ten, twelve metres", "so ungefähr 4000 kWh").
+const HEDGE = /\b(about|around|roughly|maybe|probably|i think|i guess|something like( that)?|or so)\b|ungefähr|\betwa\b|circa|\bca\.|vielleicht|\bglaube\b|schätz/i
+const NUMBER_WORD = '\\d[\\d.,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred|thousand'
+const AMOUNT = new RegExp('(?:' + NUMBER_WORD + ')(?:[\\s-]+(?:' + NUMBER_WORD + '))*\\s*(?:kwh|kilowatt[\\s-]?hours?|kwp|kilowatt peak|kw\\b|kilowatts?|m\\b|metres?|meters?|cm\\b|centimet\\w*|degrees?|grad|years? old|jahre|litres?|liter)', 'i')
+const ROUGH_PAIR = new RegExp('\\b(?:' + NUMBER_WORD + '),\\s*(?:' + NUMBER_WORD + ')\\s+(?:kwh|kwp|metres?|meters?|degrees?|kilowatt\\w*)', 'i')
+
+/**
+ * Follow-up questions proposed from what was said, most costly first. Deterministic, English and German.
+ * answers: { [id]: typed answer }, marks: { ['fu:' + id]: 'customer' | 'na' }, model: extracted.followUps from the model (optional).
+ * Each: { id, tier, title, question, reason (all { en, de }), quote, index, state: 'open'|'answered'|'customer'|'na', source: 'rule'|'model' }.
+ */
+export function followUps(segments = [], { result, answers = {}, marks = {}, model = [] } = {}) {
+  const spoken = segments.map((segment, index) => ({ ...segment, index })).filter(segment => segment.speaker !== 'Copilot' && segment.text)
+  const fieldAnswered = title => Boolean(title && result?.items.some(item => item.title === title && item.status !== 'missing'))
+  const list = []
+  for (const rule of FOLLOW_UPS) {
+    const at = spoken.findIndex((segment, position) => rule.cue.test(segment.text) &&
+      spoken.slice(Math.max(0, position - rule.window), position + 1).some(other => rule.topic.test(other.text)) &&
+      !(rule.not && negated(segment.text, rule.cue, spoken[position + 1]?.text)))
+    if (at < 0) continue
+    const trigger = spoken[at]
+    const after = spoken.slice(at).map(segment => segment.text).join(' \n ')
+    const heard = rule.done.every(pattern => spoken.slice(at).some(segment => pattern.test(segment.text)))
+    const typed = answers[rule.id]
+    const state = typed ? 'answered' : heard || fieldAnswered(rule.field) ? 'answered' : marks['fu:' + rule.id] || 'open'
+    list.push({ id: rule.id, tier: typeof rule.tier === 'function' ? rule.tier(after) : rule.tier, title: rule.title, question: rule.question, reason: rule.reason,
+      quote: trigger.text, index: trigger.index, timeSeconds: trigger.timeSeconds ?? null, state, answer: typed || null, source: 'rule' })
+  }
+  // Numbers said with a hedge: confirm them from a bill, a plan or a measurement. At most three, the earliest first.
+  let rough = 0
+  for (const segment of spoken) {
+    if (rough >= 3) break
+    if (!((HEDGE.test(segment.text) && AMOUNT.test(segment.text)) || ROUGH_PAIR.test(segment.text))) continue
+    if (/€|euro|cents?|percent|prozent|thousand (euros?|of heat)/i.test(segment.text)) continue
+    rough++
+    const id = 'confirm-number-' + segment.index
+    const quote = segment.text.length > 110 ? segment.text.slice(0, 107) + '…' : segment.text
+    list.push({ id, tier: 2, title: bilingual('Unclear number', 'Unklare Zahl'),
+      question: bilingual('You heard “' + quote + '”. Can we confirm the exact figure from a bill, a plan or a measurement?', 'Gehört: „' + quote + '“. Können wir die genaue Zahl mit Rechnung, Plan oder Messung bestätigen?'),
+      reason: bilingual('A guess in the offer becomes a wrong part or a wrong price. The planner needs a measured or documented number.', 'Eine Schätzung im Angebot wird zum falschen Teil oder falschen Preis. Die Planung braucht eine gemessene oder belegte Zahl.'),
+      quote: segment.text, index: segment.index, timeSeconds: segment.timeSeconds ?? null, state: answers[id] ? 'answered' : marks['fu:' + id] || 'open', answer: answers[id] || null, source: 'rule' })
+  }
+  // The model may add follow-ups the rules do not know. They are suggestions like the rules', never answers.
+  for (const [position, item] of (Array.isArray(model) ? model : []).entries()) {
+    if (!item?.question || list.some(other => normalized(other.question.en) === normalized(item.question))) continue
+    const id = 'model-' + position
+    const segment = segments[item.segment]
+    list.push({ id, tier: [1, 2, 3].includes(item.tier) ? item.tier : 2, title: bilingual(item.topic || 'Follow-up', item.topic || 'Nachfrage'),
+      question: bilingual(item.question, item.question_de || item.question), reason: bilingual(item.reason || '', item.reason_de || item.reason || ''),
+      quote: segment?.text || null, index: segment ? item.segment : null, timeSeconds: segment?.timeSeconds ?? null,
+      state: answers[id] ? 'answered' : marks['fu:' + id] || 'open', answer: answers[id] || null, source: 'model' })
+  }
+  return list.sort((a, b) => a.tier - b.tier || (a.index ?? 1e9) - (b.index ?? 1e9))
+}
+
+/**
+ * The one gate of the guided visit. Talk: a transcript exists and every tier 1 question the conversation can answer is
+ * answered or marked (the customer will send it, or not applicable). Finish: the same, with the tier 1 photos.
+ */
+export function talkGate(result, { segments = [], photos = [], marks = {}, phase = 'talk' } = {}) {
+  const transcript = spokenText(segments).some(segment => segment.text?.trim())
+  const open = missedItems(result, { segments, photos, marks, kinds: phase === 'talk' ? 'talk' : 'all' }).filter(item => item.tier === 1 && item.state === 'open')
+  return { ok: transcript && !open.length, transcript, open }
 }
 
 export const handWritten = [

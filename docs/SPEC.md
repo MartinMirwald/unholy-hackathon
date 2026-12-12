@@ -62,6 +62,21 @@ Legend: **Done** = built and covered by a test. **Done, verify with key** = buil
 | Hand-off tasks: voice reliability, phone test, evaluation and demo | See `TEAM_HANDOFF.md` | Open: needs real devices and a key |
 | Suggestion from the OnlyPanels team: find the data the customer does not give | Address check against the Bavarian monument register. Census build year, tree shade and the 3D roof model are the next sources (see below) | First source done |
 
+## 4b. The guided Talk step (consultant)
+
+| Requirement | Status | Where |
+|---|---|---|
+| Questions come from the checklist (flattened blocks) plus rule-based follow-ups, each with tier, reason and exact question, EN and DE | Done | `missedItems`, `followUps` in `public/visit.mjs`; `tests/talk-follow-ups.test.mjs` |
+| Model may add follow-ups through the existing structured extraction | Done, verify with key | `followUps` in the `visit_transcript` schema, `server.mjs` |
+| Record now: consent card (agreement, audio deleted after transcription, § 201 StGB, notes only) | Done | `public/talk.mjs`, `e2e/talk-guided.spec.mjs` |
+| Live gap panel: max 5, costliest first, green with the heard quote, one quiet nudge per item after a pause, private pause | Done offline (replay, captions); live voice verify with key | `public/talk.mjs`, `checkForPause` in `public/app.mjs` |
+| Live session 1800 s by default, reconnect when the call drops | Done, verify with key | `server.mjs`, `startLiveVoice` in `public/app.mjs` |
+| No key or offline: clear message, record for later, upload or notes, no dead end | Done | consent card, failed-recording screen |
+| Replay sample visit (transcript 1 at 20x through the same pipeline) | Done | `public/talk.mjs` |
+| "What the conversation left open" by tier with Ask now / Customer will send / Not applicable, plus follow-ups; updates live | Done | `public/talk.mjs` |
+| No skipping: Photos and Finish gated on transcript plus tier 1 answered or marked | Done | `talkGate`, `public/guide.mjs` |
+| One open-count rule | Done | `counts()` in `public/home.mjs` on Talk, live panel and Review |
+
 ## 5. Decisions worth knowing
 
 1. **Date of birth is prefilled, never final.** The brief's checklist has the field and the conversations state it. The value is taken from the conversation and always has status "needs human". When the contract is in another person's name, the note says so.
@@ -78,6 +93,13 @@ Legend: **Done** = built and covered by a test. **Done, verify with key** = buil
 4. The person chooses: Take again (replaces it), Use anyway (fills the slot as manual evidence, "confirmed by you despite: <issue>"), move it to another slot ("It is actually …"), or Delete.
 5. confirm (unsure): never assigned silently; nothing is filled until the person names the slot.
 6. Rejected photos stay visible under "Rejected" in the Photos tab, and the handover and the JSON export (`rejected_photos`) list them with their reasons.
+
+### Guided camera (one capture button)
+
+1. The guided Photos step and the homeowner's photo part have one capture button. Under it, the list of needed photos with the example thumbnail and a one-line how-to; rows are status only (done, needs a new photo, now, open), a tap shows the example. A small "Choose from gallery" link stays (desktop, tests).
+2. The button opens `public/camera.mjs`: a full-screen sheet with the rear camera (`getUserMedia`, ideal 1920x1440), a frame per subject (meter cabinet and heating portrait, meter a small landscape box "fit the display inside", roof and heat pump spot wide with a horizon line), a level from `deviceorientation` (amber past 5 degrees of roll, or 10 degrees up or down for straight-on subjects; iOS asks for the sensor on the tap), one instruction line in EN or DE, shutter, Retake / Use, close.
+3. A used frame goes through the same `addPhoto` and `photoVerdict` as a file, with the subject on screen as the expected slot. Accepted: on to the next needed subject with a "Next: ..." chip. Wrong subject: the consultant sees what it is with its confidence, the homeowner the same in plain words without numbers; poor photo of the right subject: "the right thing, but ..., please take it again". The consultant decides on refused photos on the verdict card (Take again opens the camera, Use anyway, Move, Delete); the homeowner retakes or leaves it for the consultant.
+4. No camera (no `getUserMedia`, insecure page, permission denied): the native file input with `capture="environment"`, the same list and pipeline. In the voice call, the photo the assistant asks for is taken with the same button.
 
 ## 6. Next sources (not built)
 

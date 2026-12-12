@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { DEMO, signIn, signOut, startOwnCheckIn, startVisit } from './helpers.mjs'
+import { DEMO, signIn, signOut, startOwnCheckIn, startVisit, recordWithConsent, markCostly } from './helpers.mjs'
 
 // Findings of the login and language review: sign-out with a recording, several tabs, the EN/DE switch keeping
 // what was typed, role-specific sign-in, demo emails, German on every page, one way of counting.
@@ -34,7 +34,7 @@ test('sign-out during a recording saves the audio to that user and leaves nothin
   await page.route('**/api/bootstrap', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), transcription: null } }) })
   await newVisit(page)
   await page.getByRole('button', { name: /Let’s start/ }).click()
-  await page.getByRole('button', { name: /Record now/ }).click()
+  await recordWithConsent(page)
   await expect(page.getByText('Copilot is listening')).toBeVisible()
   // The first checkpoint names its visit and owner.
   await expect.poll(async () => (await stored(page)).keys.filter(key => key.startsWith('draft:')).length, { timeout: 8000 }).toBe(1)
@@ -238,6 +238,10 @@ test('Review, Checklist and Overview count the same way and use the same words',
   const filterCount = async name => Number(await page.locator('.checklist-filter button', { hasText: name }).locator('i').textContent())
   const checklist = { answered: await filterCount('Answered'), toCheck: await filterCount('To check'), open: await filterCount('Still open'), all: await filterCount('All') }
   expect(checklist.answered + checklist.toCheck + checklist.open).toBe(checklist.all)
+  // The Talk step counts by the same rule, then its costly questions are marked so Review opens.
+  await page.evaluate(() => { location.hash = 'guide/1' })
+  await expect(page.locator('.guide-lead')).toHaveText(checklist.answered + ' of ' + checklist.all + ' fields answered, ' + checklist.open + ' still open, ' + checklist.toCheck + ' to check.')
+  await markCostly(page)
   await page.evaluate(() => { location.hash = 'guide/3' })
   const stat = async label => Number(await page.locator('.guide-stat', { hasText: label }).locator('b').textContent())
   expect({ answered: await stat('answered'), toCheck: await stat('to check'), open: await stat('still open') }).toEqual({ answered: checklist.answered, toCheck: checklist.toCheck, open: checklist.open })

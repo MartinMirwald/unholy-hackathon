@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkAnswer, classify, findQuote, judgeReply, matchOptions, normalize, readReply, recentWords, replyCanAnswer } from '../public/answer-check.mjs'
+import { checkAnswer, classify, ECHO_COOLDOWN_MS, exactVoiceAnswer, findQuote, judgeReply, matchOptions, MIN_SPEECH_MS, normalize, phantomReason, readReply, recentWords, replyCanAnswer, VOICE_TURN } from '../public/answer-check.mjs'
 
 const yesNo = { kind: 'question', id: 'smart', title: 'Does the customer want smart energy management?', type: 'Radio', options: ['Yes', 'No'], labels: ['Ja', 'Nein'] }
 const size = { kind: 'question', id: 'size', title: 'Desired system size in kWp', type: 'Radio', options: ['< 5 kWp', '5-7 kWp', '7-10 kWp', '10-15 kWp', 'As much as possible'], labels: ['unter 5 kWp', '5-7 kWp', '7-10 kWp', '10-15 kWp', 'So viel wie möglich'] }
@@ -123,8 +123,9 @@ test('only a clear answer named in full is filed directly; interpreted or medium
   assert.equal(checkAnswer({ item: when, values: ['In 2-3 months'], quote: 'in two to three months', confidence: 'medium', transcripts: ['in 2 to 3 months'] }).code, 'confirm')
   assert.equal(checkAnswer({ item: when, values: ['In 2-3 months'], quote: 'in two to three months', transcripts: ['in 2 to 3 months'] }).code, 'confirm')
   assert.equal(check(water, ['Hot water storage tank', 'Instantaneous water heater'], 'both a tank and an instant heater', ['We have both, a tank and an instant heater.']).code, 'confirm')
-  assert.equal(check(where, ['in the basement'], 'in the basement', ['In the basement.']).ok, true)
-  assert.equal(check(wishes, ['nothing else'], 'nothing else', ['Nothing else.']).ok, true)
+  // A voice answer in the homeowner's own words is never filed at once: it is read back first (exact numbers excepted).
+  assert.equal(check(where, ['in the basement'], 'in the basement', ['In the basement.']).code, 'confirm')
+  assert.equal(check(wishes, ['nothing else'], 'nothing else', ['Nothing else.']).code, 'confirm')
   // Wishes without any expected word are read back.
   assert.equal(check(wishes, ['the weather is nice today'], 'the weather is nice today', ['the weather is nice today']).code, 'confirm')
 })
@@ -218,4 +219,52 @@ test('a bare number is not an answer to the open "anything else" question, words
   for (const message of ['120', '3', '42 7']) assert.equal(readReply(wishes, message).intent, 'clarify', message)
   assert.equal(readReply(wishes, 'a wallbox').intent, 'answer')
   assert.equal(readReply(where, '12').intent, 'confirm')
+})
+
+// ---- The voice call's guards against noise and phantom transcripts. ----
+test('a transcript without a speech start, too short, or a known silence phrase is not speech', () => {
+  const speech = { speech: true }
+  assert.equal(phantomReason('Yes, in the basement.'), 'no_speech')
+  assert.equal(phantomReason('Yes, in the basement.', speech), null)
+  for (const text of ['', '.', '...', 'k', '?']) assert.equal(phantomReason(text, speech), 'short', text)
+  for (const text of ['Thank you for watching!', 'Thanks for watching.', 'Untertitel im Auftrag des ZDF, 2021', 'Untertitel der Amara.org-Community', 'Danke fürs Zuschauen!', 'Vielen Dank fürs Zuschauen.', 'you', 'You.', 'Bye.', 'bye bye', 'Vielen Dank.', 'Thank you.'])
+    assert.equal(phantomReason(text, speech), 'hallucination', text)
+  // Real short answers stay: two letters are enough.
+  for (const text of ['Ja.', 'No.', 'Nein', 'yes', '8', 'zwölf']) assert.equal(phantomReason(text, speech), null, text)
+})
+
+test('speech shorter than the minimum, right after the assistant stopped, or an echo of its words is ignored', () => {
+  assert.equal(phantomReason('Yes.', { speech: true, durationMs: MIN_SPEECH_MS - 1 }), 'too_short')
+  assert.equal(phantomReason('Yes.', { speech: true, durationMs: MIN_SPEECH_MS }), null)
+  assert.equal(phantomReason('Yes.', { speech: true, sinceAssistantMs: ECHO_COOLDOWN_MS - 100 }), 'cooldown')
+  assert.equal(phantomReason('Yes.', { speech: true, sinceAssistantMs: ECHO_COOLDOWN_MS + 1 }), null)
+  const assistant = 'Do you already have solar panels, including a small balcony kit?'
+  assert.equal(phantomReason('including a small balcony kit', { speech: true, assistant }), 'echo')
+  assert.equal(phantomReason('No, we do not have any.', { speech: true, assistant }), null)
+  assert.ok(ECHO_COOLDOWN_MS >= 500 && ECHO_COOLDOWN_MS <= 800)
+})
+
+test('server turn detection for the homeowner call: higher threshold, longer silence, the app decides the answer', () => {
+  assert.equal(VOICE_TURN.type, 'server_vad')
+  assert.ok(VOICE_TURN.threshold >= .6)
+  assert.ok(VOICE_TURN.prefix_padding_ms >= 500 && VOICE_TURN.silence_duration_ms >= 900)
+  assert.equal(VOICE_TURN.create_response, false)
+  assert.equal(VOICE_TURN.interrupt_response, false)
+})
+
+test('voice: only an option named in full, a clear yes or no, or an exact number is filed without a read-back', () => {
+  assert.equal(exactVoiceAnswer(size, 'seven to ten kWp', ['7-10 kWp']), true)
+  assert.equal(exactVoiceAnswer(size, 'about eight', ['7-10 kWp']), false)
+  assert.equal(exactVoiceAnswer(size, 'seven to ten kWp I think', ['7-10 kWp']), false)
+  assert.equal(exactVoiceAnswer(yesNo, 'Yes, please.', ['Yes']), true)
+  assert.equal(exactVoiceAnswer(yesNo, 'Ja, gerne.', ['Yes']), true)
+  assert.equal(exactVoiceAnswer(yesNo, 'I think so, yes', ['Yes']), false)
+  assert.equal(exactVoiceAnswer(where, 'In the basement.', ['In the basement']), false)
+  const annual = { kind: 'question', id: 'annual', title: 'Annual consumption (kWh)', type: 'Freetext', options: [] }
+  assert.equal(exactVoiceAnswer(annual, '4000', ['4000']), true)
+  assert.equal(exactVoiceAnswer(annual, 'about 4000', ['4000']), false)
+  // In the call: a hedged exact option, and a free answer in own words, are read back before filing.
+  assert.equal(check(size, ['7-10 kWp'], 'seven to ten kWp', ['Seven to ten kWp, I think.']).code, 'confirm')
+  assert.equal(check(annual, ['4000'], '4000', ['4000 kWh.']).ok, true)
+  assert.match(check(where, ['in the basement'], 'in the basement', ['In the basement.']).error, /You said in the basement, is that right\?/)
 })

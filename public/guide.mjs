@@ -7,6 +7,8 @@ import { toYou } from './customer-agenda.mjs'
 import { counts, toCheckItems } from './home.mjs'
 import { fieldTitle, getLanguage, t } from './i18n.mjs'
 import { uncheckedPhoto } from './photo-review.mjs'
+import { cameraSupported, neededList, openCamera } from './camera.mjs'
+import { finishReady, finishRows, gateBox, gateSentence, replaying, talkAction, talkReady, talkStep } from './talk.mjs'
 
 /** One plain sentence for a recording that has no transcript yet, the same in the guide and in the record.
  *  Stored in English on the recording; shown through t('rec.notTranscribed'). */
@@ -18,13 +20,6 @@ let shown = ''
 
 function progress(ctx, step) {
   return '<ol class="guide-dots" aria-label="' + t('g.steps') + '">' + STEPS.map(key => t(key)).map((label, index) => '<li class="' + (index + 1 < step ? 'done' : index + 1 === step ? 'now' : '') + '"><button type="button" data-action="guide-go" data-step="' + (index + 1) + '"' + (index + 1 === step ? ' aria-current="step"' : '') + '><i>' + (index + 1 < step ? ctx.icon('check') : index + 1) + '</i>' + label + '</button></li>').join('') + '</ol>'
-}
-
-// Questions the conversation can answer and nobody has answered yet. Cheap: read from the current result.
-const answerable = item => ['Radio', 'Checkbox', 'Freetext'].includes(item.type)
-function stillToAsk(ctx) {
-  const titles = new Set(ctx.result().items.filter(item => answerable(item) && item.status === 'missing').map(item => item.title))
-  return titles.size
 }
 
 function intro(ctx, state) {
@@ -42,45 +37,20 @@ function intro(ctx, state) {
     ctx.action('guide-go', t('g.start'), 'arrow-right', 'primary big guide-appear', 'data-step="1" style="--i:3"') + '</div>'
 }
 
-function talk(ctx, state) {
-  const { icon } = ctx
-  const latest = state.recordings?.[0]
-  if (ctx.recording()) {
-    const left = stillToAsk(ctx)
-    return '<h1 class="sr-only">' + t('g.recording') + '</h1><div class="guide-rec">' +
-      '<div class="guide-orb" aria-hidden="true"><i></i><i></i><span>' + icon('mic') + '</span></div>' +
-      '<div class="guide-timer" data-timer>00:00</div>' +
-      '<p class="guide-listen" role="status">' + t('g.listening') + '</p>' +
-      (left ? '<p class="guide-left">' + t('g.stillToAsk', { n: left }) + '</p>' : '') + '</div>' +
-      ctx.action('stop', t('rec.stop'), 'square', 'primary big')
-  }
-  if (ctx.busy()) return '<h1>' + t('g.oneMoment') + '</h1><div class="guide-wait" role="status">' + icon('loader-circle') + '<span>' + ctx.escape(ctx.busy()) + '</span></div>'
-  if (state.segments.length) {
-    const found = ctx.result().items.filter(item => item.status === 'filled').length
-    return '<h1>' + t('g.captured') + '</h1><p class="guide-lead">' + t('g.lines', { n: state.segments.length }) + '</p>' +
-      '<div class="guide-ok">' + icon('circle-check') + '<span>' + t('g.found', { n: found }) + '</span></div>' +
-      ctx.action('guide-go', t('g.toPhotos'), 'arrow-right', 'primary big', 'data-step="2"') +
-      '<div class="guide-more">' + ctx.action('start-mic', t('g.recordMore'), 'mic', 'outline') + '</div>'
-  }
-  const option = (index, action, glyph, title, text) => '<button type="button" class="guide-option guide-appear" style="--i:' + index + '" data-action="' + action + '">' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span></button>'
-  return '<h1>' + t('g.convTitle') + '</h1><p class="guide-lead">' + t('g.how') + '</p>' +
-    '<div class="guide-options">' +
-    option(0, 'start-mic', 'mic', t('g.recordNow'), t('g.recordNowSub')) +
-    option(1, 'import-audio', 'upload', t('g.uploadRec'), t('g.uploadRecSub')) +
-    option(2, 'upload-transcript', 'file-text', t('g.uploadTr'), t('g.uploadTrSub')) + '</div>' +
-    (latest && latest.status !== 'ready'
-      ? '<p class="guide-note">' + icon('info') + t('rec.notTranscribed') + '</p>' +
-        ctx.action('guide-go', t('g.toPhotos'), 'arrow-right', 'primary big', 'data-step="2"')
-      : '<button type="button" class="link guide-skip" data-action="guide-go" data-step="2">' + t('g.skip') + '</button>')
+// Talk: record, upload a recording, upload a transcript, notes or the sample replay; then what was missed (talk.mjs).
+// There is no skip: Photos opens once the conversation is captured and every tier 1 question is settled.
+function talk(ctx) {
+  return talkStep(ctx)
 }
 
-function photos(ctx, state) {
-  const { icon, escape } = ctx
+// Each needed photo with its status, in guide order: the rows under the capture button and the camera's subjects.
+function photoRows(ctx, state) {
   const result = ctx.result()
   const guide = ctx.guide()
-  // A photo counts for a subject once accepted; a refused one says why and offers to take it again.
+  const lang = getLanguage()
+  // A photo counts for a subject once accepted; a refused one says why.
   const forRole = (image, role) => (image.verdict && !image.movedBy ? image.verdict.slotRole : image.role) === role
-  const card = ([role, entry]) => {
+  return Object.entries(guide).map(([role, entry]) => {
     const slot = result.items.find(item => item.type === 'Image' && item.title === entry.field)
     // A photo nothing checked (offline, no label, slot chosen by the person) is in its slot but not done: a person confirms it.
     const waiting = state.photos.filter(image => uncheckedPhoto(image) && (forRole(image, role) || slot?.evidence.some(source => source.url === image.url)))
@@ -88,25 +58,56 @@ function photos(ctx, state) {
     const done = (Boolean(slot?.values.length) && !waiting.length) || taken.length > 0
     const unchecked = !done && waiting.length > 0
     const refused = !done && state.photos.find(image => image.status === 'rejected' && forRole(image, role))
-    const lang = getLanguage()
     const legacy = !refused && taken.map(image => image.review?.status === 'retake' && (ctx.photoReason(image)?.[lang] || ctx.photoReason(image)?.en)).find(Boolean)
     const problem = refused ? t('g.needsNew', { reason: refused.verdict.message[lang] || refused.verdict.message.en }) : legacy ? legacy + t('g.retakeHint') : ''
-    const button = refused
-      ? '<button type="button" class="btn primary" data-action="photo-retake" data-id="' + escape(refused.id) + '" aria-label="' + escape(t('g.takeAgainAria', { title: entry.title })) + '">' + icon('camera') + '<span>' + t('ph.takeAgain') + '</span></button>'
-      : '<button type="button" class="btn ' + (done && !problem ? 'outline' : 'primary') + '" data-action="photo" data-role="' + role + '" data-slot="' + escape(slot?.id || '') + '" aria-label="' + escape(t(problem ? 'g.retakeAria' : done ? 'g.againAria' : 'g.takeAria', { title: entry.title })) + '">' + icon(problem ? 'camera' : done ? 'check' : 'camera') + '<span>' + t(problem ? 'g.retake' : done ? 'g.again' : 'g.take') + '</span></button>'
-    return '<li class="guide-photo ' + (problem || unchecked ? 'warn' : done ? 'done' : '') + '"><img src="/photo/' + entry.image + '" alt="' + escape(t('g.example', { title: entry.title })) + '" loading="lazy">' +
-      '<div><b>' + escape(entry.title) + '</b><small>' + escape(problem || (done ? t('g.done') : unchecked ? t('g.notChecked') : entry.hint.split('. ')[0] + '.')) + '</small></div>' + button + '</li>'
-  }
-  const count = Object.entries(guide).filter(([role, entry]) => state.photos.some(image => image.status !== 'rejected' && image.status !== 'pending' && !uncheckedPhoto(image) && forRole(image, role)) || (result.items.find(item => item.type === 'Image' && item.title === entry.field)?.values.length && !state.photos.some(image => uncheckedPhoto(image) && forRole(image, role)))).length
-  // Any photo, in any order: the app finds its slot, shows where it went, and the person can move it.
+    return { role, entry, slot, done: done && !problem, problem, unchecked }
+  })
+}
+
+function photos(ctx, state) {
+  const { icon, escape } = ctx
+  const rows = photoRows(ctx, state)
+  const count = rows.filter(row => row.done).length
+  const next = rows.find(row => !row.done)
+  // One capture button: the camera starts at the first photo still needed, and every photo goes through the same
+  // check, which names what it shows and where it went. Rows are status only; a tap shows the example.
   const latest = ctx.lastPhoto?.()
-  return '<h1>' + t('g.photosTitle') + '</h1><p class="guide-lead">' + t('g.photosLead', { n: count, total: Object.keys(guide).length }) + '</p>' +
-    '<div class="guide-free">' + ctx.action('photo', t('photo.take'), 'camera', 'primary', 'aria-describedby="guide-free-note"') + ctx.action('import-photos', t('g.chooseGallery'), 'images', 'outline', 'aria-describedby="guide-free-note"') +
-    '<small id="guide-free-note">' + t('g.anyOrder') + '</small></div>' +
+  const list = neededList(rows.map(row => ({
+    title: row.entry.title, image: row.entry.image, aria: t('need.show', { title: row.entry.title }),
+    state: row.problem || row.unchecked ? 'warn' : row.done ? 'done' : row === next ? 'now' : 'open',
+    note: row.problem || (row.done ? t('g.done') : row.unchecked ? t('g.notChecked') : t('cam.line.' + row.role)),
+    // Each row opens its example; the example's own button then opens the camera at that subject.
+    attrs: 'data-action="guide" data-role="' + row.role + '"',
+  })), { icon, escape, label: t('need.label'), itemClass: 'guide-photo' })
+  return '<h1>' + t('g.photosTitle') + '</h1><p class="guide-lead">' + t('g.photosLead', { n: count, total: rows.length }) + '</p>' +
+    '<div class="guide-capture">' + ctx.action('photo', t('photo.take'), 'camera', 'primary big', 'data-camera aria-describedby="guide-next"') +
+    '<small id="guide-next">' + escape(next ? t('cam.nextChip', { title: next.entry.title }) : t('g.allDone')) + '</small>' +
+    '<button type="button" class="link guide-gallery" data-action="import-photos">' + icon('images') + t('g.chooseGallery') + '</button></div>' +
     (ctx.busy() ? '<div class="guide-wait" role="status">' + icon('loader-circle') + '<span>' + escape(ctx.busy()) + '</span></div>' : '') +
     (latest && ctx.photoVerdictCard ? '<div class="guide-verdict" aria-label="' + t('g.lastPhoto') + '">' + ctx.photoVerdictCard(latest) + '</div>' : '') +
-    '<ul class="guide-photos">' + Object.entries(guide).map(card).join('') + '</ul>' +
+    list +
     ctx.action('guide-go', t('g.toReview'), 'arrow-right', 'primary big', 'data-step="3"')
+}
+
+// The camera for the consultant: every guide subject, starting at `role` or the first one still needed.
+function openGuideCamera(ctx, role = '', replace = '') {
+  let first = replace
+  openCamera({
+    icon: ctx.icon, switchable: true, start: role,
+    subjects: () => photoRows(ctx, ctx.state()).map(row => ({ id: row.role, role: row.role, title: row.entry.title, line: t('cam.line.' + row.role), done: row.done })),
+    onPhoto: async (file, subject) => {
+      // "Take again" on a poor photo of the right subject: the first new photo replaces it.
+      ctx.replaceNext?.(first); first = ''
+      const verdict = await ctx.addPhoto(file, subject.role, '')
+      if (!verdict) return null
+      const lang = getLanguage()
+      const message = verdict.message?.[lang] || verdict.message?.en || ''
+      const advance = verdict.status === 'accepted'
+      return { advance, message, tone: advance && verdict.action === 'accept' && verdict.checked !== false ? 'good' : advance ? 'warn' : 'bad' }
+    },
+    onFallback: subject => ctx.chooseFile?.(subject?.role || '', '', false, first),
+    onClose: () => ctx.render(),
+  })
 }
 
 // A checklist title as a short topic for a sentence: "Desired system size in kWp" -> "the desired system size".
@@ -128,6 +129,7 @@ const askLine = item => {
   return topic(title) ? 'Ask the customer about ' + topic(title) + '.' : 'Ask the customer: “' + title.replace(/\?*$/, '?') + '”'
 }
 
+const answerable = item => ['Radio', 'Checkbox', 'Freetext'].includes(item.type)
 /** What the copilot thinks was missed or unclear, as short sentences, most important first. */
 export function worthAsking(ctx, state) {
   const result = ctx.result()
@@ -160,20 +162,30 @@ function review(ctx, state) {
   const { filled, open } = counts(result)
   const need = toCheckItems(result)
   const ask = worthAsking(ctx, state)
+  const gate = finishReady(ctx)
   const stat = (value, label, tone) => '<div class="guide-stat ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
   return '<h1>' + t('g.reviewTitle') + '</h1><p class="guide-lead">' + (need.length ? t('g.needCheck', { n: need.length }) : open ? t('g.noConflicts') : t('g.allAnswered')) + '</p>' +
     '<div class="guide-stats">' + stat(filled, t('g.answered'), 'good') + stat(need.length, t('g.toCheck'), need.length ? 'warn' : '') + stat(open, t('g.stillOpen'), '') + '</div>' +
     (ask.length ? '<h2>' + t('g.worth') + '</h2><ul class="guide-list guide-ask">' + ask.slice(0, 5).map(([glyph, text, tone]) => '<li class="' + tone + '">' + icon(glyph) + '<span>' + escape(text) + '</span></li>').join('') +
       (ask.length > 5 ? '<li class="more"><a href="#checklist">' + t('g.more', { n: ask.length - 5 }) + '</a></li>' : '') + '</ul>' : '') +
     photoLines(ctx) +
+    // The same gate as before Photos, now with the tier 1 photos: one sentence, one button, and the photo rows to settle here.
+    (gate.ok ? '' : gateBox(ctx, gate, 'finish') + finishRows(ctx)) +
     '<div class="guide-end">' + (need.length ? ctx.action('guide-review', need.length === 1 ? t('g.checkOne') : t('g.checkN', { n: need.length }), 'list-checks', 'primary big') : '') +
-    ctx.action('guide-finish', t('g.finish'), 'check', (need.length ? 'outline' : 'primary') + ' big') + '</div>'
+    (gate.ok ? ctx.action('guide-finish', t('g.finish'), 'check', (need.length ? 'outline' : 'primary') + ' big') : '') + '</div>'
 }
 
 export function guidePage(ctx) {
   const state = ctx.state()
-  const step = Math.max(0, Math.min(3, state.guideStep || 0))
-  const screen = state.id + ':' + step + ':' + ctx.recording() + ':' + state.segments.length
+  let step = Math.max(0, Math.min(3, state.guideStep || 0))
+  // No skipping: Photos and Review open only once Talk is done (a typed address like #guide/2 lands on Talk).
+  if (step >= 2 && !talkReady(ctx).ok) {
+    // Stay on Talk, also in the address, so settling the last question does not jump ahead on its own.
+    step = state.guideStep = 1
+    if (globalThis.location?.hash !== '#guide/1') globalThis.history?.replaceState(null, '', '#guide/1')
+  }
+  // Live lines arrive while recording: the screen fades in when it changes, not on every new line.
+  const screen = state.id + ':' + step + ':' + (ctx.recording() || replaying()) + ':' + Boolean(state.segments.length)
   const enter = screen !== shown
   shown = screen
   return '<section class="guide' + (enter ? ' enter' : '') + '"><div class="guide-top"><a class="back" href="#visit">' + ctx.icon('chevron-left') + t('g.back') + '</a>' + (step ? progress(ctx, step) : '') + '</div>' +
@@ -183,10 +195,31 @@ export function guidePage(ctx) {
 export function guideAction(kind, button, ctx) {
   const state = ctx.state()
   // Each step has its own address (#guide/2), so the browser's Back button goes to the previous step.
-  if (kind === 'guide-go') { state.guideStep = Math.max(0, Math.min(3, Number(button.dataset.step) || 0)); ctx.save(); ctx.navigate('guide/' + state.guideStep); return true }
+  if (talkAction(kind, button, ctx)) return true
+  if (kind === 'guide-go') {
+    let step = Math.max(0, Math.min(3, Number(button.dataset.step) || 0))
+    // The gate: Photos only after Talk produced a transcript and every tier 1 question is settled.
+    const gate = step >= 2 ? talkReady(ctx) : null
+    if (gate && !gate.ok) { ctx.notify(gateSentence(gate)); step = 1 }
+    state.guideStep = step; ctx.save(); ctx.navigate('guide/' + state.guideStep); return true
+  }
   if (kind === 'guide-review') { ctx.setFilter('review'); ctx.navigate('checklist'); return true }
-  if (kind === 'guide-finish') { state.done = true; ctx.save(); ctx.flash(t('g.finished')); ctx.navigate('visit'); return true }
+  if (kind === 'guide-finish') {
+    const gate = finishReady(ctx)
+    if (!gate.ok) { ctx.notify(gateSentence(gate, 'finish')); ctx.render(); return true }
+    state.done = true; ctx.save(); ctx.flash(t('g.finished')); ctx.navigate('visit'); return true
+  }
   if (kind === 'guide-open') { ctx.navigate('guide'); return true }
+  // In the Photos step the one capture button (and "Take again" on a refused photo) opens the guided camera.
+  // Without a live camera the app's own file input with capture="environment" takes over (app.mjs).
+  if ((kind === 'photo' || kind === 'photo-retake') && ctx.view() === 'guide' && !ctx.busy() && cameraSupported()) {
+    if (kind === 'photo') { ctx.closeDialog(); openGuideCamera(ctx, button.dataset.role || ''); return true }
+    const image = state.photos.find(photo => photo.id === button.dataset.id)
+    if (!image) return false
+    ctx.closeDialog()
+    openGuideCamera(ctx, image.verdict?.slotRole || image.role || '', image.verdict?.action === 'retake' ? image.id : '')
+    return true
+  }
   return false
 }
 

@@ -18,6 +18,11 @@ test('the call session is strict about answers: quote and confidence are require
   assert.match(session.instructions, /I could not catch an answer, could you tell me again\?/)
   assert.match(session.instructions, /At most two repeats/)
   assert.match(session.instructions, /read the answer back/)
+  // Never invent, one question at a time, silent on noise, and the read-back wording the screen matches.
+  assert.match(session.instructions, /Never invent an answer/)
+  assert.match(session.instructions, /one question at a time/)
+  assert.match(session.instructions, /stay silent and keep waiting: do not reply to background noise/)
+  assert.match(session.instructions, /You said \.\.\., is that right\?/)
   assert.match(session.instructions, /Never say that you are filling in a form/)
   assert.match(session.instructions, /rude remarks/)
   assert.match(session.instructions, /Always speak English/)
@@ -32,8 +37,13 @@ test('audio: a fixed language, domain words for the recogniser, and turn detecti
   assert.ok(input.transcription.keywords.includes('Zählerschrank') && input.transcription.keywords.includes('Wärmepumpe') && input.transcription.keywords.includes('Dachziegel'))
   assert.equal(input.noise_reduction.type, 'near_field')
   assert.equal(input.turn_detection.type, 'server_vad')
-  assert.ok(input.turn_detection.silence_duration_ms >= 700 && input.turn_detection.silence_duration_ms <= 900)
-  assert.ok(input.turn_detection.prefix_padding_ms >= 400)
+  // Room noise: a higher threshold, more audio before speech, a full second of silence to end a turn, and the app (not the
+  // server) decides whether a turn is answered or may cut the assistant off.
+  assert.ok(input.turn_detection.threshold >= .6)
+  assert.ok(input.turn_detection.silence_duration_ms >= 900 && input.turn_detection.silence_duration_ms <= 1200)
+  assert.ok(input.turn_detection.prefix_padding_ms >= 500)
+  assert.equal(input.turn_detection.create_response, false)
+  assert.equal(input.turn_detection.interrupt_response, false)
   assert.match(session.instructions, /Always speak German/)
   assert.match(session.instructions, /Das habe ich leider nicht verstanden\. Können Sie es bitte noch einmal sagen\?/)
   // The German wording reaches the model next to the English option values it must file.

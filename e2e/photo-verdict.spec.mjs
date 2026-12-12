@@ -21,6 +21,9 @@ const photoFile = index => {
 }
 
 async function offline(page) {
+  // These tests pick named files (the hand labels match by file name), so the browser has no live camera here:
+  // the one capture button falls back to the file input with capture="environment" (camera.spec.mjs covers the camera).
+  await page.addInitScript(() => Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true }))
   await page.route(url => !['127.0.0.1', 'localhost'].includes(url.hostname), route => route.abort())
   await page.route('**/api/bootstrap', async route => {
     const response = await route.fetch()
@@ -29,14 +32,24 @@ async function offline(page) {
 }
 
 // The guided Photos step of a fresh visit.
+// The Talk step's gate (talk.mjs) has its own tests; these tests start at the Photos step of an empty visit.
+async function openTalkGate(page) {
+  await page.route('**/talk.mjs', async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/export const talkReady = [^\n]*/, 'export const talkReady = () => ({ ok: true, transcript: true, open: [] })')
+    await route.fulfill({ response, body })
+  })
+}
+
 async function photoStep(page, name) {
+  await openTalkGate(page)
   await offline(page)
   await page.goto('/#home')
   await startVisit(page)
   await page.getByLabel('Customer name').fill(name)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
-  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await page.goto('/#guide/2')
   await expect(page.getByRole('heading', { name: 'The photos' })).toBeVisible()
 }
 
@@ -45,6 +58,11 @@ async function take(page, button, files) {
   const chooser = page.waitForEvent('filechooser')
   await button.click()
   await (await chooser).setFiles(files)
+}
+// A photo for one subject: tap its row (status only) to see the example, then the example's capture button.
+async function takeFor(page, title, files) {
+  await row(page, title).getByRole('button').click()
+  await take(page, page.locator('#dialog').getByRole('button', { name: 'Capture photo' }), files)
 }
 
 // A challenge photo turned by 12 degrees, under its original file name: the label still says what it is.
@@ -66,16 +84,17 @@ const row = (page, title) => page.locator('.guide-photo').filter({ hasText: titl
 
 test('guided step: a free photo is assigned to the slot it shows, and can be moved', async ({ page }) => {
   await photoStep(page, 'Free photo')
-  // "Take photo" opens the camera and is tied to no slot.
+  // One capture button; without a live camera it opens the phone camera (file input) and is tied to no slot.
+  await expect(page.locator('.guide-photo [data-action="photo"]')).toHaveCount(0)
   await expect(page.locator('#photo-input')).toHaveAttribute('capture', 'environment')
-  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Take photo' }), photoFile(19))
+  await take(page, page.locator('.guide-capture').getByRole('button', { name: 'Take photo' }), photoFile(19))
   await expect(card(page)).toContainText('Accepted')
   await expect(card(page)).toContainText('In: Meter cabinet')
   await expect(card(page).locator('.verdict-msg')).toHaveText('Meter cabinet, accepted. Read: Screw-in fuses, Wooden board, Ferraris (rotating disc).')
   await expect(row(page, 'Meter cabinet')).toHaveClass(/done/)
   await expect(page.locator('.guide-lead')).toContainText('1 of 6 needed photos done')
   // The gallery works the same way; a photo no needed slot matches waits for the person.
-  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Choose from gallery' }), photoFile(36))
+  await take(page, page.locator('.guide-capture').getByRole('button', { name: 'Choose from gallery' }), photoFile(36))
   await expect(card(page)).toContainText('Please confirm')
   await expect(card(page).locator('.verdict-msg')).toContainText('no needed photo matches it')
   // The person moves it: "It is actually" the roof overview.
@@ -87,7 +106,7 @@ test('guided step: a free photo is assigned to the slot it shows, and can be mov
 
 test('guided step: a roof photo for the meter slot is named and does not fill it', async ({ page }) => {
   await photoStep(page, 'Wrong subject')
-  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), photoFile(15))
+  await takeFor(page, 'Electricity meter', photoFile(15))
   await expect(card(page)).toContainText('Wrong subject')
   await expect(card(page).locator('.verdict-msg')).toHaveText('This looks like a roof, not the electricity meter (confidence 90 %). It fits “Roof overview”.')
   await expect(row(page, 'Electricity meter')).toHaveClass(/warn/)
@@ -101,7 +120,7 @@ test('guided step: a roof photo for the meter slot is named and does not fill it
 
 test('a tilted meter photo asks for a retake; "Use anyway" fills the slot with the marker; rejected photos stay visible', async ({ page }) => {
   await photoStep(page, 'Tilted meter')
-  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), await tilted(page, 11))
+  await takeFor(page, 'Electricity meter', await tilted(page, 11))
   await expect(card(page)).toContainText('Needs a new photo')
   await expect(card(page).locator('.verdict-msg')).toHaveText('This is the electricity meter, good, but it is tilted. Please take it again.')
   await expect(card(page).getByRole('button', { name: 'Take again' })).toHaveClass(/primary/)
@@ -109,7 +128,7 @@ test('a tilted meter photo asks for a retake; "Use anyway" fills the slot with t
   await expect(row(page, 'Electricity meter')).toContainText('Needs a new photo')
 
   // A roof photo for the cabinet stays rejected, for the record.
-  await take(page, page.getByRole('button', { name: 'Take photo: Meter cabinet' }), photoFile(15))
+  await takeFor(page, 'Meter cabinet', photoFile(15))
   await expect(card(page)).toContainText('Wrong subject')
 
   // Human override on the meter photo.
@@ -140,7 +159,7 @@ test('a tilted meter photo asks for a retake; "Use anyway" fills the slot with t
 
 test('"Take again" replaces the refused photo', async ({ page }) => {
   await photoStep(page, 'Retake')
-  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), await tilted(page, 11))
+  await takeFor(page, 'Electricity meter', await tilted(page, 11))
   await expect(card(page)).toContainText('Needs a new photo')
   await take(page, card(page).getByRole('button', { name: 'Take again' }), photoFile(11))
   await expect(card(page)).toContainText('Accepted')
@@ -164,7 +183,7 @@ async function blank(page) {
 
 test('"Take again" on a wrong-subject photo keeps it, so it can still be moved where it belongs', async ({ page }) => {
   await photoStep(page, 'Wrong then right')
-  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), photoFile(15))
+  await takeFor(page, 'Electricity meter', photoFile(15))
   await expect(card(page)).toContainText('Wrong subject')
   await take(page, card(page).getByRole('button', { name: 'Take again' }), photoFile(11))
   await expect(card(page)).toContainText('Accepted')
@@ -178,7 +197,7 @@ test('"Take again" on a wrong-subject photo keeps it, so it can still be moved w
 
 test('"Use anyway" needs a slot: a refused photo with none offers the slot choice instead', async ({ page }) => {
   await photoStep(page, 'No slot')
-  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Take photo' }), await blank(page))
+  await take(page, page.locator('.guide-capture').getByRole('button', { name: 'Take photo' }), await blank(page))
   await expect(card(page)).toContainText('Needs a new photo')
   await expect(card(page)).toContainText('No slot yet')
   await expect(card(page).getByRole('button', { name: 'Use anyway' })).toHaveCount(0)
@@ -191,7 +210,7 @@ test('"Use anyway" needs a slot: a refused photo with none offers the slot choic
 
 test('reassigning an accepted photo in the photo dialog moves it everywhere: card, guide row and slot board', async ({ page }) => {
   await photoStep(page, 'Reassign')
-  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Take photo' }), photoFile(19))
+  await take(page, page.locator('.guide-capture').getByRole('button', { name: 'Take photo' }), photoFile(19))
   await expect(card(page)).toContainText('In: Meter cabinet')
   await card(page).locator('.verdict-thumb').click()
   const form = page.locator('#photo-form')
@@ -210,7 +229,7 @@ test('reassigning an accepted photo in the photo dialog moves it everywhere: car
 
 test('offline, a renamed photo is not checked: it waits for a person in the guide, the review and the handover', async ({ page }) => {
   await photoStep(page, 'Unchecked')
-  await take(page, page.getByRole('button', { name: 'Take photo: Roof tile' }), renamed(0, 'IMG_1234.jpeg'))
+  await takeFor(page, 'Roof tile', renamed(0, 'IMG_1234.jpeg'))
   await expect(card(page)).toContainText('Added, not checked')
   await expect(row(page, 'Roof tile')).toHaveClass(/warn/)
   await expect(row(page, 'Roof tile')).toContainText('Added, not checked')
@@ -236,8 +255,8 @@ test('offline, a renamed photo is not checked: it waits for a person in the guid
 
 test('Review: photos that still need a decision get one line to the Photos page', async ({ page }) => {
   await photoStep(page, 'Decide')
-  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), photoFile(15))
-  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Choose from gallery' }), photoFile(36))
+  await takeFor(page, 'Electricity meter', photoFile(15))
+  await take(page, page.locator('.guide-capture').getByRole('button', { name: 'Choose from gallery' }), photoFile(36))
   await expect(card(page)).toContainText('Please confirm')
   await expect(card(page).locator('.verdict-msg')).not.toContainText('Which photo is it?')
   await page.getByRole('button', { name: 'Continue to review' }).click()
@@ -249,11 +268,13 @@ test('Review: photos that still need a decision get one line to the Photos page'
 test('German: the override reason, the slot names and the move list are German', async ({ page }) => {
   await photoStep(page, 'Deutsch')
   await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
-  await take(page, page.locator('.guide-photo [data-role="meter"]'), await tilted(page, 11))
+  await page.locator('.guide-photo [data-role="meter"]').click()
+  await take(page, page.locator('#dialog [data-action="photo"][data-role="meter"]'), await tilted(page, 11))
   await expect(card(page).locator('.verdict-msg')).toHaveText('Das ist der Stromzähler, gut, aber es ist schief aufgenommen. Bitte noch einmal fotografieren.')
   await card(page).locator('[data-action="photo-use-anyway"]').click()
   await expect(card(page).locator('.verdict-msg')).toHaveText('Von Ihnen bestätigt trotz: es ist schief aufgenommen.')
-  await take(page, page.locator('.guide-photo [data-role="cabinet"]'), photoFile(15))
+  await page.locator('.guide-photo [data-role="cabinet"]').click()
+  await take(page, page.locator('#dialog [data-action="photo"][data-role="cabinet"]'), photoFile(15))
   await expect(card(page).locator('.verdict-msg')).toHaveText('Das ist vermutlich ein Dach, nicht der Zählerschrank (Sicherheit 90 %). Es passt zu „Dachübersicht“.')
   // The move list: guide subjects by their short name, other slots by their German checklist title.
   const options = await card(page).locator('select[name=slot] option').allTextContents()

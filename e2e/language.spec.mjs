@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, signOut, startVisit } from './helpers.mjs'
+import { signIn, signOut, startVisit, passTalk } from './helpers.mjs'
 
 // EN | DE on every screen: one language for the whole app, kept across reloads, without losing what is open.
 test.use({ viewport: { width: 390, height: 844 } })
@@ -80,7 +80,7 @@ test('switching mid-visit keeps the visit; the homeowner check-in follows the sa
   await page.locator('#customer-new-form input[name=name]').fill('Weber')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
-  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await passTalk(page)
   await expect(page).toHaveURL(/#guide\/2$/)
   await switchTo(page, 'DE')
   await expect(page).toHaveURL(/#guide\/2$/)

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, startOwnCheckIn, startVisit } from './helpers.mjs'
+import { signIn, startOwnCheckIn, startVisit, passTalk, recordWithConsent, markCostly } from './helpers.mjs'
 
 // Findings of the UI review: browser Back, empty record pages, strict but never stuck homeowner chat,
 // one way of counting, long names, dialogs and the plain words people see.
@@ -35,15 +35,16 @@ test('browser Back walks the guided steps, and a finished visit never reopens it
   await newVisit(page)
   await page.getByRole('button', { name: /Let’s start/ }).click()
   await expect(page).toHaveURL(/#guide\/1$/)
-  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await passTalk(page)
   await expect(page).toHaveURL(/#guide\/2$/)
   await page.getByRole('button', { name: /Continue to review/ }).click()
   await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'The photos' })).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'The conversation' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What the conversation left open' })).toBeVisible()
   await page.goForward(); await page.goForward()
+  await markCostly(page)
   await page.getByRole('button', { name: 'Finish visit' }).click()
   await expect(page.locator('.flash-line')).toHaveText('Visit finished and saved.')
   await page.goBack()
@@ -146,7 +147,7 @@ test('a recording that could not be transcribed says one plain thing in the guid
   await page.route('**/api/bootstrap', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), transcription: null } }) })
   await newVisit(page)
   await page.getByRole('button', { name: /Let’s start/ }).click()
-  await page.getByRole('button', { name: /Record now/ }).click()
+  await recordWithConsent(page)
   await expect(page.getByText('Copilot is listening')).toBeVisible()
   await page.waitForTimeout(1500)
   await page.getByRole('button', { name: 'Stop recording' }).click()

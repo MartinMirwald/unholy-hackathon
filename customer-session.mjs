@@ -1,5 +1,6 @@
 // The realtime session of the homeowner's voice call (customer mode). Kept apart from server.mjs so it can be tested
 // without a server or a key: tests/customer-session.test.mjs checks the rules, the tool schema and the audio settings.
+import { VOICE_TURN } from './public/answer-check.mjs'
 
 // The voice call of customer mode. The server builds the agenda from known item ids; the model leads the conversation,
 // and every answer goes back to the app through a tool call. The app files it only if the homeowner's
@@ -33,9 +34,11 @@ export function customerCallSession(offer, transcription, realtimeModel) {
         : 'Start with a short hello, say it takes about ten minutes and that "I don\'t know" is always fine, then ask the first item.',
       // Strict answer capture.
       'STRICT ANSWERS. File an answer only if the homeowner\'s own words contain it. These are NOT answers: "okay", "ok", "hm", "mhm", "ja" or "yes" to a question that is not a yes/no question, silence, filler, noise, a counter-question, words that do not fit the question, or an option they rule out ("not 5 to 7", "ja, ich glaube nicht"). Never assume, never pick an option for them, never complete a half answer yourself.',
+      // Silence and noise: the app passes on only real speech, but the model must not fill gaps either.
+      'LISTENING. Ask one question at a time, then stop talking and wait. If you hear nothing clear, only noise, music, a TV, other people in the room, or a few unclear sounds, stay silent and keep waiting: do not reply to background noise and do not guess what was said. Never invent an answer, never answer for the homeowner, never assume a value from earlier talk.',
       'If you could not catch an answer, say plainly ' + notCaught + ' and ask the item again, naming the choices once. At most two repeats; after that kindly offer to leave it open ("I don\'t know is fine, the consultant checks it on site") and call skip_item if they agree.',
       'record_answer: item_id; values = the exact option texts from options (one for type Radio, one or more for type Checkbox), or for items without options their answer in their own short words; quote = the homeowner\'s exact words from their last reply that contain the answer, verbatim, in the language they spoke, not translated or paraphrased; confidence = high only if they named it clearly and unambiguously, medium if you interpreted everyday words, low if you are unsure. Only clear, high-confidence answers are filed at once; the app asks you to read anything else back first. Each reply of theirs answers one question unless they clearly answered several.',
-      'For numbers, ranges and choices you interpreted (for example "about 8" for a size range, or "next spring" for a timeline), read the answer back in one short sentence and let them confirm before you file it. If the app answers that the answer was not filed, follow its note: ask again, never insist and never file something different.',
+      'READ-BACK. Anything that is not an option named in full, a clear yes or no, or an exact number, read the answer back before it counts: say "You said ..., is that right?" and wait for a clear yes (for example "about 8" for a size range, "next spring" for a timeline, a place in their own words). The screen shows Yes and No buttons for it too. If the app answers that the answer was not filed, follow its note: ask again, never insist and never file something different.',
       'If they do not know or want to skip, call skip_item and tell them that is fine, the consultant will check it on site. If they do not understand, rephrase the question simply with the everyday example in explain_simply, then ask again.',
       'Photos: ask them to take the photo as described in how_to_ask, then call request_photo. For a meter or a meter cabinet tell them to photograph only and not to touch anything inside. Then wait: the app tells you whether the photo arrived and whether it has to be retaken.',
       'Side questions, jokes, doubts or rude remarks: answer briefly, kindly and calmly, like a professional who is not offended, then bring the focus back to the open item. For prices, legal or safety questions say that the consultant will answer that at the visit. Never promise anything on behalf of the installer.',
@@ -62,9 +65,10 @@ export function customerCallSession(offer, transcription, realtimeModel) {
         // near_field: the homeowner holds the phone in hand or at the ear, close to the microphone. far_field (meant for
         // laptops and conference rooms) was tried for these calls and reverted (commit 83b0e1e), so it stays near_field.
         noise_reduction: { type: 'near_field' },
-        // Slow speakers and phone pauses: a longer silence before the turn ends, more audio kept before speech starts,
-        // and a slightly higher threshold so loudspeaker echo and room noise do not start a turn.
-        turn_detection: { type: 'server_vad', threshold: .55, prefix_padding_ms: 500, silence_duration_ms: 850, create_response: true, interrupt_response: true },
+        // Since the room-noise fixes: threshold .6, more audio before speech and a full second of silence to end a turn.
+        // The app answers a turn itself (create_response false) once the transcript is real speech, and cuts the
+        // assistant off only for real words (interrupt_response false). See VOICE_TURN in public/answer-check.mjs.
+        turn_detection: { ...VOICE_TURN },
       },
       output: { voice: 'marin' },
     },

@@ -93,6 +93,7 @@ function answer(name, body) {
       ],
       promises: [], personCheck: 5,
       photoMentions: [{ field: id('Scaffolding area'), segment: 7 }],
+      followUps: [{ topic: 'Main fuse', tier: 1, question: 'What is the main fuse rating?', question_de: 'Wie hoch ist die Hauptsicherung?', reason: 'A heat pump draws a lot of current.', reason_de: 'Eine Wärmepumpe zieht viel Strom.', segment: 2 }],
     }
   }
   throw new Error('Unexpected structured output: ' + name)

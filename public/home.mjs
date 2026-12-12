@@ -95,13 +95,25 @@ export function homePage(ctx) {
     '<a class="home-start" href="#customers">' + icon('users') + '<span><b>' + t('home.customers') + '</b><small>' + t('home.customersSub', { n: cache.length }) + '</small></span>' + icon('chevron-right') + '</a></div>' + foot() + '</section>'
 }
 
+/** A sent check-in whose homeowner left points open: "Needs on-site check: N items" and their names, highest cost first. */
+function onSite(record) {
+  const notice = record.mode === 'customer' && record.state?.customer?.finished ? record.state.customer.notice : null
+  if (!notice?.count) return ''
+  const lang = getLanguage() === 'de' ? 'de' : 'en'
+  const names = notice.items.map(item => item.name?.[lang] || item.name?.en || '').filter(Boolean)
+  const escape = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+  // The three costliest by name; the whole list is on the record's overview.
+  const more = names.length - 3
+  return '<span class="onsite-flag" title="' + escape(names.join(', ')) + '"><b>' + t('customers.onSite', { n: notice.count }) + '</b><small>' + escape(names.slice(0, 3).join(', ')) + (more > 0 ? ' +' + more : '') + '</small></span>'
+}
+
 /** The database: one row per customer, newest first. */
 export function customersPage(ctx) {
   const { icon, escape } = ctx
   const row = record => { const [tone, label] = status(record); return '<tr data-action="open-record" data-id="' + escape(record.id) + '" tabindex="0">' +
     '<td class="who"><b>' + escape(record.name) + '</b><small>' + escape(addressOf(record)) + '</small></td>' +
     '<td class="wide">' + kind(record) + '</td><td class="wide">' + date(record.created || record.updated) + '</td>' +
-    '<td><span class="pill ' + tone + '">' + label + '</span><small>' + t('customers.answered', { filled: record.filled, total: record.total }) + (record.review ? ' · ' + t('customers.toCheck', { n: record.review }) : '') + '</small></td>' +
+    '<td><span class="pill ' + tone + '">' + label + '</span><small>' + t('customers.answered', { filled: record.filled, total: record.total }) + (record.review ? ' · ' + t('customers.toCheck', { n: record.review }) : '') + '</small>' + onSite(record) + '</td>' +
     '<td class="go">' + icon('chevron-right') + '</td></tr>' }
   return '<section class="customers"><div class="page-head"><div><h1>' + t('customers.title') + '</h1><p class="muted">' + t('customers.lead') + '</p></div></div>' +
     (cache.length ? '<div class="panel table-wrap"><table class="records"><thead><tr><th>' + t('customers.colCustomer') + '</th><th class="wide">' + t('customers.colType') + '</th><th class="wide">' + t('customers.colDate') + '</th><th>' + t('customers.colStatus') + '</th><th></th></tr></thead><tbody>' + cache.map(row).join('') + '</tbody></table></div>'

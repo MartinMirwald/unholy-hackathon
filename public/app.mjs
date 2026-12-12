@@ -6,7 +6,8 @@ import { offlineTranscript } from './transcript-rules.mjs'
 import { OPTION_DE, agenda as checkInAgenda } from './customer-agenda.mjs'
 import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, isDemo, photoCount, recordBar, recordLanguage, refreshRecords, saveRecord, showActiveTab, toCheckItems } from './home.mjs'
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
-import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, reaskOpenQuestion } from './customer.mjs'
+import { talkPause, talkSpeech, talkSubmit } from './talk.mjs'
+import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, onSiteCard, reaskOpenQuestion } from './customer.mjs'
 import { fieldTitle, getLanguage, guideEntry, locale, onLanguageChange, optionLabel, registerFields, sectionLabel, setLanguage, t } from './i18n.mjs'
 import { browserStore, createAuth } from './auth.mjs'
 import { accountAction, accountSubmit, initials, signinPage } from './account.mjs'
@@ -50,6 +51,9 @@ let timer
 let recorder, recognition
 let voiceMonitor, queuedQuestion, speakingQuestion
 let liveVoice
+// Private pause (nothing is recorded) and the live reconnect after a dropped call.
+let recordingPaused = false
+let liveRetry = null, liveRetries = 0
 const audioUrls = new Map()
 const askedQuestions = new Set()
 const photoInvestigations = new Set()
@@ -157,6 +161,12 @@ const ctx = {
   // How long a self check-in is, counted the way the check-in itself counts: [questions, photos].
   checkInSize: () => { const list = checkInAgenda(review(boot.fields, blank(false))); return [list.filter(item => item.kind === 'question').length, list.filter(item => item.kind === 'photo').length] }, busy: () => busy, recording: () => recording, guide: () => Object.fromEntries(Object.entries(boot.guide).map(([role, entry]) => [role, guideEntry(role, entry)])), setFilter: value => { filter = value },
   blank: sample => blank(sample), modal: (title, body) => modal(title, body), closeDialog: () => dialog.close(), action, icon, escape,
+  // The guided camera (camera.mjs): the next photo replaces a refused one, and the native file input as fallback.
+  replaceNext: id => { replacePhotoId = id || '' }, chooseFile: (nextRole, slot, library, replace) => focusRole(nextRole, slot, library, replace),
+  // The guided Talk step (talk.mjs): analysis, recording with consent, live voice, the private pause.
+  analyze: segments => analyzeTranscript(segments), startRecording: () => startRecording(), startLive: () => startLiveVoice(),
+  pause: () => pauseRecording(), resume: () => resumeRecording(), paused: () => recordingPaused, captions: () => Boolean(recognition),
+  liveStatus: () => liveVoice ? (liveVoice.ready ? 'live' : 'connecting') : liveRetry ? 'reconnecting' : 'off', transcription: () => Boolean(boot?.transcription),
   // Sign-in (prototype): the signed-in user, the auth service, and what happens after signing in or out.
   user: () => user, auth, signedIn: next => signedIn(next), signOut: () => signOut(), pendingTarget: () => pendingTarget,
 }
@@ -496,7 +506,8 @@ function demoOverview() {
 
 /** A customer's record: the way back into an unfinished visit, then what was captured and what is open. */
 function recordSummary() {
-  return continueCard(ctx) + summaryBody()
+  // A sent homeowner check-in with open points: what the consultant has to check on site (customer.mjs).
+  return continueCard(ctx) + onSiteCard(ctx) + summaryBody()
 }
 
 // The content of an overview: progress, a few figures, what is still open, the address check. No links.
@@ -651,6 +662,8 @@ function openDataPanel() {
 const recordingName = capture => capture.recovered || capture.name === 'Recovered visit recording' ? t('rec.recoveredName') : capture.name
 const recordingError = capture => /^Recovered/.test(capture.error || '') ? t('rec.recovered') : !capture.error || capture.error === NOT_TRANSCRIBED ? t('rec.notTranscribed') : capture.error
 function recordingCard(capture) {
+  if (!capture.audio) return '<div class="recording-card"><div class="recording-label"><b>' + escape(recordingName(capture)) + '</b></div><p class="muted" role="status">' + t('rec.audioDeleted') + '</p>' +
+    (capture.status === 'ready' ? '<div class="recording-actions">' + action('recording-transcript', t('rec.read'), 'file-text', 'outline', 'data-id="' + capture.id + '"') + '</div>' : '') + '</div>'
   if (!audioUrls.has(capture.id)) audioUrls.set(capture.id, URL.createObjectURL(capture.audio))
   const url = audioUrls.get(capture.id)
   const duration = capture.duration ? ' · ' + Math.floor(capture.duration / 60) + 'm ' + capture.duration % 60 + 's' : ''
@@ -1246,14 +1259,14 @@ dialog.addEventListener('keydown', event => {
 })
 
 function showExport() {
-  const output = exportChecklist(result, { name: state.name, photos: state.photos })
+  const output = exportChecklist(result, { name: state.name, photos: state.photos, marks: state.talkMarks, followUpAnswers: state.followUpAnswers, segments: state.segments, extracted: state.extracted })
   modal(t('dlg.export'), '<p class="muted">' + t('dlg.exportLead') + '</p>' +
     '<pre id="export-json" class="export" tabindex="0">' + escape(JSON.stringify(output, null, 2)) + '</pre><div class="dialog-actions">' +
     action('download-json', t('common.download'), 'download', 'primary') + action('copy-json', t('common.copy'), 'copy', 'outline') + '</div>')
 }
 
 function downloadExport() {
-  const blob = new Blob([JSON.stringify(exportChecklist(result, { name: state.name, photos: state.photos }), null, 2)], { type: 'application/json' })
+  const blob = new Blob([JSON.stringify(exportChecklist(result, { name: state.name, photos: state.photos, marks: state.talkMarks, followUpAnswers: state.followUpAnswers, segments: state.segments, extracted: state.extracted }), null, 2)], { type: 'application/json' })
   const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'reonic-checklist-' + state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.json' })
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
@@ -1363,6 +1376,8 @@ function updateTimer() {
 
 async function startRecording() {
   if (recording || busy) return
+  recordingPaused = false
+  liveRetries = 0
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     return notify(t('toast.mic'))
   }
@@ -1426,7 +1441,7 @@ async function startRecording() {
       recognition.interimResults = false
       recognition.lang = language === 'de' ? 'de-DE' : 'en-GB'
       recognition.onresult = event => {
-        if (!recording || state.id !== visitId || speakingQuestion || liveVoice?.ready) return
+        if (!recording || recordingPaused || state.id !== visitId || speakingQuestion || liveVoice?.ready) return
         const newLines = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal)
         if (!newLines.length) return
         state.segments = [...state.segments, ...newLines.map(result => ({ recordingId: id, provisional: true, speaker:'Unidentified speaker', timeSeconds:(Date.now()-startedAt)/1000, text:result[0].transcript }))]
@@ -1453,6 +1468,8 @@ async function startRecording() {
 function stopRecording() {
   if (!recording) return recorderStopped || Promise.resolve()
   recording = false
+  recordingPaused = false
+  clearTimeout(liveRetry); liveRetry = null
   liveVoice?.voice.close()
   try { recognition?.stop() } catch {}
   recognition = null
@@ -1473,6 +1490,8 @@ async function addRecording(audio, options = {}) {
     language: options.language || '',
     duration: options.duration,
     audio, status: 'pending',
+    // Recorded after the consent card: the audio is deleted once it is text (talk.mjs).
+    ...(state.consent?.deleteAudio || options.deleteAfter ? { deleteAfter: true } : {}),
   }
   state.recordings = [capture, ...state.recordings]
   save()
@@ -1523,6 +1542,12 @@ async function transcribeRecording(id) {
     const later = first < 0 ? [] : state.segments.slice(first).filter(segment => segment.recordingId !== id)
     capture.transcript = replacements
     capture.status = 'ready'
+    if (capture.deleteAfter) {
+      // As promised on the consent card: the audio goes, the text stays.
+      capture.audio = null
+      capture.audioDeleted = true
+      if (audioUrls.has(capture.id)) { URL.revokeObjectURL(audioUrls.get(capture.id)); audioUrls.delete(capture.id) }
+    }
     busy = ''
     await analyzeTranscript([...earlier, ...replacements, ...later])
     notify(t('toast.transcriptReady'))
@@ -1573,8 +1598,8 @@ function closeVoiceMonitor() {
 }
 
 function checkForPause() {
-  if (!queuedQuestion || !voiceMonitor?.analyser) return
-  if (Date.now() > queuedQuestion.expires) {
+  if (!voiceMonitor?.analyser) return
+  if (queuedQuestion && Date.now() > queuedQuestion.expires) {
     queuedQuestion = null
     render()
     return notify(t('toast.noPause'))
@@ -1585,13 +1610,42 @@ function checkForPause() {
   const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length)
   if (rms >= .012) voiceMonitor.quietSince = 0
   else if (!voiceMonitor.quietSince) voiceMonitor.quietSince = Date.now()
-  else if (Date.now() - voiceMonitor.quietSince >= 1500) {
+  // The guided Talk step: after three quiet seconds one quiet nudge on the costliest open question; speech clears it.
+  const quiet = voiceMonitor.quietSince ? Date.now() - voiceMonitor.quietSince : 0
+  if (quiet >= 3000 && !voiceMonitor.pauseSeen && !recordingPaused) {
+    voiceMonitor.pauseSeen = true
+    if (view === 'guide' && talkPause()) render()
+  } else if (!quiet && voiceMonitor.pauseSeen) {
+    voiceMonitor.pauseSeen = false
+    if (view === 'guide' && talkSpeech()) render()
+  }
+  if (queuedQuestion && quiet >= 1500) {
     const question = queuedQuestion
     queuedQuestion = null
     const current = nextQuestion()
     if (current?.id === question.id) speakQuestion(question)
     else { render(); notify(t('toast.checklistMoved')) }
   }
+}
+
+/** Private pause: nothing is recorded or streamed until the consultant resumes. */
+function pauseRecording() {
+  if (!recording || recordingPaused || recorder?.state !== 'recording') return
+  recorder.pause()
+  recordingPaused = true
+  // A muted track sends silence to live voice; browser captions use their own microphone and are stopped.
+  voiceMonitor?.stream.getAudioTracks().forEach(track => { track.enabled = false })
+  try { recognition?.stop() } catch {}
+  render()
+}
+
+function resumeRecording() {
+  if (!recording || !recordingPaused) return
+  recordingPaused = false
+  voiceMonitor?.stream.getAudioTracks().forEach(track => { track.enabled = true })
+  if (recorder?.state === 'paused') recorder.resume()
+  try { recognition?.start() } catch {}
+  render()
 }
 
 function speakQuestion(question) {
@@ -1656,6 +1710,14 @@ function startLiveVoice() {
         clearTimeout(live.captionTimer)
         liveVoice = null
         if (live.turn) window.speechSynthesis?.cancel()
+        // A dropped call (or the session limit) reconnects while the visit is still recording, up to three times in a row.
+        // Leaving on purpose closes without a reason and does not reconnect.
+        if (reason && recording && liveRetries < 3) {
+          liveRetries++
+          notify(t('talk.reconnecting'))
+          liveRetry = setTimeout(() => { liveRetry = null; if (recording && !liveVoice) startLiveVoice(); else render() }, 1500)
+          return render()
+        }
         if (reason && recording) notify(t('toast.liveContinues', { reason }))
         if (recording) render()
       },
@@ -1771,6 +1833,7 @@ function handleLiveEvent(live, event) {
   switch (event.type) {
     case 'session.created':
       live.ready = true
+      liveRetries = 0
       break
     case 'input_audio_buffer.speech_started':
       clearTimeout(live.timer)
@@ -2315,7 +2378,7 @@ document.addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.target
   const data = new FormData(form)
-  if (accountSubmit(form, data, ctx) || homeSubmit(form, data, ctx) || customerSubmit(form, data, ctx)) return
+  if (accountSubmit(form, data, ctx) || homeSubmit(form, data, ctx) || customerSubmit(form, data, ctx) || talkSubmit(form, data, ctx)) return
   if (form.id === 'new-form') {
     state = { ...blank(), name: data.get('name').trim() || 'New site visit', place: data.get('place').trim() || 'Location pending' }
     pipeline = null
@@ -2456,7 +2519,8 @@ $('#audio-input').addEventListener('change', async event => {
   const type = types[extension]
   if (!type) return notify(t('toast.audioType'))
   if (dialog.open) dialog.close()
-  await addRecording(new Blob([file], { type }), { name: file.name, language: state.language || '' })
+  // From the guided visit the uploaded audio is also deleted once it is text; the file stays on the phone.
+  await addRecording(new Blob([file], { type }), { name: file.name, language: state.language || '', deleteAfter: view === 'guide' })
 })
 
 window.addEventListener('hashchange', () => {

@@ -4,6 +4,14 @@ Photos and the conversation from a home visit go in. The installer's Reonic chec
 
 Reonic track · CSEE x OpenAI Hackathon, Munich, December 2026.
 
+## Quick start for reviewers
+
+1. `npm ci && npm start` (Node 22+), then open http://localhost:4173. No API key needed: local rules and photo labels.
+2. Fastest path, no sign-in: Home → **See a demo** → **Visit 1** → tabs **Overview** (flags), **Checklist** (evidence per answer), **Talk** → **Add an email** (creates a conflict).
+3. Consultant: **I'm the consultant** → **Use demo account** (`demo@consultant.test` / `reonic-demo`) → **Start a site visit**.
+4. Homeowner: **I'm the homeowner** → **Use demo account** (`demo@homeowner.test` / `reonic-demo`) → **Start your self check-in**.
+5. Tests, offline: `npm test`, `npm run evaluate`, `npx playwright install chromium && npm run test:e2e`. Requirement map: `REQUIREMENTS.md`; code tour: `CLAUDE.md`, `ARCHITECTURE.md`.
+
 ## The demo in five minutes
 
 ```sh
@@ -19,6 +27,18 @@ npm start          # http://localhost:4173
 Without an API key everything above runs on local rules and our photo labels. With `OPENAI_API_KEY` in `.env` the same buttons run the model pipeline (see *Enable the OpenAI pipeline*).
 
 More to show: *Import photos* takes many photos at once (try the corrugated roof and the half-timbered house from the challenge images); *Checklist → Other checklist* fills a different checklist with conditional items; *Checklist → Export JSON* gives the output format from the challenge brief; *Address check* asks the Bavarian monument register whether the building is listed; *Start recording* is the live voice copilot.
+
+## The guided Talk step
+
+The consultant's Talk step is the same in all three modes (Record now, Upload a recording, Upload a transcript), plus *Notes only, no audio* and *Replay sample visit*. There is no skip.
+
+1. **Where the questions come from.** The checklist itself, flattened from its blocks (`missedItems` in `public/visit.mjs`): one question per field title, with a tier (1 costly if missed, 2 important, 3 nice to have), why it matters and the exact words to say, in English and German. Plus deterministic follow-up rules on what was said (`followUps`): old meter cabinet, roof material and asbestos, heat pump outdoor unit and noise, hot water tank space, narrow access, main fuse rating, heritage protection, wallbox and parking, battery location, existing PV, solar thermal, and numbers said with a hedge. With a key, the transcript extraction may add model follow-ups (`followUps` in the `visit_transcript` schema); the rules alone work offline.
+2. **Record now.** A consent card first: everyone present agreed, the audio is deleted once it is text, § 201 StGB, and a notes-only option. While recording, a compact panel shows at most five open questions, costliest first; a row turns green with the quote that answered it, and after a pause one quiet nudge appears, once per question. *Private pause* stops recording and streaming. Without a live key or offline the card says so and the audio is recorded for later transcription; if that fails, the screen offers retry, upload a transcript, notes or the replay, never a dead end.
+3. **Replay sample visit** feeds Reonic transcript 1 through the same live panel and the same analysis at 20x, so a demo never depends on the microphone.
+4. **After any mode: what the conversation left open**, grouped by tier, each with the question, why it matters, and *Ask now* (answer inline), *Customer will send* or *Not applicable*; then *Suggested follow-ups from what was said*. Answers typed here or arriving later update the rows at once.
+5. **The gate** (`talkGate`): Photos opens only when a transcript exists and every tier 1 question is answered or marked; Finish needs the same plus the tier 1 photos (meter cabinet, meter 1.8.0, service connection box). One sentence says what is missing, one button goes there. Counts use the one rule of `counts()` in `home.mjs`.
+
+Tests: `tests/talk-follow-ups.test.mjs` (the three Reonic transcripts, German sentences, negations, the gate, the export) and `e2e/talk-guided.spec.mjs` (each mode, the gate, the replay).
 
 ## Pipeline design
 
@@ -77,8 +97,8 @@ There is no hidden test set, so we built our own.
 
 Automated checks:
 
-- `npm test`: 143 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
-- `npm run test:e2e`: 35 browser tests in headless Chromium, offline (4 for the checklist flow below, 6 for home, the guided visit, records, the demo label, the self check-in with pause and its voice call, the rest for the consultant's live voice and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
+- `npm test`: 214 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
+- `npm run test:e2e`: 97 browser tests in headless Chromium, offline (6 for the guided Talk step in `e2e/talk-guided.spec.mjs`, 4 for the checklist flow below, 6 for home, the guided visit, records, the demo label, the self check-in with pause and its voice call, the rest for the consultant's live voice and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
 - `npm run check`, and CI on every push.
 
 ## Known limitations
@@ -86,6 +106,7 @@ Automated checks:
 - **Not verified against the live API on this branch.** The photo-reading step (`photo_findings`), the richer transcript schema (`basis`, `revises`, `photoMentions`, `speakers`) and the Langfuse scores were built and tested against a local stand-in. Run one test visit with a key before the demo (see `docs/VERIFY_WITH_KEY.md`).
 - **The local rules are English and fitted to three conversations.** They are the offline fallback and a regression suite. German conversations need the model.
 - **Photo facts offline come from our hand-written labels**, matched by the original file name. With a vision key the model reads the photo.
+- **The guided camera is tested with Chromium's fake camera only.** Frames, level and the fallback to the phone camera are covered by `tests/camera.test.mjs` and `e2e/camera.spec.mjs`; a real phone camera and the iOS tilt-sensor permission still need a test on a device (see `docs/SPEC.md`, Guided camera).
 - **Ambiguous scenes need one tap.** A lawn or a wall cannot be told apart as "heat pump location" or "wall penetration" from one photo. The model suggests, the consultant confirms.
 - **Known misses** (shown on the Evaluation page): the desired size when it is only implied ("ten, eleven is plenty"), details of an existing system, the lowest point of the access route when it is measured in another sentence, "leave the charger off the quote".
 - **No speaker identification offline** beyond "who measures and photographs is the consultant". A played video or a phone call is ignored when it has three lines or fewer.
@@ -146,7 +167,7 @@ Add `REONIC_REALTIME_API_KEY` to the private, git-ignored `.env` in the project 
 2. Tap **Ask at next pause** to read the displayed checklist question in the device's speech voice. **Hands-free follow-ups** checks the same catalog after completed, transcribed turns. A person starting to speak cancels playback.
 3. **Leave live session** closes the voice connection. The local audio recording continues until you stop it.
 
-Live voice uses `gpt-realtime-2.1-mini` by default and is metered separately from local transcription. The default connection limit is three minutes. Set `REONIC_REALTIME_MODEL` or `REONIC_REALTIME_SECONDS` to change the model or session limit. The time limit is not a project spending cap. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [WebRTC guide](https://developers.openai.com/api/docs/guides/realtime-webrtc) · [Voice activity detection](https://developers.openai.com/api/docs/guides/realtime-vad)
+Live voice uses `gpt-realtime-2.1-mini` by default and is metered separately from local transcription. The default session lasts 1800 seconds (a whole visit); if the call drops or reaches the limit while the visit is still recording, the browser reconnects up to three times in a row. Set `REONIC_REALTIME_MODEL` or `REONIC_REALTIME_SECONDS` to change the model or session limit. The time limit is not a project spending cap. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [WebRTC guide](https://developers.openai.com/api/docs/guides/realtime-webrtc) · [Voice activity detection](https://developers.openai.com/api/docs/guides/realtime-vad)
 
 The homeowner self check-in is public, so the server limits what one address can spend: `REONIC_CUSTOMER_TURNS_PER_MINUTE` (default 30 typed assistant turns per minute), `REONIC_REALTIME_CALLS_PER_10_MIN` (default 6 live calls per 10 minutes), `REONIC_REALTIME_MAX_CONCURRENT` (default 10 live calls at once for the whole server) and `REONIC_CUSTOMER_CALL_SECONDS` (default 900, the fixed length of a homeowner call; the browser cannot raise it). Over a limit the server answers 429 and the check-in continues with its built-in typed questions. The limits are kept in memory per server process. Behind a proxy set `TRUST_PROXY=1` (automatic on Vercel and Render) so the caller's address is read from `X-Forwarded-For`. Live voice uses `REONIC_REALTIME_API_KEY`, or `OPENAI_API_KEY` when that is not set.
 

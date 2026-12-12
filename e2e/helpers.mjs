@@ -50,3 +50,25 @@ export async function startDemoCheckIn(page) {
   await page.getByRole('button', { name: 'See a demo' }).click()
   await page.getByRole('button', { name: 'Homeowner self check-in' }).click()
 }
+
+/** Guided Talk step, the fast way: a one-line transcript, every costly question marked "Not applicable", on to Photos. */
+export async function passTalk(page, text = 'Homeowner: We only want solar panels on the roof.') {
+  await page.locator('#transcript-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(text) })
+  await expect(page.locator('.talk-gate')).toBeVisible()
+  await markCostly(page)
+  await page.getByRole('button', { name: /Continue to photos|Weiter zu den Fotos/ }).click()
+  await expect(page).toHaveURL(/#guide\/2$/)
+}
+
+/** Marks every open costly question on the screen "Not applicable" (Talk, or the photo rows before Finish). */
+export async function markCostly(page) {
+  const open = page.locator('.talk-row.tier-1.open')
+  while (await open.count()) await open.first().getByRole('button', { name: /Not applicable|Trifft nicht zu/ }).click()
+}
+
+/** Record now, through the consent card: everyone agreed, then start. */
+export async function recordWithConsent(page) {
+  await page.getByRole('button', { name: /Record now/ }).click()
+  await page.getByLabel('Everyone present has agreed to the recording.').check()
+  await page.getByRole('button', { name: 'Agreed, start recording' }).click()
+}
