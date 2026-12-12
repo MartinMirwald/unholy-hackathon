@@ -25,11 +25,12 @@ Record with an API key after the checks in `VERIFY_WITH_KEY.md`. Keep a take wit
 
 | Time | Screen | Say |
 |---|---|---|
-| 0:00 | Title card, then the empty checklist | "After every home visit a consultant fills this checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. We fill it from the photos and the conversation." |
+| 0:00 | Title card, then Checklist of a new, empty visit (New visit → type a name → Create visit; the app opens on an example visit otherwise) | "After every home visit a consultant fills this checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. We fill it from the photos and the conversation." |
 | 0:15 | New visit → Visit 1, pipeline panel running | "A visit happens: a real 30-minute conversation and nine unsorted photos. Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
 | 0:35 | Checklist: Tile type, then the timeline | "Every answer has its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. He said as soon as possible, later four to six months. We take the correction and keep the old quote visible." |
 | 1:05 | Photos → upload slots | "Photos are in their slots. These slots say: taken on site, not uploaded. The consultant mentioned them in the conversation." |
 | 1:20 | Visit overview → Before you leave; import the corrugated roof | "Flags: old meter cabinet with the €3,500 he quoted, a reading that does not match the photographed meter, a possible asbestos roof." |
+| 1:35 | Visit overview → Address check, type a public building in Bavaria (e.g. Maximilianstraße 46, Augsburg; never a customer's address in a video) | "Data the homeowner does not have at hand: the monument register says listed building, permit to clarify. The building map says the next house is three metres away. Both are hints, a person confirms." |
 | 1:45 | Add email → conflict → one tap | "A second source disagrees. Conflict, both sources shown, one tap, and the checklist marks what changed." |
 | 2:05 | Evaluation page | "How we know it works: answer keys for all three Reonic conversations with their traps. N of 79 with the model. This is what still fails." |
 | 2:30 | Export JSON, other checklist | "Reonic's output format, and any checklist built from the same blocks." |

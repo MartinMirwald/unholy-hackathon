@@ -68,7 +68,7 @@ There is no hidden test set, so we built our own.
 | Scripted variants | 24 generated visits over cabinet, tile, hot water, wallbox, timeline | 120 of 120 |
 | Hand-written visits | 4 short visits with indirect wording | 19 of 20 |
 | Synthetic cases | 13 invented English and German snippets on meters, cabinets and the connection box, paired with labelled challenge photos | 22 of 24 (the two misses are German sentences the local rules do not read) |
-| Adversarial sentences | The neighbour's house, hypotheticals, negations, a timeline corrected twice, asbestos said out loud. Written by an independent reviewer, now unit tests | all pass after the fixes; 7 of 8 failed before |
+| Adversarial sentences | The neighbour's house, hypotheticals, negations, a timeline corrected twice, asbestos said out loud. Written by an independent reviewer, now unit tests | the reviewers' sentences pass after the fixes (7 of 8 failed in round 1, a second round found 9 more, also fixed); new wording will still find gaps, which is what the model path is for |
 | Model-written visits | `npm run evaluate -- --model`: the model writes 24 conversations from answer keys, then extracts them again; also scores the three real transcripts with the model | needs a key |
 
 `npm run evaluate` prints every miss with the expected answer and the reason. The same report is the *Evaluation* page, with a confidence calibration chart per suite.
@@ -77,7 +77,7 @@ There is no hidden test set, so we built our own.
 
 Automated checks:
 
-- `npm test`: 101 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
+- `npm test`: 104 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
 - `npm run test:e2e`: 14 browser tests in headless Chromium, offline (4 for the checklist flow below, 10 for voice, screen help and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
 - `npm run check`, and CI on every push.
 

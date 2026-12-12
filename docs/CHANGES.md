@@ -1,6 +1,6 @@
 # What this branch changes
 
-Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, and `yujie/field-atlas` (PR #4) with its seven conflicts resolved. 101 unit tests and 14 browser tests pass.
+Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, and `yujie/field-atlas` (PR #4) with its seven conflicts resolved. 104 unit tests and 14 browser tests pass.
 
 ## Merge order for the team
 
@@ -24,7 +24,7 @@ Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-p
 | Any checklist | `flattenChecklist`, `conditionalAction`, import, a second sample checklist | `public/visit.mjs`, `examples/` |
 | Export | Output format from the brief: value, status, confidence, evidence, note, flags | `exportChecklist` in `public/visit.mjs` |
 | Langfuse | One session per visit, step tags, evaluation trace with accuracy scores | `langfuse.mjs` |
-| Tests | 101 unit and integration tests, 14 browser tests, a local stand-in for the OpenAI API that validates every schema | `tests/`, `e2e/` |
+| Tests | 104 unit and integration tests, 14 browser tests, a local stand-in for the OpenAI API that validates every schema | `tests/`, `e2e/` |
 
 ## Behaviour that changed on purpose
 
@@ -59,3 +59,20 @@ Four reviewer agents that had not seen the code being written looked at challeng
 | "More sources" was one source | OpenStreetMap building outlines give the distance to the neighbouring building as a low-ranked hint |
 
 Not fixed, by choice or for time: a not-applicable status, per-part photo slots in the export, German text in the handover values, the `/api/*` passphrase lock in production, a pitch deck, business numbers (method in `docs/DEMO.md`, numbers need one timed manual fill).
+
+## Second review round, 12 December
+
+Two fresh reviewers checked the fixes with their own inputs and walked the video script click by click.
+
+| Finding | Fix |
+|---|---|
+| The new sentence guards dropped true statements ("My brother installed our balcony solar", "My parents built the house. It is not listed") | Guards work per clause and only on other people's property |
+| "Not sure whether it is listed" filled "Yes"; negated and asked timelines filled; a hedge "two metres high" became the neighbour distance; feet read as metres; a child's birthday taken as the date of birth; "asbestos was removed" raised the flag | Each has a guard and a test |
+| A rule resting on a model reading filled the cabinet answer | It proposes "Yes" at 60 %, a person confirms |
+| A correction reached only one copy for date of birth and photo quality | Every same-title item takes it |
+| The geocoder answered with another house number; an ensemble prefilled "Yes"; the flag said "permit needed" | Another number is "unknown"; an ensemble is a flag only; the flag says "clarify the permit" |
+| The home's own garage counted as the neighbour on the map | Outlines under 40 m² are ignored |
+| Signatures counted as "needs human" rows; screen help panel on every page; small tap targets on phones | Signature pill, panel only on the overview, 44 px targets |
+| The address check had no place in the video | 10 seconds at 1:35 in `docs/DEMO.md` |
+
+Open after round 2: the app opens on an example visit instead of an empty one, the pipeline panel counts are not refreshed after a later photo import, German handover values, the calibration chart, a pitch deck, business numbers.

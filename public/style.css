@@ -352,3 +352,9 @@ body.embedded-visit .desktop-crumb, body.embedded-visit .mobile-brand { display:
 .check-item summary em.proof .icon { width: 13px; height: 13px; flex: none; opacity: .75; }
 .check-item summary em.proof span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .open-data-result .attribution { display: block; margin-top: 6px; font-size: 11px; opacity: .75; }
+
+/* Phone: tap targets of at least 44 px, no text under 11 px */
+@media (max-width: 640px) {
+  .btn, .segmented button, .nav-link, .check-item summary { min-height: 44px; }
+  .pill, .slot small, .stat small, .bottom-nav span, .check-item summary em.proof { font-size: 11px; }
+}

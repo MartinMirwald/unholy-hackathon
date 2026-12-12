@@ -40,6 +40,9 @@ export async function lookupAddress(address, fetchers = { get }) {
   const [lon, lat] = feature.geometry.coordinates
   const label = [[p.street, p.housenumber].filter(Boolean).join(' ') || p.name, [p.postcode, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')
   // A street or a town without a house number is a point somewhere on it, not this building.
+  // The geocoder may answer with the nearest number it knows. Another house is not this house.
+  const asked = query.match(/\b\d+\s?[a-z]?\b/i)?.[0]?.replace(/\s/g, '').toLowerCase()
+  if (p.housenumber && asked && !query.toLowerCase().replace(/\s/g, '').includes(String(p.housenumber).replace(/\s/g, '').toLowerCase())) return { status: 'unknown', label, hits: [], note: 'The address search answered with house number ' + p.housenumber + ', not the one entered.' }
   if (!p.housenumber) return { status: 'unknown', label, hits: [], note: 'House number not found. Enter street, number and town.' }
   if (p.state !== 'Bayern' || p.countrycode && p.countrycode !== 'DE') return { status: 'outside', label, hits: [], lat, lon, note: 'The monument register used here covers Bavaria only.' }
   const info = await fetchers.get(MONUMENTS + '?' + new URLSearchParams({
@@ -95,7 +98,9 @@ export function parseNeighbours(json, lat, lon) {
   const home = ways.find(way => inside([0, 0], way.ring)) ||
     ways.map(way => ({ way, d: toPoint(way) })).filter(({ way, d }) => d < 8 && !NOT_A_NEIGHBOUR.has(way.tags.building)).sort((a, b) => a.d - b.d)[0]?.way
   if (!home) return { status: 'unknown', note: 'No building outline at this point on the map.' }
-  const others = ways.filter(way => way !== home && !NOT_A_NEIGHBOUR.has(way.tags.building))
+  // Small outlines (a garage or shed mapped as a plain building) are not a neighbouring house.
+  const area = ring => Math.abs(ring.slice(1).reduce((sum, [x, y], k) => sum + ring[k][0] * y - x * ring[k][1], 0)) / 2
+  const others = ways.filter(way => way !== home && !NOT_A_NEIGHBOUR.has(way.tags.building) && area(way.ring) >= 40)
     .map(way => ({ ...way, metres: ringToRing(home.ring, way.ring) })).sort((a, b) => a.metres - b.metres)
   const metres = others[0] ? Math.round(others[0].metres * 10) / 10 : null
   return { status: 'found', metres, bucket: BUCKETS.find(([max]) => (metres ?? Infinity) < max)[1], touching: others.filter(way => way.metres < 0.5).length,

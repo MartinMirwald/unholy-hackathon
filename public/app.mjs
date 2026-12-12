@@ -176,6 +176,8 @@ function navigate(target) {
 
 function showView(target) {
   view = target
+  // Screen help belongs to the visit overview. On the other pages it only adds noise.
+  const help = $('#visual-copilot'); if (help) help.hidden = target !== 'visit'
   render()
   window.scrollTo(0,0)
   main.focus({ preventScroll: true })
@@ -412,7 +414,7 @@ function checklist() {
       : first.kind === 'manual' ? 'Consultant' : first.kind === 'opendata' ? 'Monument register' : first.kind === 'map' ? 'Building map' : 'Rule'
     const more = item.evidence.filter(source => !source.superseded).length - 1
     const sure = item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? ' · ' + Math.round(item.confidence * 100) + '%' : ''
-    return '<em class="proof">' + icon(first.kind === 'photo' ? 'camera' : first.kind === 'manual' ? 'pencil' : 'message-circle') + '<span>' + escape(from + (more > 0 ? ' +' + more : '') + sure) + '</span></em>'
+    return '<em class="proof">' + icon(first.kind === 'photo' ? 'camera' : first.kind === 'manual' ? 'pencil' : first.kind === 'opendata' ? 'landmark' : first.kind === 'map' ? 'house' : 'message-circle') + '<span>' + escape(from + (more > 0 ? ' +' + more : '') + sure) + '</span></em>'
   }
   const body = item => {
     const openConflict = item.status === 'conflict' && item.options?.length > 1
@@ -432,7 +434,7 @@ function checklist() {
     '<div class="segmented" aria-label="Checklist filter">' + filters.map(([id, label, total]) => action('filter-' + id, label + ' <i>' + total + '</i>', null, filter === id ? 'selected' : '')).join('') + '</div>' +
     '<div class="checklist">' + ([...sections].map(([name,items]) => '<section class="panel"><div class="check-heading"><h2>' + escape(name) + '</h2><span>' + items.length + ' field' + (items.length === 1 ? '' : 's') + '</span></div>' +
     items.map(item => '<details class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(item.title) + '</b><small>' + escape(answer(item)) + '</small>' + proof(item) + '</span>' +
-      (changed.has(item.id) ? '<span class="pill blue">updated</span>' : '') + '<span class="pill ' + status[item.status] + '">' + item.status + '</span>' + icon('chevron-down') + '</summary>' + body(item) + '</details>').join('') + '</section>').join('') ||
+      (changed.has(item.id) ? '<span class="pill blue">updated</span>' : '') + (item.type === 'Signature' ? '<span class="pill neutral">signature</span>' : '<span class="pill ' + status[item.status] + '">' + item.status + '</span>') + icon('chevron-down') + '</summary>' + body(item) + '</details>').join('') + '</section>').join('') ||
       '<p class="empty">No fields in this view.</p>') + '</div>'
 }
 

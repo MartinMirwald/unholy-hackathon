@@ -202,7 +202,9 @@ test('open data: the monument register prefills the heritage question as a hint 
   const found = await lookupAddress('Maximilianstraße 46, Augsburg', { get: async (url, type) => type === 'json' ? place('Bayern') : answer })
   assert.equal(found.status, 'listed')
   assert.equal(found.label, 'Maximilianstraße 46, 86150 Augsburg')
-  assert.equal((await lookupAddress('Unter den Linden 1, Berlin', { get: async () => place('Berlin') })).status, 'outside')
+  assert.equal((await lookupAddress('Unter den Linden 46, Berlin', { get: async () => place('Berlin') })).status, 'outside')
+  // The geocoder answered with another house number: that is not this house.
+  assert.equal((await lookupAddress('Maximilianstraße 12, Augsburg', { get: async (url, type) => type === 'json' ? place('Bayern') : answer })).status, 'unknown')
 
   const result = review(fields, { openData: found })
   const listed = item(result, 'Is the building listed (heritage protection)?')
@@ -327,7 +329,7 @@ test('open data stays a hint: no house number is unknown, no entry prefills noth
   assert.ok(!listed.evidence.some(source => source.kind === 'opendata'))
   assert.ok(!ids(none).includes('heritage-register'))
   const ensemble = review(fields, { openData: { status: 'ensemble', label: 'Maximilianstraße 40, 86150 Augsburg', hits: [{ kind: 'ensemble', id: 'E-7-61-000-1', name: 'Altstadt Augsburg' }] } })
-  assert.equal(item(ensemble, 'Is the building listed (heritage protection)?').status, 'needs human')
+  assert.equal(item(ensemble, 'Is the building listed (heritage protection)?').status, 'missing')
   const flag = ensemble.actions.find(action => action.id === 'heritage-register')
   assert.equal(flag.level, 'medium')
   assert.match(flag.description.en, /not listed/)
@@ -364,4 +366,27 @@ test('open data: building outlines give the distance to the neighbour as a hint 
   assert.equal(onSite.evidence[0].kind, 'transcript')
   assert.notEqual(onSite.status, 'conflict')
   assert.match(onSite.note, /building map suggests/)
+})
+
+// Second review round, 12 December.
+test('guards keep true statements about this house and drop only the clause about someone else', () => {
+  const keys = lines => Object.fromEntries(offlineTranscript(talk(...lines)).cues.map(cue => [cue.key, cue.values[0]]))
+  assert.equal(keys([[H, 'My brother installed our balcony solar last year, so we have a balcony kit.']]).existingPV, 'Yes')
+  assert.equal(keys([[H, 'My parents built the house. It is not listed.']]).listed, 'No')
+  assert.equal(keys([[H, 'The neighbours have beaver tails, but ours are flat tiles.']]).tile, 'Flat tile')
+  assert.equal(keys([[H, 'I am not sure whether it is listed.']]).listed, undefined)
+  assert.equal(keys([[H, 'We don\'t want it as soon as possible.']]).timeline, undefined)
+  assert.equal(keys([[C, 'As soon as possible or more like in 4-6 months?']]).timeline, undefined)
+  assert.equal(keys([[H, 'The asbestos was removed in 2010.']]).roofRisk, undefined)
+  const far = keys([[C, 'How far is it to the neighbours?'], [H, 'The hedge is two metres high.'], [C, 'Fourteen metres to their wall.']])
+  assert.equal(far.distance, '10-20 m')
+  const born = keys([[C, 'And your date of birth?'], [H, 'Our son was born on the third of May.'], [H, 'Mine is the eleventh of February, forty-six.']])
+  assert.match(born.dob, /February/)
+})
+
+test('a rule that rests on a model reading proposes the cabinet answer, a person confirms', () => {
+  const photo = { id: 'c', name: 'cabinet.jpg', url: 'data:,c', review: { status: 'accepted', slots: [], findings: { facts: { fuseType: 'Screw-in fuses', board: 'Wooden board' }, confidence: .9, suggested: [] } } }
+  const cabinet = item(review(fields, { photos: [photo] }), 'Meter cabinet replacement')
+  assert.deepEqual(cabinet.values, ['Yes'])
+  assert.equal(cabinet.status, 'needs human')
 })

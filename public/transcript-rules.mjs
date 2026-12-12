@@ -109,13 +109,15 @@ export function photoMentions(segments, consultants = consultantSpeakers(segment
 // and wishes that are taken back in the same breath ("if we had a tank, but we do not",
 // "as soon as possible would be nice, but not before summer") say nothing about this visit.
 // Sentences about the distance to the neighbours stay.
-const otherHouse = /\b(?:neighbou?rs?(?:'s|s')? (?:house|roof|place|garage|cabinet|meter|tiles?|have|has|had|got|is|are)|my (?:brother|sister|parents|friend|colleague|cousin)(?:'s)?|their (?:roof|house|meter|cabinet|tiles?))\b/
+const otherHouse = /\b(?:neighbou?rs?(?:'s|s')? (?:house|roof|place|garage|cabinet|meter|tiles?|offer|system)|neighbou?rs? (?:have|has|had|got)|my (?:brother|sister|parents|friend|colleague|cousin)(?:'s?)? (?:house|roof|place|offer|system|cabinet|meter)|their (?:roof|house|meter|cabinet|tiles?|offer))\b/
 const distanceTalk = /\b(?:met(?:er|re)s?|far|distance|boundary|fence|measure|scaffold|noise|access)\b/
-const hypothetical = /\bif (?:we|i|you) (?:had|were|got)\b/
+const takenBack = /\bif (?:we|i) had\b.*\bbut (?:we |i )?(?:do not|don't|haven't|have not)\b/
+// Only the clause about the other house is dropped: "the neighbours have beaver tails, but ours are flat tiles"
+// keeps its second half.
 const ownSentences = text => String(text).split(/(?<=[.!?])\s+/).map(sentence => {
-  const plain = normalized(sentence)
-  if (otherHouse.test(plain) && !distanceTalk.test(plain) || hypothetical.test(plain)) return ''
-  return sentence.replace(/[^.!?,;]*\bwould be (?:nice|great|ideal|good|lovely),? but\b/i, '')
+  if (takenBack.test(normalized(sentence))) return ''
+  return sentence.replace(/[^.!?,;]*\bwould be (?:nice|great|ideal|good|lovely),? but\b/i, '').split(/(?<=,|;)\s+(?=but\b|so\b|and\b|ours?\b|we\b)/i)
+    .filter(clause => { const plain = normalized(clause); return !(otherHouse.test(plain) && !distanceTalk.test(plain)) }).join(' ')
 }).filter(Boolean).join(' ')
 
 export function offlineTranscript(segments) {
@@ -145,7 +147,7 @@ export function offlineTranscript(segments) {
 
     if (/detached house|terraced house|semi-detached/.test(t)) add('house', t.match(/semi-detached(?: house)?|detached house|terraced house/)[0])
     if (!consultant && !question && /\b(?:want|would like|interested in|looking at|thinking about)\b/.test(t) && /\b(solar|pv|battery|heat pump|wall\s?box|backup)\b/.test(t)) add('customer', segment.text, .8, { combine: true })
-    if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not|never|don't|doesn't|didn't)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
+    if (!(question && (consultant || /^(?:do|does|would|should|could|is|are)\b/.test(t))) && /\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not|never|don't|doesn't|didn't)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
     if (/\b(?:no wall\s?box|without (?:a )?wall\s?box|skip (?:the )?wall\s?box)\b/.test(t)) add('wallbox', 'No', .85)
     if (/\b(?:park (?:(?:the car|our car|it) )?(?:in|on|by)|(?:wall\s?box|charger)\b[^.!?]*\b(?:in|on|by))\s+(?:the |our |a )?(?:garage|driveway|carport|street)\b/.test(t) ||
       /\b(?:wir parken|wallbox soll)\b[^.!?]*\b(?:garage|einfahrt|carport|straße)\b/.test(t)) {
@@ -194,12 +196,13 @@ export function offlineTranscript(segments) {
 
     // Timeline: "as soon as possible" often turns into "realistically, in a few months" later in the visit.
     const revisesTimeline = /\b(?:realistic|realistically|actually|not before|too soon|correct that|let me correct|more like|rather)\b/.test(t) || undefined
-    if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
+    const negatedTime = /\b(?:not|don't|doesn't|no)\b[^.,;]{0,30}\b(?:as soon as possible|asap|two(?:,| to| or)?\s+three months)\b/.test(t)
+    if (!(question && consultant) && !negatedTime && /\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
     // "Not in 2-3 months, more like in 4-6 months": the range that is not negated counts, the last one wins.
     const timeline = [...t.matchAll(/(\bnot\s+)?\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/g)].filter(match => !match[1]).map(match => [match[0], match[2]]).at(-1)
-    if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
+    if (timeline && !(question && consultant)) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
     else if (/^(?:ideally[,]? )?(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
-    else if (/\btwo(?:,| to| or)?\s+three months\b/.test(t)) add('timeline', 'In 2-3 months', .85, { revises: revisesTimeline })
+    else if (!question && !negatedTime && /\btwo(?:,| to| or)?\s+three months\b/.test(t)) add('timeline', 'In 2-3 months', .85, { revises: revisesTimeline })
     else if (/\bfour(?:,| to| or)?\s+(?:five,?\s+)?(?:or\s+)?six months\b/.test(t)) add('timeline', 'In 4-6 months', .85, { revises: revisesTimeline })
     else if (/\bsix (?:to|or) twelve months\b/.test(t)) add('timeline', 'In 6-12 months', .85, { revises: revisesTimeline })
     else if (/\bnot before next (?:summer|autumn|fall|winter|spring|year)\b/.test(t)) add('timeline', 'In 6-12 months', .6, { basis: 'estimate', revises: true })
@@ -210,7 +213,7 @@ export function offlineTranscript(segments) {
     else if (/\bpantiles?\b/.test(t) && !question) add('tile', 'Pantile', .8)
     else if (/\bflat tiles?\b/.test(t) && !question) add('tile', 'Flat tile', .8)
     // Asbestos is also said out loud, not only photographed.
-    if (!question && /\b(?:eternit|asbestos|fib(?:re|er) cement|corrugated (?:sheets?|roof|panels?))\b/.test(t) && !/\b(?:no|not|isn't|without|removed|free of)\b[^.]*\b(?:eternit|asbestos|fib(?:re|er) cement)\b/.test(t)) add('roofRisk', 'Possible fibre cement', .7)
+    if (!question && /\b(?:eternit|asbestos|fib(?:re|er) cement|corrugated (?:sheets?|roof|panels?))\b/.test(t) && !/\b(?:no|not|isn't|without|removed|free of)\b[^.]*\b(?:eternit|asbestos|fib(?:re|er) cement)\b/.test(t) && !/\b(?:eternit|asbestos|fib(?:re|er) cement)(?:-free| free)?\b[^.]*\b(?:free|removed|replaced|gone|taken off)\b/.test(t)) add('roofRisk', 'Possible fibre cement', .7)
 
     // Meter cabinet: the consultant's verdict on site.
     if (consultant && /\b(?:cabinet has to go|completely new meter cabinet|cabinet (?:needs|has) to be replaced|replace the (?:meter )?cabinet)\b/.test(t)) add('cabinet', 'Yes', .9)
@@ -238,7 +241,7 @@ export function offlineTranscript(segments) {
 
     // Building.
     if (/\bnot listed\b|\bno heritage protection\b|\bnicht denkmalgeschützt\b/.test(t)) add('listed', 'No', .9)
-    else if (!question && /\b(?:is|it's) (?:a )?listed\b|\bunder heritage protection\b|\bdenkmalgeschützt\b/.test(t)) add('listed', 'Yes', .85)
+    else if (!question && !/\b(?:not sure|whether|don't think|do not think|no idea|don't know|might be|maybe)\b/.test(t) && /\b(?:is|it's) (?:a )?listed\b|\bunder heritage protection\b|\bdenkmalgeschützt\b/.test(t)) add('listed', 'Yes', .85)
     if (!question && /\bsingle-family house\b/.test(t) && !/\b(?:not|isn't|no) (?:a |really a )?single-family\b/.test(t)) add('propertyType', 'Single-family house', consultant ? .85 : .75)
     if (!question && /\b(?:no problem|that works|that's enough|they can stand)\b/.test(t) && (/\bscaffold/.test(t) || within(index, 3, /\bscaffold/))) add('scaffold', 'Yes', .75)
     if (!consultant && /\b(?:when we bought (?:the place|the house|it)|moved in when it was built|we own (?:the|this) house)\b/.test(t)) add('ownership', 'Owner and primary residence', .6, { basis: 'estimate' })
@@ -249,7 +252,9 @@ export function offlineTranscript(segments) {
 
     // Distance to the neighbours: the homeowner guesses, the consultant measures.
     if (!question && within(index, 6, /\bhow far\b.*\bneighbo|\bneighbo.*\bhow far\b|\bdistance\b.*\bneighbo/)) {
-      const value = metres(segment.text)
+      // A hedge that is two metres high is not a distance, and feet are not metres.
+      const about = segment.text.split(/(?<=[.!?,])\s+/).filter(part => !/\b(?:high|tall|deep|wide|long|thick)\b/i.test(part) && !/\b(?:feet|foot|ft)\b/i.test(part)).join(' ')
+      const value = metres(about)
       if (value > 0 && value < 500) add('distance', distanceOption(value), consultant ? .9 : .6, { basis: consultant ? 'measured' : 'estimate' })
     }
 
@@ -268,7 +273,7 @@ export function offlineTranscript(segments) {
     }
 
     // Date of birth for the grid operator. The value is only prefilled; a person always confirms personal data.
-    if (new RegExp('\\b(?:' + MONTHS + ')\\b').test(t) && /\b(?:first|second|third|\w+th|\d{1,2}(?:st|nd|rd|th)?)\b/.test(t) && within(index, 6, /\bdate of birth\b/)) {
+    if (new RegExp('\\b(?:' + MONTHS + ')\\b').test(t) && /\b(?:first|second|third|\w+th|\d{1,2}(?:st|nd|rd|th)?)\b/.test(t) && within(index, 6, /\bdate of birth\b/) && !/\b(?:son|daughter|child|kids?|anniversary|wedding|married|moved in)\b/.test(t)) {
       const sentence = segment.text.split(/(?<=[.!?])\s+/).find(part => new RegExp(MONTHS, 'i').test(part)) || segment.text
       add('dob', sentence.replace(/[.!?]+$/, '').trim(), .8)
     }

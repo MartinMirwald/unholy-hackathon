@@ -146,7 +146,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   // The same question asked in two blocks (PV and heat pump) takes a correction once.
   edits = { ...edits }
   for (const field of fields) {
-    if (!titleToKey[field.title] || !edits[field.id]?.length || ['Image','Signature'].includes(field.type)) continue
+    if (!edits[field.id]?.length || ['Image','Signature'].includes(field.type)) continue
     for (const twin of fields) if (twin !== field && twin.type === field.type && twin.title === field.title && !edits[twin.id]?.length) edits[twin.id] = edits[field.id]
   }
   const items = []
@@ -219,7 +219,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     // A listed building prefills "Yes" below the threshold. An ensemble is weaker: the building itself
     // is not listed. No entry prefills nothing: the register lists known monuments only.
     const label = 'Bavarian monument register · ' + [monumentHit?.name, monumentHit?.id].filter(Boolean).join(', ') + (monument.status === 'ensemble' ? ' (protected ensemble, the building itself is not listed)' : '')
-    add('listed', candidate(['Yes'], source('opendata', label), monument.status === 'listed' ? .6 : .5))
+    if (monument.status === 'listed') add('listed', candidate(['Yes'], source('opendata', label), .6))
   }
 
   // The building map: house wall to the nearest neighbouring building. Ranked below everything said or
@@ -234,7 +234,8 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   // deciding photo as evidence, so the planner sees why, and they never overrule a correction.
   const photoFact = (key, pattern) => (all.get(key) || []).find(item => item.evidence?.kind === 'photo' && pattern.test(String(item.values[0])))
   const ruled = (fact, note) => ({ ...fact.evidence, label: fact.evidence.label + ' · rule: ' + note })
-  const ruleConfidence = (fact, limit) => fact.evidence.ai ? Math.min(limit, fact.confidence) : limit
+  // A rule that rests on a model's reading of a photo proposes the answer; a person confirms it.
+  const ruleConfidence = (fact, limit) => fact.evidence.ai ? Math.min(.6, limit, fact.confidence) : limit
   const screw = photoFact('fuseType', /screw/i), wood = photoFact('board', /wood/i)
   const breakers = photoFact('fuseType', /^circuit/i), ferraris = photoFact('meterType', /ferraris/i)
   if (screw || wood) {
@@ -499,11 +500,11 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   }
   if (monument && monument.status !== 'none') {
     const named = ' (' + [monumentHit?.name, monumentHit?.id].filter(Boolean).join(', ') + ')'
-    addAction('heritage-register', 1, monument.status === 'listed' ? bilingual('Heritage protection: permit needed','Denkmalschutz: Erlaubnis nötig') : bilingual('Protected ensemble: a permit may be needed','Ensembleschutz: Erlaubnis kann nötig sein'),
+    addAction('heritage-register', 1, monument.status === 'listed' ? bilingual('Listed building: clarify the permit','Einzeldenkmal: Erlaubnis klären') : bilingual('Protected ensemble: a permit may be needed','Ensembleschutz: Erlaubnis kann nötig sein'),
       monument.status === 'listed'
         ? bilingual('The address is a listed building in the Bavarian monument register' + named + '. Solar on the roof needs a permit from the monument authority. Clarify before the offer.', 'Die Adresse ist als Einzeldenkmal in der Bayerischen Denkmalliste eingetragen' + named + '. PV auf dem Dach braucht eine denkmalrechtliche Erlaubnis. Vor dem Angebot klären.')
         : bilingual('The address lies in a protected ensemble in the Bavarian monument register' + named + '. The building itself is not listed. Work that changes how the ensemble looks may need a permit. Ask the monument authority before the offer.', 'Die Adresse liegt in einem geschützten Ensemble der Bayerischen Denkmalliste' + named + '. Das Gebäude selbst ist kein Einzeldenkmal. Maßnahmen, die das Erscheinungsbild verändern, können erlaubnispflichtig sein. Vor dem Angebot bei der Denkmalbehörde klären.'),
-      { when: 'planner', icon: 'landmark', level: monument.status === 'listed' ? 'high' : 'medium', evidence: all.get('listed')?.find(item => item.evidence.kind === 'opendata')?.evidence })
+      { when: 'planner', icon: 'landmark', level: monument.status === 'listed' ? 'high' : 'medium', evidence: all.get('listed')?.find(item => item.evidence.kind === 'opendata')?.evidence || source('opendata', 'Bavarian monument register · ' + [monumentHit?.name, monumentHit?.id].filter(Boolean).join(', ')) })
   }
   const halfTimbered = photoFact('halfTimbered', /yes/i)
   if (halfTimbered && !same(value('listed'), 'No') && !(monument && monument.status !== 'none')) addAction('heritage', 1, bilingual('Check heritage protection','Denkmalschutz prüfen'), bilingual('Half-timbered building in the photos. Ask whether it is listed before planning work on the roof or facade.', 'Fachwerkhaus auf den Fotos. Vor der Planung am Dach oder an der Fassade klären, ob es denkmalgeschützt ist.'), { when: 'planner', icon: 'house', level: 'high', evidence: halfTimbered.evidence })
