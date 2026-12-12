@@ -142,7 +142,8 @@ export function finishPhotoReview(plan, second, fieldIds) {
 
 export function reviewedPhotoSlots(image) {
   if (image.confirmedSlots?.length) return image.confirmedSlots
-  return image.review?.status === 'accepted' ? image.review.slots : []
+  if (image.review?.status !== 'accepted') return []
+  return image.retakeSlot ? image.review.slots.filter(slot => slot === image.retakeSlot) : image.review.slots
 }
 
 export function photoReviewReason(image) {

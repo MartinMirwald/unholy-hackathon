@@ -144,6 +144,7 @@ test('one visit keeps recording across spatial navigation and restores audio aft
   const saved = (await storageRecord(page)).document
   expect(saved.conversation.id).toBe(saved.id)
   await page.reload()
+  await expect(page.locator('#connection')).toContainText('Synced')
   await page.locator('[data-view="conversation"]').click()
   await expect(visit.getByLabel('Download Visit recording 1')).toBeVisible()
   await context.setOffline(true)

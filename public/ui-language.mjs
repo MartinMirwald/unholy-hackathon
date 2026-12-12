@@ -100,6 +100,10 @@ Context note saved.|Kontextnotiz gespeichert.
 Saving photo…|Foto wird gespeichert …
 Photo check pending|Fotoprüfung ausstehend
 Retry photo check|Fotoprüfung erneut starten
+Retry saving photo|Foto erneut speichern
+Photo changes not saved|Fotoänderungen nicht gespeichert
+Photo check failed|Fotoprüfung fehlgeschlagen
+Photo saved|Foto gespeichert
 Photo saved on this device.|Foto auf diesem Gerät gespeichert.
 Could not finish saving this photo.|Dieses Foto konnte nicht vollständig gespeichert werden.
 Photo review finished. Open Photos to see saved images and follow-ups.|Fotoprüfung beendet. Gespeicherte Bilder und Rückfragen finden Sie unter „Fotos“.

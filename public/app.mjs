@@ -35,6 +35,7 @@ let view = knownView(location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
 let filter = 'all'
 let role = ''
 let targetSlot = ''
+let retakeOf = ''
 let language = uiLanguage()
 let busy = ''
 let recording = false
@@ -47,6 +48,7 @@ const audioUrls = new Map()
 const askedQuestions = new Set()
 const photoInvestigations = new Set()
 const photoChecks = new Set()
+const photoSaves = new Map()
 let toastTimer
 // Pipeline progress shown on the visit page while photos and the transcript are processed.
 let pipeline = null
@@ -141,6 +143,7 @@ const ctx = {
   get embedded() { return Boolean(embeddedVisit) },
   save: sync => save(sync), render: () => render(), navigate: target => navigate(target), notify: message => notify(message), flash: message => { flashLine = message },
   request: (path, data) => request(path, data), addPhoto: (...args) => addPhoto(...args), photoReason: image => photoReviewReason(image),
+  photoProgress: image => renderPhotoProgress(image),
   realtime: () => Boolean(boot?.realtime?.available), connected: () => Boolean(boot?.connected),
   // How long a self check-in is, counted the way the check-in itself counts: [questions, photos].
   checkInSize: () => { const list = checkInAgenda(review(boot.fields, blank(false))); return [list.filter(item => item.kind === 'question').length, list.filter(item => item.kind === 'photo').length] }, busy: () => busy, recording: () => recording, guide: () => boot.guide, setFilter: value => { filter = value },
@@ -578,7 +581,8 @@ function checklist() {
         action('reset-edit', 'Use the evidence', 'rotate-ccw', 'outline', 'data-id="' + item.id + '"') + '</div>' : '') +
       item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? '<p class="muted">Confidence: ' + Math.round(item.confidence * 100) + '%</p>' : '') +
       (related.length ? '<div class="photo-related"><b>Related context photos</b>' + related.map(image =>
-        action('photo-detail', '<span data-original-text>' + escape(image.name) + '</span>', 'image', 'outline', 'data-id="' + escape(image.id) + '"')).join('') + '</div>' : '') +
+        action('photo-detail', '<span data-original-text>' + escape(image.name) + '</span>', 'image', 'outline', 'data-id="' + escape(image.id) + '"') +
+        (item.status === 'filled' ? '' : renderPhotoProgress(image))).join('') + '</div>' : '') +
       (item.type === 'Signature' ? '' : item.type === 'Image' ?
         (photo ? photoReason(photoReviewReason(photo)) + action('photo-detail', 'Review photo', 'arrow-up-right', 'outline', 'data-id="' + escape(photo.id) + '"') : '') +
         action('photo', 'Add photo', 'camera', 'outline', 'data-slot="' + item.id + '"') + action('import-photos', 'Import from library', 'images', 'outline', 'data-slot="' + item.id + '"')
@@ -591,7 +595,7 @@ function checklist() {
     changeBanner() +
     '<div class="segmented" aria-label="Checklist filter">' + filters.map(([id, label, total]) => action('filter-' + id, label + ' <i>' + total + '</i>', null, filter === id ? 'selected' : '')).join('') + '</div>' +
     '<div class="checklist">' + ([...sections].map(([name,items]) => '<section class="panel"><div class="check-heading"><h2>' + escape(name) + '</h2><span>' + items.length + ' field' + (items.length === 1 ? '' : 's') + '</span></div>' +
-    items.map(item => '<details class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(item.title) + '</b><small>' + escape(answer(item)) + '</small>' + proof(item) + '</span>' +
+    items.map(item => '<details data-field="' + escape(item.id) + '" class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(item.title) + '</b><small>' + escape(answer(item)) + '</small>' + proof(item) + '</span>' +
       (changed.has(item.id) ? '<span class="pill blue">updated</span>' : '') + (item.type === 'Signature' ? '<span class="pill neutral">signature</span>' : '<span class="pill ' + status[item.status] + '">' + item.status + '</span>') + icon('chevron-down') + '</summary>' + body(item) + '</details>').join('') + '</section>').join('') ||
       '<p class="empty">No fields in this view.</p>') + '</div>'
 }
@@ -616,12 +620,10 @@ function photos() {
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     slotBoard() +
     '<section class="photo-grid">' + (state.photos.length ? state.photos.map(image => '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"><div><h2 data-original-text>' + escape(image.name) + '</h2>' +
-      '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
-      (contextPhoto(image) ? '<p class="muted">Saved as visit context</p>' : '') +
+      renderPhotoProgress(image) +
       (chips(image).length ? '<p class="chips">' + chips(image).join('') + '</p>' : '') +
       Object.entries(image.review?.meterText || {}).filter(([key, item]) => Object.hasOwn(meterTextLabels, key) && (item.status === 'verified' || image.meterTextReview?.[key] === 'yes')).map(([key, item]) =>
         '<p><b>' + meterTextLabels[key] + '</b> <span data-original-text>' + escape(item.value) + '</span></p>').join('') +
-      photoReason(photoReviewReason(image)) +
       action('photo-detail', photoReviewReason(image) && !image.confirmedSlots?.length ? 'Review photo' : 'Photo details', 'arrow-up-right', 'outline', 'data-id="' + escape(image.id) + '"') + '</div></article>').join('') : '<p class="empty">Add your first site photo to start the evidence library.</p>') +
     '</section><section class="panel guide-panel">' + cardHead('Capture examples','Choose a subject to see a reference photo.') + '<div class="guide-grid">' +
     Object.entries(boot.guide).map(([id, entry]) => '<button type="button" data-action="guide" data-role="' + id + '">' + icon('camera') + '<span>' + escape(entry.title) + '</span>' + icon('chevron-right') + '</button>').join('') +
@@ -651,9 +653,33 @@ function photoFacts(facts) {
 function photoReviewLabel(image) {
   if (image.review?.status === 'pending') return photoChecks.has(image.id) ? 'Checking photo…' : 'Photo check pending'
   if (image.confirmedSlots?.length) return 'Consultant confirmed'
+  if (image.review?.status === 'unavailable' && boot.visionAvailable) return 'Photo check failed'
   if (image.review?.status === 'retake' || (image.sample && image.quality?.length)) return 'Retake requested'
-  if (image.review?.status === 'accepted' || image.sample) return 'Checklist evidence'
+  if (reviewedPhotoSlots(image).length || image.sample) return 'Checklist evidence'
   return 'Confirmation needed'
+}
+
+function renderPhotoProgress(image) {
+  const saveStatus = photoSaves.get(image.id)
+  const photoId = 'data-id="' + escape(image.id) + '"'
+  const retake = image.review?.status === 'retake' || (image.sample && image.quality?.length)
+  return '<div data-photo-progress="' + escape(image.id) + '"><div role="status">' +
+    '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
+    '<p class="muted">' + (saveStatus === 'saving' ? 'Saving photo…' : saveStatus === 'error' ? 'Photo changes not saved' :
+      contextPhoto(image) ? 'Saved as visit context' : 'Photo saved') + '</p>' +
+    photoReason(photoReviewReason(image)) + '</div>' +
+    (saveStatus === 'error' ? action('retry-photo-save', 'Retry saving photo', 'refresh-cw', 'outline', photoId) :
+      !saveStatus && boot.visionAvailable && !photoChecks.has(image.id) && ['pending', 'unavailable'].includes(image.review?.status) ?
+        action('retry-photo-check', 'Retry photo check', 'refresh-cw', 'outline', photoId) : '') +
+    (retake ? action('retake-photo', 'Retake', 'camera', 'outline', photoId) : '') + '</div>'
+}
+
+function refreshPhotoProgress(image) {
+  const expanded = new Set([...main.querySelectorAll('details[data-field][open]')].map(row => row.dataset.field))
+  render()
+  for (const row of main.querySelectorAll('details[data-field]')) if (expanded.has(row.dataset.field)) row.open = true
+  const progress = dialog.querySelector('[data-photo-progress]')
+  if (dialog.open && progress?.dataset.photoProgress === image.id) progress.outerHTML = renderPhotoProgress(image)
 }
 
 function contextPhoto(image) {
@@ -791,16 +817,11 @@ function showPhotoDetail(id) {
   const suggestions = reviewedPhotoSlots(image).length ? reviewedPhotoSlots(image) : image.review?.findings?.suggested || []
   const read = photoFacts(imageFacts(image))
   const visibleText = image.review?.findings?.visibleText || []
-  const reason = photoReviewReason(image)
   modal('<span data-original-text>' + escape(image.name) + '</span>', '<div class="photo-detail"><img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
-    '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
-    (contextPhoto(image) ? '<p class="muted">Saved as visit context</p>' : '') +
-    photoReason(reason) +
-    (boot.visionAvailable && ['pending', 'unavailable'].includes(image.review?.status) ?
-      action('retry-photo-check', 'Retry photo check', 'refresh-cw', 'outline', 'data-id="' + escape(image.id) + '" ' + (photoChecks.has(image.id) ? 'disabled' : '')) : '') +
+    renderPhotoProgress(image) +
     (read.length ? '<p class="chips"><b>Read from the photo:</b> ' + read.join('') + '</p>' : '') +
     (visibleText.length ? '<p><b>Visible technical text</b></p><ul>' + visibleText.map(line => '<li data-original-text>' + escape(line) + '</li>').join('') + '</ul>' : '') +
-    meterTextPanel(image) + '<div data-photo-research="' + escape(image.id) + '">' + photoInvestigation(image) + '</div>' +
+    '<div data-photo-meter-text>' + meterTextPanel(image) + '</div><div data-photo-research="' + escape(image.id) + '">' + photoInvestigation(image) + '</div>' +
     '<form id="photo-context-form" data-id="' + escape(id) + '"><label class="field">Context note<textarea name="note" rows="2" maxlength="1000">' + escape(image.contextNote || '') + '</textarea></label><div class="dialog-actions"><button class="btn outline" type="submit">Save note</button></div></form>' +
     '<form id="photo-context-link" data-id="' + escape(id) + '"><label class="field">Link as context for<select name="slot"><option value="">No checklist field</option>' +
     slots.map(field => '<option value="' + escape(field.id) + '"' + (field.id === image.contextSlot ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') +
@@ -809,7 +830,8 @@ function showPhotoDetail(id) {
     slots.map(field => '<option value="' + field.id + '"' + (field.id === (suggestions[0] || image.slots?.[0]) ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') + '</select></label>' +
     '<label class="field inline"><input type="checkbox" name="confirmed" required>I can see the requested subject and read the details required by this slot.</label>' +
     '<div class="dialog-actions"><button class="btn primary" type="submit">Confirm and assign</button>' +
-    action('photo','Retake','camera','outline','data-role="' + escape(image.role) + '"') + action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>' +
+    (image.review?.status !== 'retake' && !(image.sample && image.quality?.length) ? action('retake-photo','Retake','camera','outline','data-id="' + escape(id) + '"') : '') +
+    action('remove-photo','Remove','trash-2','outline','data-id="' + escape(id) + '"') + '</div></form>' +
     photoReadingsForm(image) + '</div>')
 }
 
@@ -997,16 +1019,17 @@ function showTranscript() {
 }
 
 // `slot` is set when the user adds a photo from a checklist item: the photo then goes to that slot.
-function focusRole(nextRole, slot, library = false) {
+function focusRole(nextRole, slot, library = false, originalId = '') {
   const field = activeFields().find(item => item.id === slot)
   role = nextRole || Object.keys(boot.guide).find(key => boot.guide[key].field === field?.title) || ''
   targetSlot = slot || ''
+  retakeOf = originalId
   if (dialog.open) dialog.close()
   if (library) { $('#photos-input').click(); return }
   const visitId = state.id, expected = role, photoSlot = targetSlot
   showGuidedCamera({
     instructions: expected === 'meter' ? 'Keep the 1.8.0 display and meter number inside the guide.' : boot.guide[expected]?.title,
-    capture: file => { if (state.id === visitId) void addPhotos([file], expected, photoSlot) },
+    capture: file => { if (state.id === visitId) void addPhotos([file], expected, photoSlot, false, originalId) },
     library: () => $('#photos-input').click(),
     native: () => $('#photo-input').click(),
     findSubject: boot.visionAvailable && navigator.onLine ? image => request('/api/photo-frame', { image, expected }) : null,
@@ -1551,6 +1574,8 @@ async function photoData(file) {
 async function analyzeCapturedPhoto(image, expected) {
   if (photoChecks.has(image.id)) return
   photoChecks.add(image.id)
+  image.review = { status: 'pending', slots: [] }
+  refreshPhotoProgress(image)
   try {
     image.review = await request('/api/analyze-photo', { image: image.url, expected: expected || null, ...visitContext() })
     image.role = image.review.role || expected
@@ -1568,9 +1593,32 @@ function investigateContextPhoto(image) {
   if (Array.isArray(findings?.visibleText) && image.role !== 'meter' && (contextPhoto(image) || !findings.visibleText.length)) void investigatePhoto(image)
 }
 
-async function addPhoto(file, expected, slot = '', quiet = false) {
+async function savePhoto(image) {
   const visitId = state.id
-  if (!quiet) { busy = 'Saving photo…'; render() }
+  photoSaves.set(image.id, 'saving')
+  refreshPhotoProgress(image)
+  const saved = await save()
+  const current = state.id === visitId && state.photos.includes(image)
+  if (saved || !current) photoSaves.delete(image.id)
+  else photoSaves.set(image.id, 'error')
+  if (current) refreshPhotoProgress(image)
+  return Boolean(saved && current)
+}
+
+async function checkSavedPhoto(image, expected) {
+  const visitId = state.id
+  await analyzeCapturedPhoto(image, expected)
+  if (state.id !== visitId || !state.photos.includes(image)) return false
+  const saved = await savePhoto(image)
+  if (saved) investigateContextPhoto(image)
+  if (dialog.open && dialog.querySelector('[data-photo-progress]')?.dataset.photoProgress === image.id) {
+    dialog.querySelector('[data-photo-meter-text]').innerHTML = meterTextPanel(image)
+  }
+  return saved
+}
+
+async function addPhoto(file, expected, slot = '', quiet = false, originalId = '') {
+  const visitId = state.id
   let image
   try {
     const { url, quality } = await photoData(file)
@@ -1578,6 +1626,7 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
     image = {
       url, id: uuid(), name: file.name, file: file.name, role: expected,
       ...(slot ? { contextSlot: slot } : {}),
+      ...(originalId ? { retakeOf: originalId, ...(slot ? { retakeSlot: slot } : {}) } : {}),
       review: quality.length
         ? { status: 'retake', slots: [], quality }
         : { status: 'unavailable', slots: [], quality: [unavailablePhotoReview] },
@@ -1590,58 +1639,47 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
       delete image.review
     }
     if (boot.visionAvailable && !quality.length) image.review = { status: 'pending', slots: [] }
+    if (slot && !boot.visionAvailable && !originalId && !reviewedPhotoSlots(image).length && image.review?.status !== 'retake' && !(image.sample && image.quality?.length)) image.confirmedSlots = [slot]
     state.photos = [image, ...state.photos]
-    const saved = await save()
-    if (visitId !== state.id || !state.photos.includes(image)) return
-    if (!quiet && saved) notify('Photo saved.')
-    const analysis = boot.visionAvailable && !quality.length ? analyzeCapturedPhoto(image, expected) : null
-    render()
-    await analysis
-    // In offline mode the selected slot is the consultant's assignment. A live result that asks for review remains unassigned.
-    if (slot && !boot.visionAvailable && !reviewedPhotoSlots(image).length && image.review?.status !== 'retake' && !(image.sample && image.quality?.length)) image.confirmedSlots = [slot]
-    if (visitId !== state.id || !state.photos.includes(image)) return
-    const reviewed = await save()
-    investigateContextPhoto(image)
+    if (!await savePhoto(image)) return
+    if (!quiet) notify('Photo saved.')
+    if (image.review?.status === 'pending' && !await checkSavedPhoto(image, expected)) return
     const reason = photoReviewReason(image)
-    if (!quiet && reviewed) notify(reason ? {
+    if (!quiet && reason) notify({
       en: 'Photo saved. ' + reason.en,
       de: 'Foto gespeichert. ' + (reason.de || reason.en),
-    } : 'Photo saved.')
+    })
   } catch {
     notify(image ? 'Could not finish saving this photo.' : '“' + file.name + '” could not be opened. Try a JPEG, PNG or WebP file.')
-  } finally {
-    if (!quiet) { busy = ''; render() }
   }
 }
 
 // Unsorted photos go in together. Three run at a time, and the pipeline panel shows the progress.
-async function addPhotos(files, expected = '', slot = '', partOfVisit = false) {
+async function addPhotos(files, expected = '', slot = '', partOfVisit = false, originalId = '') {
   if (!files.length) return
-  if (files.length === 1 && !partOfVisit) return addPhoto(files[0], expected, slot)
+  if (files.length === 1 && !partOfVisit) return addPhoto(files[0], expected, slot, false, originalId)
   const visitId = state.id
   if (!partOfVisit) {
     pipeline = { running: true, photos: { done: 0, total: files.length }, transcript: null }
     changed = new Set()
   }
-  busy = 'Checking ' + files.length + ' photos…'
+  const batch = pipeline
   render()
   const queue = [...files]
   const worker = async () => {
     while (queue.length && state.id === visitId) {
-      await addPhoto(queue.shift(), expected, slot, true)
-      if (pipeline) pipeline.photos.done++
+      await addPhoto(queue.shift(), expected, slot, true, originalId)
+      batch.photos.done++
       if (state.id === visitId) render()
     }
   }
   await Promise.all(Array.from({ length: Math.min(3, files.length) }, worker))
   if (state.id !== visitId) return
-  busy = ''
   if (!partOfVisit) {
-    pipeline.running = false
+    batch.running = false
     const open = state.photos.filter(image => photoReviewReason(image) && !image.confirmedSlots?.length).length
     notify(open ? 'Photo review finished. Open Photos to see saved images and follow-ups.' : 'Photo review finished. Open Photos to see saved images.')
   }
-  save()
   render()
 }
 
@@ -1751,6 +1789,13 @@ document.addEventListener('click', async event => {
     if (busy) return notify('Finish the current analysis first.')
     focusRole(photoRole, button.dataset.slot, kind === 'import-photos')
   }
+  if (kind === 'retake-photo') {
+    const image = state.photos.find(photo => photo.id === id)
+    if (!image) return
+    const slot = image.retakeSlot || image.contextSlot || reviewedPhotoSlots(image)[0] ||
+      activeFields().find(field => field.type === 'Image' && field.title === boot.guide[image.role]?.field)?.id
+    focusRole(image.role, slot, false, image.id)
+  }
   if (kind === 'load-case') await loadCase(id)
   if (kind === 'dismiss-pipeline') { pipeline = null; render() }
   if (kind === 'dismiss-changes') { changed = new Set(); render() }
@@ -1793,18 +1838,12 @@ document.addEventListener('click', async event => {
     notify(image.quality[0] || 'Sample retake added. Checklist updated.')
   }
   if (kind === 'photo-detail') showPhotoDetail(id)
-  if (kind === 'retry-photo-check') {
-    const visitId = state.id
+  if (kind === 'retry-photo-check' || kind === 'retry-photo-save') {
     const image = state.photos.find(photo => photo.id === id)
-    if (!image || photoChecks.has(id)) return
-    const analysis = analyzeCapturedPhoto(image, image.role)
-    button.disabled = true
-    await analysis
-    if (state.id !== visitId || !state.photos.includes(image)) return
-    save()
-    render()
-    investigateContextPhoto(image)
-    if (dialog.open && dialog.querySelector('[data-photo-research]')?.dataset.photoResearch === id) showPhotoDetail(id)
+    if (!image || photoChecks.has(id) || photoSaves.get(id) === 'saving') return
+    if (kind === 'retry-photo-save' && !await savePhoto(image)) return
+    if (kind === 'retry-photo-check' || image.review?.status === 'pending') await checkSavedPhoto(image, image.role)
+    else investigateContextPhoto(image)
   }
   if (kind === 'investigate-photo') {
     const image = state.photos.find(photo => photo.id === id)
@@ -1835,6 +1874,7 @@ document.addEventListener('click', async event => {
     showPhotoDetail(id)
   }
   if (kind === 'remove-photo') {
+    photoSaves.delete(id)
     state.photos = state.photos.filter(image => image.id !== id)
     save()
     dialog.close()
@@ -2004,7 +2044,7 @@ for (const id of ['#photo-input', '#photos-input']) $(id).addEventListener('chan
   const files = [...event.target.files]
   event.target.value = ''
   if (files.length) closeGuidedCamera()
-  await addPhotos(files, role, targetSlot)
+  await addPhotos(files, role, targetSlot, false, retakeOf)
 })
 
 $('#checklist-input').addEventListener('change', async event => {

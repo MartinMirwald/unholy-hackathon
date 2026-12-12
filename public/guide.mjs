@@ -83,14 +83,15 @@ function photos(ctx, state) {
   const guide = ctx.guide()
   const card = ([role, entry]) => {
     const slot = result.items.find(item => item.type === 'Image' && item.title === entry.field)
-    const taken = state.photos.filter(image => image.role === role || slot?.evidence.some(source => source.url === image.url))
-    const problem = taken.map(image => image.review?.status === 'retake' && ctx.photoReason(image)?.en).find(Boolean)
-    const done = Boolean(slot?.values.length) || taken.length > 0
+    const latest = state.photos.find(image => image.role === role || (slot && image.contextSlot === slot.id) || slot?.evidence.some(source => source.url === image.url))
+    const done = slot?.status === 'filled'
+    const problem = !done && (latest?.review?.status === 'retake' || (latest?.sample && latest.quality?.length))
     return '<li class="guide-photo ' + (problem ? 'warn' : done ? 'done' : '') + '"><img src="/photo/' + entry.image + '" alt="Example: ' + escape(entry.title) + '" loading="lazy">' +
-      '<div><b>' + escape(entry.title) + '</b><small>' + escape(problem ? problem + ' Please retake.' : done ? 'Done' : entry.hint.split('. ')[0] + '.') + '</small></div>' +
-      '<button type="button" class="btn ' + (done && !problem ? 'outline' : 'primary') + '" data-action="photo" data-role="' + role + '" data-slot="' + escape(slot?.id || '') + '" aria-label="' + (problem ? 'Retake' : done ? 'Take another' : 'Take') + ' photo: ' + escape(entry.title) + '">' + icon(problem ? 'camera' : done ? 'check' : 'camera') + '<span>' + (problem ? 'Retake' : done ? 'Again' : 'Take') + '</span></button></li>'
+      '<div><b>' + escape(entry.title) + '</b>' +
+      (latest && !done ? ctx.photoProgress(latest) : '<small>' + escape(done ? 'Done' : entry.hint.split('. ')[0] + '.') + '</small>') + '</div>' +
+      (problem ? '' : '<button type="button" class="btn ' + (done ? 'outline' : 'primary') + '" data-action="photo" data-role="' + role + '" data-slot="' + escape(slot?.id || '') + '" aria-label="' + (done ? 'Take another' : 'Take') + ' photo: ' + escape(entry.title) + '">' + icon(done ? 'check' : 'camera') + '<span>' + (done ? 'Again' : 'Take') + '</span></button>') + '</li>'
   }
-  const count = Object.entries(guide).filter(([role, entry]) => state.photos.some(image => image.role === role) || result.items.find(item => item.type === 'Image' && item.title === entry.field)?.values.length).length
+  const count = Object.values(guide).filter(entry => result.items.some(item => item.type === 'Image' && item.title === entry.field && item.status === 'filled')).length
   return '<h1>The photos</h1><p class="guide-lead">' + count + ' of ' + Object.keys(guide).length + ' needed photos done. The small picture shows what a good one looks like.</p>' +
     (ctx.busy() ? '<div class="guide-wait" role="status">' + icon('loader-circle') + '<span>' + escape(ctx.busy()) + '</span></div>' : '') +
     '<ul class="guide-photos">' + Object.entries(guide).map(card).join('') + '</ul>' +

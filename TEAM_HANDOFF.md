@@ -15,6 +15,8 @@ Done when the team can reproduce the short test with final transcript evidence a
 - Test iOS Safari and Android Chrome on a trusted HTTPS origin. Use a private connection so the paid server endpoint is reachable only by the team.
 - Verify microphone permission, speaker output, phone lock and background behavior, and the live indicator and leave control across app tabs.
 - On a phone, take or upload a site photo, review the quality warning, and attach a usable retake to the correct checklist slot.
+- For the photo UI, track saving separately from analysis. A saved photo can be pending, require a retake, need confirmation, pass verification, or have a failed check. Retry the failed step for that photo. Retakes keep the original as context and use the original checklist slot as their target.
+- On a real phone, speak before opening the guided camera, during capture, and while a glare-obscured meter photo is checked. Retake it with both the serial number and register 1.8.0 visible, then verify the slot, saved audio and transcript. Record the time from capture to save and from capture to the first review result.
 
 Done when the team has a verified phone path for recording, live voice, and photo capture. Main files are public/app.mjs, public/realtime.mjs, and public/style.css.
 

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { photoReadings, planPhotoReview } from '../public/photo-review.mjs'
+import { finishPhotoReview, photoReadings, planPhotoReview } from '../public/photo-review.mjs'
 
 // The demo story from the challenge brief, end to end in a browser, offline:
 // 1. a visit happens, 2. the checklist fills itself, 3. gaps and conflicts are flagged, fixed, and the
@@ -45,7 +45,9 @@ test('a heating overview is kept before analysis, and stays available in planner
   await page.locator('#photos-input').setInputFiles(photoFile(39))
   await expect(page.locator('.photo-card').getByText('Checking photo…')).toBeVisible()
   await expect(page.locator('.photo-card').getByText('Saved as visit context')).toBeVisible()
+  const checked = page.waitForResponse('**/api/analyze-photo')
   release()
+  await checked
   await expect(page.locator('.photo-card')).toContainText('Take a separate close-up of the nameplate.')
   await expect(page.locator('.slot.filled')).toHaveCount(0)
   await page.locator('.photo-card').getByRole('button', { name: 'Review photo' }).click()
@@ -103,6 +105,66 @@ test('a readable display can be confirmed directly from its incomplete meter che
   await page.getByRole('button', { name: 'Close dialog' }).click()
   if (!await row.evaluate(node => node.open)) await row.locator('summary').click()
   await expect(row.getByText('Related context photos')).toBeVisible()
+})
+
+test('a meter retake stays with its checklist field while recording and photo analysis overlap', async ({ page }) => {
+  const title = 'Photo of meter 1.8.0 (readable meter number and reading)'
+  await offline(page, { visionAvailable: true })
+  const boot = await (await page.request.get('/api/bootstrap')).json()
+  const slot = boot.fields.find(item => item.title === title).id
+  const clear = { role: 'meter', clarity: 'clear', issues: [],
+    markers: ['electricity_meter', 'separately_readable_meter_serial', 'consumption_180_and_value'] }
+  let release
+  const retakeWaiting = new Promise(resolve => { release = resolve })
+  let checks = 0
+  await page.route('**/api/analyze-photo', async route => {
+    expect(route.request().postDataJSON().expected).toBe('meter')
+    if (++checks === 1) {
+      const first = planPhotoReview({ ...clear, issues: ['glare'] }, 'meter')
+      return route.fulfill({ json: { ...first, findings: { caption: 'Meter with glare' } } })
+    }
+    await retakeWaiting
+    const result = finishPhotoReview(planPhotoReview(clear, 'meter'), clear, [slot])
+    return route.fulfill({ json: { ...result, findings: { caption: 'Verified meter retake' },
+      meterText: { meterReading: { value: '48312.7', status: 'verified' } } } })
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
+  await page.getByLabel('Customer name').fill('Meter retake')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForURL('**/#guide/0')
+  await page.getByRole('button', { name: /Let’s start/ }).click()
+  await page.getByRole('button', { name: /Record now/ }).click()
+  await expect(page.getByRole('button', { name: 'Stop recording', exact: true })).toBeEnabled()
+
+  await page.goto('/#checklist')
+  const row = field(page, title)
+  await row.locator('summary').click()
+  const importPhoto = page.waitForEvent('filechooser')
+  await row.getByRole('button', { name: 'Import from library' }).click()
+  await (await importPhoto).setFiles(photoFile(11))
+  await expect(row.getByText(/shift the camera angle/)).toBeVisible()
+  await expect(row.locator('summary')).not.toContainText('filled')
+  await row.getByRole('button', { name: 'Retake', exact: true }).click()
+  const camera = page.getByRole('dialog', { name: 'AI Camera' })
+  await expect(camera.getByText(/1.8.0 display and meter number/)).toBeVisible()
+  const importRetake = page.waitForEvent('filechooser')
+  await camera.getByRole('button', { name: 'Choose from library' }).click()
+  await (await importRetake).setFiles({ ...photoFile(11), name: 'meter-retake.jpg' })
+  await expect(row.getByText('Checking photo…', { exact: true })).toBeVisible()
+
+  await page.goto('/#guide/1')
+  await page.getByRole('button', { name: 'Stop recording', exact: true }).click()
+  await page.goto('/#conversation')
+  await expect(page.getByLabel('Download Visit recording 1')).toBeVisible()
+  release()
+  await page.goto('/#checklist')
+  await expect(row.locator('summary')).toContainText('filled')
+  await page.goto('/#photos')
+  const original = page.locator('.photo-card').filter({ hasText: 'Meter with glare' })
+  await expect(original).toContainText('Saved as visit context')
+  await expect(page.locator('.photo-card').filter({ hasText: 'Verified meter retake' })).toContainText('48312.7')
 })
 
 test('a visit happens, the checklist fills itself, a conflict is flagged and fixed, the result is exported', async ({ page }) => {
