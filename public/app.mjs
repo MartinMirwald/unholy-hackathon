@@ -108,7 +108,7 @@ function showView(target) {
 
 function top() {
   const items = mobile => tabs.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (mobile ? short : label) + '</span></a>').join('')
-  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace">' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
+  $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace"><a href="/survey" class="nav-link">' + icon('box') + '<span>Spatial survey ↗</span></a>' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
   $('.mobile-nav').innerHTML = items(true)
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
@@ -158,7 +158,7 @@ function overview() {
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
-    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + '</div></div></section>' +
+    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + '<a class="btn hero-secondary" href="/survey">Spatial survey ↗</a></div></div></section>' +
     (recording ? voiceControls() : '') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +

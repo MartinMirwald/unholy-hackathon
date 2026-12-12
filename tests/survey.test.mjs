@@ -1,0 +1,138 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assertSurvey, confirmEvidence, departureIssues, deviceState, newSurvey, newId, photoState } from '../public/survey-model.mjs'
+import { localSurveyStore, supabaseSurveyStore } from '../survey-store.mjs'
+import { surveyAI } from '../survey-ai.mjs'
+import { surveyRoutes } from '../survey-routes.mjs'
+
+const picture = 'data:image/jpeg;base64,AA=='
+function fixture() {
+  const survey = newSurvey('Test home')
+  const room = { id: newId(), name: 'Utility', x: 0, y: 0, width: 50, depth: 50, walk: 'visited' }
+  survey.floors.push({ id: newId(), name: 'Basement', rooms: [room] })
+  survey.layoutConfirmed = true
+  const device = { id: newId(), name: 'Meter 1', roomId: room.id, x: .5, y: .5, positionConfirmed: true, photos: {} }
+  for (const kind of ['cabinet','meter']) device.photos[kind] = { id: newId(), name: kind, url: picture, review: { status: 'accepted', reason: 'Readable', serial: '001-AB', reading: '12.5' }, confirmedAt: null }
+  survey.devices.push(device)
+  return { survey, device, room }
+}
+
+test('AI success alone never completes evidence; literal serial and zero reading survive confirmation', () => {
+  const { survey, device } = fixture()
+  assert.equal(photoState(device.photos.meter), 'confirm')
+  assert.equal(departureIssues(survey).length, 2)
+  confirmEvidence(device, 'cabinet')
+  confirmEvidence(device, 'meter', { serial: '001-AB', reading: '0' })
+  assert.equal(device.photos.meter.values.serial, '001-AB')
+  assert.equal(departureIssues(survey).length, 0)
+  assert.equal(deviceState(device), 'complete')
+  survey.completedAt = new Date().toISOString()
+  assertSurvey(survey)
+})
+
+test('unanalysed, disputed or replaced photo cannot be confirmed or complete a visit', () => {
+  const { survey, device } = fixture()
+  for (const review of [null, { status: 'confirm', reason: 'Unclear' }, { status: 'retake', reason: 'Cropped' }]) {
+    device.photos.meter.review = review
+    assert.throws(() => confirmEvidence(device, 'meter', { serial: 'ABC', reading: '12' }))
+  }
+  device.photos.meter = { id: newId(), name: 'Replacement', url: picture, review: null, confirmedAt: null }
+  survey.completedAt = new Date().toISOString()
+  assert.throws(() => assertSurvey(survey))
+})
+
+test('rooms, positions and every meter are independent completion requirements', () => {
+  const { survey, device, room } = fixture()
+  confirmEvidence(device, 'cabinet'); confirmEvidence(device, 'meter', { serial: '001', reading: '3' })
+  room.walk = 'skipped'
+  assert.equal(departureIssues(survey)[0].type, 'walk')
+  room.walk = 'visited'
+  survey.devices.push({ ...structuredClone(device), id: newId(), name: 'Meter 2', positionConfirmed: false, photos: {} })
+  assert.equal(departureIssues(survey).length, 3)
+  survey.devices[1].roomId = 'missing-room'
+  assert.throws(() => assertSurvey(survey))
+})
+
+test('layout boundary validation rejects out-of-bounds rooms, duplicate ids and non-image data', () => {
+  const { survey, room, device } = fixture()
+  room.width = 101; assert.throws(() => assertSurvey(survey)); room.width = 50
+  device.id = room.id; assert.throws(() => assertSurvey(survey)); device.id = newId()
+  device.photos.meter.url = 'javascript:alert(1)'; assert.throws(() => assertSurvey(survey))
+})
+
+test('local persistence survives reopening; concurrent stale updates conflict and retries are idempotent', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'survey-store-'))
+  try {
+    const store = localSurveyStore(directory), { survey } = fixture(), saveId = newId()
+    assert.deepEqual(await store.save(survey.id, survey, 0, saveId), { version: 1 })
+    assert.deepEqual(await store.save(survey.id, survey, 0, saveId), { version: 1 })
+    assert.deepEqual(await store.save(survey.id, { ...survey, name: 'Different payload, reused id' }, 0, saveId), { conflict: true, version: 1 })
+    const results = await Promise.all([store.save(survey.id, survey, 1, newId()), store.save(survey.id, survey, 1, newId())])
+    assert.equal(results.filter(item => item.conflict).length, 1)
+    const reopened = localSurveyStore(directory)
+    assert.equal((await reopened.read(survey.id)).version, 2)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('cloud adapter writes a private snapshot before publishing its version pointer', async () => {
+  const calls = [], { survey } = fixture()
+  const store = supabaseSurveyStore({ url: 'https://example.test', key: 'server-key', fetcher: async (url, options) => {
+    calls.push({ url, options })
+    return new Response(JSON.stringify(url.includes('/rpc/') ? { version: 1 } : {}), { status: 200 })
+  } })
+  assert.deepEqual(await store.save(survey.id, survey, 0, newId()), { version: 1 })
+  assert.match(calls[0].url, /storage\/v1\/object\/survey-snapshots/)
+  assert.match(calls[1].url, /rest\/v1\/rpc\/save_survey/)
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer server-key')
+})
+
+test('photo checks refuse a missing serial and hold two individually readable but disagreeing serials', async () => {
+  const full = { role: 'meter', clarity: 'clear', markers: ['electricity_meter','consumption_180_and_value','separately_readable_meter_serial'], issues: [], serial: '001ABC', reading: '123.4' }
+  let calls = 0
+  const missing = surveyAI(async () => { calls++; return { ...full, markers: full.markers.slice(0, 2), serial: null } }, 'key')
+  assert.equal((await missing.inspect(picture, 'meter')).status, 'retake')
+  assert.equal(calls, 1)
+  calls = 0
+  const disagree = surveyAI(async () => ({ ...full, serial: calls++ ? '001A8C' : '001ABC' }), 'key')
+  const result = await disagree.inspect(picture, 'meter')
+  assert.equal(result.status, 'confirm'); assert.equal(result.serial, null)
+})
+
+test('matching photo observations produce suggestions, not human confirmation', async () => {
+  const full = { role: 'meter', clarity: 'clear', markers: ['electricity_meter','consumption_180_and_value','separately_readable_meter_serial'], issues: [], serial: '001ABC', reading: '123.4' }
+  const result = await surveyAI(async () => full, 'key').inspect(picture, 'meter')
+  assert.equal(result.status, 'accepted'); assert.equal(result.serial, '001ABC'); assert.equal(result.confirmedAt, undefined)
+})
+
+test('production routes require team access and never silently sync to ephemeral disk', async () => {
+  const responses = [], headers = {}
+  const routes = surveyRoutes({ store: { mode: 'local' }, ai: {}, visionAvailable: false, production: true, passphrase: 'example-team-secret',
+    readBody: async request => Buffer.from(JSON.stringify(request.data)), send: (_, data) => responses.push(data) })
+  const request = { method: 'POST', headers: {}, socket: { remoteAddress: '127.0.0.1' }, data: { passphrase: 'wrong' } }
+  const response = { setHeader: (name, value) => { headers[name] = value } }
+  await assert.rejects(routes.handle(request, response, '/api/survey/access'), { status: 401 })
+  request.data.passphrase = 'example-team-secret'
+  await routes.handle(request, response, '/api/survey/access')
+  assert.match(headers['Set-Cookie'], /HttpOnly; SameSite=Strict/)
+  assert.match(headers['Set-Cookie'], /Secure$/)
+  request.headers.cookie = headers['Set-Cookie'].split(';')[0]
+  assert.equal(routes.authorized(request), true)
+  request.method = 'PUT'
+  await assert.rejects(routes.handle(request, response, '/api/survey/visits/123'), { status: 503 })
+  request.headers.cookie = request.headers.cookie.replace(/.$/, 'X')
+  assert.equal(routes.authorized(request), false)
+})
+
+test('layout recognition drops invalid rectangles and never creates equipment', async () => {
+  const ai = surveyAI(async () => ({ floorName: 'Basement', rooms: [
+    { name: 'Utility', x: 5, y: 5, width: 40, depth: 40 },
+    { name: 'Outside bounds', x: 90, y: 0, width: 40, depth: 40 },
+  ] }), 'key')
+  const proposal = await ai.plan(picture)
+  assert.equal(proposal.rooms.length, 1)
+  assert.equal(proposal.rooms[0].name, 'Utility')
+  assert.equal(proposal.devices, undefined)
+})

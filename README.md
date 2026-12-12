@@ -1,6 +1,12 @@
-# Reonic Site Visit Copilot
+# Field Atlas — AI Site Survey Copilot
 
 A phone-first web prototype for consultants who capture photos and conversations during a site visit, and planners who turn that evidence into an offer.
+
+## Spatial survey / Field Atlas
+
+Open **http://localhost:4173/survey** after starting the server. This new workspace implements the agreed code-driven flow: AI-assisted or hand-drawn schematic rooms, a rotatable 3D view, manual room walkthroughs, separate evidence for multiple electricity meters, offline collection, explicit departure checks and mandatory human verification of serial numbers and 1.8.0 readings. It can be installed as a phone/iPad PWA.
+
+The server stores local development snapshots under `.data/surveys/`. Supabase private Storage and versioned Postgres metadata provide cross-device cloud sync when configured; conflicting edits are held for review. AI recognition requires a vision key and is never simulated as successful in the UI. See [deployment, device installation and demo](docs/SPATIAL_DEPLOYMENT.md), [scope and module contracts](docs/SPATIAL_SURVEY.md), [Supabase setup](supabase/survey.sql) and [Render Blueprint](render.yaml). Cloud provisioning and real-device/model validation are still required. The original conversation workflow below remains available at `/` and keeps its own visit data.
 
 ## Run locally
 

@@ -10,6 +10,9 @@ import { caseVisit, demo, guide, reonicCases, review, runSuite, simulatedVisits 
 import { finishPhotoReview, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, planPhotoReview } from './public/photo-review.mjs'
 import { activeTraceId, flushTracing, initTracing, observe, score, shutdownTracing, usageDetails, withTraceAttributes } from './langfuse.mjs'
 import { runLangfuseExperiment } from './scripts/langfuse-experiment.mjs'
+import { surveyAI } from './survey-ai.mjs'
+import { localSurveyStore, supabaseSurveyStore } from './survey-store.mjs'
+import { surveyRoutes } from './survey-routes.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 try { process.loadEnvFile(join(root, '.env')) } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -170,7 +173,9 @@ const LANGUAGE_RULES = 'The conversation or photo text may be in any language, o
 // step names the operation (verb first); it is what evaluators and dashboards filter on.
 async function structured(step, name, format, prompt, content, key, metadata) {
   const input = [
-    { role: 'developer', content: prompt + ' ' + LANGUAGE_RULES },
+    { role: 'developer', content: prompt + ' ' + (step.startsWith('survey-')
+      ? 'Preserve literal photo identifiers including leading zeros and punctuation. Use dot decimals without thousands separators for readings. Return concise English explanations; keep room names as shown on the plan.'
+      : LANGUAGE_RULES) },
     { role: 'user', content },
   ]
   return observe(step, { asType: 'generation', model, input, metadata: { schema: name, ...metadata } }, async generation => {
@@ -416,6 +421,19 @@ function send(response, data, type = 'application/json', status = 200) {
 }
 
 const staticFiles = {
+  '/survey': ['public/survey.html','text/html; charset=utf-8'],
+  '/survey.mjs': ['public/survey.mjs','text/javascript; charset=utf-8'],
+  '/survey-model.mjs': ['public/survey-model.mjs','text/javascript; charset=utf-8'],
+  '/survey-scene.mjs': ['public/survey-scene.mjs','text/javascript; charset=utf-8'],
+  '/survey.css': ['public/survey.css','text/css; charset=utf-8'],
+  '/survey-sw.mjs': ['public/survey-sw.mjs','text/javascript; charset=utf-8'],
+  '/manifest.webmanifest': ['public/manifest.webmanifest','application/manifest+json'],
+  '/survey-icon.svg': ['public/survey-icon.svg','image/svg+xml'],
+  '/survey-icon-192.png': ['public/survey-icon-192.png','image/png'],
+  '/survey-icon-512.png': ['public/survey-icon-512.png','image/png'],
+  '/vendor/three.module.js': ['node_modules/three/build/three.module.js','text/javascript; charset=utf-8'],
+  '/vendor/three.core.js': ['node_modules/three/build/three.core.js','text/javascript; charset=utf-8'],
+  '/vendor/OrbitControls.js': ['node_modules/three/examples/jsm/controls/OrbitControls.js','text/javascript; charset=utf-8'],
   '/': ['public/index.html','text/html; charset=utf-8'],
   '/app.mjs': ['public/app.mjs','text/javascript; charset=utf-8'],
   '/visit.mjs': ['public/visit.mjs','text/javascript; charset=utf-8'],
@@ -426,6 +444,12 @@ const staticFiles = {
   '/photo-labels.mjs': ['public/photo-labels.mjs','text/javascript; charset=utf-8'],
 }
 
+const surveyStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+  ? supabaseSurveyStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY })
+  : localSurveyStore(process.env.SURVEY_DATA_DIR || join(root, '.data', 'surveys'))
+const spatial = surveyRoutes({ store: surveyStore, ai: surveyAI(structured, photoKey), visionAvailable: Boolean(photoKey),
+  passphrase: process.env.SURVEY_ACCESS_PASSPHRASE, production: process.env.NODE_ENV === 'production', readBody, send })
+
 const server = createServer((request, response) => withTraceAttributes({
   sessionId: request.headers['x-visit-id'], tags: ['site-visit-copilot'],
 }, () => handle(request, response)))
@@ -434,6 +458,11 @@ async function handle(request, response) {
   const url = new URL(request.url, 'http://localhost')
   const path = url.pathname
   try {
+    if (path.startsWith('/api/survey/') && await spatial.handle(request, response, path)) return
+    // Public shell/config may be cached; customer data and paid API actions require team access.
+    if (path.startsWith('/api/') && path !== '/api/bootstrap' && !spatial.authorized(request)) {
+      return send(response, { error: 'Unlock the team workspace at /survey before using this action.' }, 'application/json', 401)
+    }
     if (request.method === 'GET' && Object.hasOwn(staticFiles, path)) {
       const [file, type] = staticFiles[path]
       return send(response, await readFile(join(root, file)), type)

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="description" content="A room-by-room site survey. Collect offline, check before leaving, confirm every reading.">
+  <title>Field Atlas · Reonic Site Survey</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/survey-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/survey-icon-192.png">
+  <link rel="stylesheet" href="/survey.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head>
+<body>
+  <header class="atlas-header"><a class="atlas-brand" href="/survey"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 24 28" fill="none"><path d="m5 5 6 9-6 9M12 5l6 9-6 9" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>reonic<span class="brand-dot">.</span><small>Site survey</small></span></a><div class="connection" id="connection" role="status">Opening workspace…</div><button class="button subtle" id="workspace-button" type="button">Workspace</button></header>
+  <main id="atlas" tabindex="-1"><div class="opening">Preparing your field workspace…</div></main>
+  <nav class="atlas-nav" aria-label="Survey sections">
+    <button type="button" data-view="space"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6v11H3zM9 20v-7h6v7"/></svg></span><span>Spaces</span></button>
+    <button type="button" data-view="walk"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/></svg></span><span>Walkthrough</span></button>
+    <button type="button" data-view="check"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 2h6v4H9zM8 12l2 2 5-5M8 18h8"/></svg></span><span>Departure check</span></button>
+  </nav>
+  <dialog id="atlas-dialog"></dialog>
+  <div id="atlas-toast" role="status" aria-live="polite"></div>
+  <input type="file" id="plan-file" accept="image/jpeg,image/png,image/webp" hidden>
+  <input type="file" id="evidence-file" accept="image/*" capture="environment" hidden>
+  <input type="file" id="survey-import" accept=".json,application/json" hidden>
+  <script type="module" src="/survey.mjs"></script>
+</body>
+</html>
