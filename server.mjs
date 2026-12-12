@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
+import { waitUntil } from '@vercel/functions'
 import { caseVisit, demo, flattenChecklist, guide, reonicCases, review, runSuite, simulatedVisits } from './public/visit.mjs'
 import { findingCodes, finishPhotoReview, photoFindings, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, planPhotoReview } from './public/photo-review.mjs'
 import { activeTraceId, flushTracing, initTracing, observe, score, shutdownTracing, usageDetails, withTraceAttributes } from './langfuse.mjs'
@@ -567,9 +568,16 @@ const surveyStore = process.env.SUPABASE_URL && supabaseKey
 const spatial = surveyRoutes({ store: surveyStore, ai: surveyAI(structured, photoKey), visionAvailable: Boolean(photoKey),
   production: process.env.NODE_ENV === 'production', readBody, send })
 
-const server = createServer((request, response) => withTraceAttributes({
-  sessionId: request.headers['x-visit-id'], tags: ['site-visit-copilot'],
-}, () => handle(request, response)))
+const server = createServer((request, response) => {
+  const handled = withTraceAttributes({
+    sessionId: request.headers['x-visit-id'], tags: ['site-visit-copilot'],
+  }, () => handle(request, response))
+  if (tracing && process.env.VERCEL === '1' && request.method === 'POST') {
+    // Register before responding and flush after the request's observations have ended.
+    waitUntil(handled.then(flushTracing, flushTracing))
+  }
+  return handled
+})
 
 async function handle(request, response) {
   const url = new URL(request.url, 'http://localhost')
