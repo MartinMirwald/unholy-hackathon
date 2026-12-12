@@ -105,7 +105,9 @@ const titleToKey = {
 const virtual = new Set(['annual','desired','wallbox','wallboxLocation','customer','house','timeline','roofRisk','material','tile','meterReading','dob','buildYear','obstacles','wallboxPresent','fuseRating','fuseType','board','meterType','halfTimbered','heating'])
 // When sources disagree, show the answer from the most direct source first; the disagreement stays a conflict.
 const rank = { manual: 4, photo: 3, rule: 2, opendata: 2, transcript: 1 }
-const byPrecedence = (a, b) => (rank[b.evidence?.kind] || 0) - (rank[a.evidence?.kind] || 0) || b.confidence - a.confidence
+// A model's reading of a photo is not a direct source: it ranks like the conversation and its confidence decides.
+const kindRank = item => item.evidence?.ai ? 1 : (rank[item.evidence?.kind] || 0)
+const byPrecedence = (a, b) => kindRank(b) - kindRank(a) || b.confidence - a.confidence
 const normalized = value => String(value).toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim()
 const same = (a, b) => normalized(a) === normalized(b)
 const time = seconds => String(Math.floor((seconds || 0) / 60)).padStart(2, '0') + ':' + String(Math.floor((seconds || 0) % 60)).padStart(2, '0')
@@ -141,6 +143,12 @@ const compactId = value => String(value).toUpperCase().replace(/[^A-Z0-9]/g, '')
  * value, status (filled / missing / conflict / needs human), evidence and confidence, plus flags (`actions`).
  */
 export function review(fields, { segments = [], photos = [], edits = {}, extracted, confirmed = [], openData } = {}) {
+  // The same question asked in two blocks (PV and heat pump) takes a correction once.
+  edits = { ...edits }
+  for (const field of fields) {
+    if (!titleToKey[field.title] || !edits[field.id]?.length || ['Image','Signature'].includes(field.type)) continue
+    for (const twin of fields) if (twin !== field && twin.type === field.type && twin.title === field.title && !edits[twin.id]?.length) edits[twin.id] = edits[field.id]
+  }
   const items = []
   const all = new Map()
   const add = (key, value) => all.set(key, [...(all.get(key) || []), value])
@@ -193,7 +201,8 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     const confirmedKeys = new Set(readings.map(([key]) => key))
     if (findings) {
       const reading = source('photo', image.name + ' · AI photo reading', { url: image.url, ai: true, ...file })
-      const certainty = Math.min(.85, Math.max(.3, Number(findings.confidence) || .6))
+      // A photo whose slot check was not accepted (confirm, retake, unavailable) can hint, never fill.
+      const certainty = Math.min(image.review?.status === 'accepted' ? .85 : .6, Math.max(.3, Number(findings.confidence) || .6))
       for (const [key, value] of Object.entries(findings.facts || {})) if (value && !confirmedKeys.has(key)) add(key, candidate([value], reading, certainty))
       if (!matching.length) {
         const suggested = source('photo', image.name + ' · suggested slot, please confirm', { url: image.url, ai: true, ...file })
@@ -277,17 +286,27 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       }
     }
     const sorted = [...live].sort(byPrecedence)
-    const best = sorted[0]
+    const firmPhotos = field.type === 'Image' ? sorted.filter(item => !item.suggested) : []
+    const best = firmPhotos[0] || sorted[0]
     if (!best) return { status: 'missing', values: [], evidence: [], confidence: null }
-    let values = field.type === 'Image' ? [...new Set(sorted.map(item => item.values[0]))] : best.values
+    let values = field.type === 'Image' ? [...new Set((firmPhotos.length ? firmPhotos : sorted).map(item => item.values[0]))] : best.values
     let disagree = new Set(sorted.map(key)).size > 1
     let confidence = best.confidence
     if (field.type === 'Checkbox') {
       // Several boxes can be true (a tank downstairs, a heater in the attic): combine them,
       // unless someone said their answer is the whole story ("there is no tank").
-      values = [...new Set(sorted.flatMap(item => item.values))]
+      // A weak hint is not ticked next to a firm answer: it is named, and a person decides.
+      const firm = sorted.filter(item => item.confidence >= .65 || item.evidence?.kind === 'manual')
+      const weak = firm.length ? sorted.filter(item => !firm.includes(item) && item.values.some(value => !firm.some(other => other.values.some(v => same(v, value))))) : []
+      const counted = firm.length ? firm : sorted
+      values = [...new Set(counted.flatMap(item => item.values))]
+      confidence = Math.max(...counted.map(item => item.confidence))
       const union = values.map(normalized).sort().join('|')
-      disagree = sorted.some(item => item.exclusive && key(item) !== union)
+      disagree = counted.some(item => item.exclusive && key(item) !== union)
+      if (weak.length) {
+        hedged = true
+        note = [note, 'Also possible: “' + [...new Set(weak.flatMap(item => item.values))].join(', ') + '” (' + weak[0].evidence.label + ', low confidence). Confirm.'].filter(Boolean).join(' ')
+      }
     } else if (field.type !== 'Image') {
       // 3b. Two independent kinds of source that agree (photo and conversation) raise the confidence.
       const support = sorted.filter(item => key(item) === key(best))
@@ -335,7 +354,9 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       const ticked = qualityIssues.filter(([, pattern]) => !reasons.some(reason => pattern.test(reason))).map(([label]) => label)
       const angles = fields.some(other => other.type === 'Image' && new Set((all.get(other.id) || []).filter(item => !item.suggested).map(item => item.values[0])).size > 1)
       result = explain(field, [candidate([...ticked, ...(angles ? ['Important areas photographed from different angles'] : [])],
-        source('rule', 'Quality check on ' + photos.length + ' photo' + (photos.length === 1 ? '' : 's') + (badPhotos.length ? ' · ' + badPhotos.length + ' with a problem' : '')), .7)])
+        source('rule', 'Quality check on ' + photos.length + ' photo' + (photos.length === 1 ? '' : 's') + (badPhotos.length ? ' · ' + badPhotos.length + ' with a problem' : '')), .6)])
+      // These boxes are the consultant's own statement. They are pre-ticked, never signed off for them.
+      if (result.values.length) result.note = 'Pre-ticked from the automatic check of every photo. The consultant confirms.'
       if (badPhotos.length) {
         result.status = 'needs human'
         result.evidence = [...result.evidence, ...badPhotos.slice(0, 3).map(image => source('photo', image.name, { url: image.url, quote: photoReviewReason(image).en }))]
@@ -366,13 +387,23 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     items.push({ ...field, ...result })
   }
 
+  // A photo that shows corrugated sheets fits none of the tile options: the spoken tile type is kept,
+  // but a person has to say which roof the photo shows.
+  const sheets = (all.get('roofRisk') || []).find(item => item.evidence?.kind === 'photo')
+  for (const item of items) {
+    if (titleToKey[item.title] !== 'tile' || item.status !== 'filled' || item.evidence[0]?.kind === 'manual' || !sheets) continue
+    item.status = 'needs human'
+    item.note = [item.note, 'A photo shows corrugated sheets (' + sheets.evidence.label.replace(/ · .*$/, '') + '), which is none of the tile options. Check which roof it shows.'].filter(Boolean).join(' ')
+    item.evidence = [...item.evidence, sheets.evidence]
+  }
+
   // Conditional blocks, segments and items are only filled out while they are shown.
   let visible = items
   if (fields.some(field => field.conditions)) {
     for (let pass = 0; pass < 3; pass++) {
-      const selected = new Map(visible.map(item => [item.id, new Set((item.parts || []).filter(part => item.values.some(value => same(value, part.text ?? part.title ?? ''))).map(part => part.id))]))
+      const selected = new Map(visible.map(item => [item.id, new Set(item.status === 'conflict' ? [] : (item.parts || []).filter(part => item.values.some(value => same(value, part.text ?? part.title ?? ''))).map(part => part.id))]))
       const next = items.filter(item => shown(item, selected))
-      if (next.length === visible.length) break
+      if (next.length === visible.length && next.every((item, index) => item === visible[index])) break
       visible = next
     }
   }
@@ -448,7 +479,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     addAction('meter-mismatch', 3, bilingual('Check which meter was photographed','Prüfen, welcher Zähler fotografiert wurde'), bilingual(
       'The photo shows 1.8.0 = ' + fmt(photoValue.values[0]) + ' kWh, but ' + fmt(said.values[0]) + ' was read aloud (' + said.evidence.label + '). Different meter or misread?',
       'Das Foto zeigt 1.8.0 = ' + fmtDe(photoValue.values[0]) + ' kWh, vorgelesen wurde ' + fmtDe(said.values[0]) + ' (' + said.evidence.label + '). Anderer Zähler oder verlesen?'),
-      { when: 'now', icon: 'triangle-alert', level: 'high', evidence: photoValue.evidence, also: said.evidence })
+      { when: 'now', icon: 'triangle-alert', level: photoValue.confidence >= .65 ? 'high' : 'medium', evidence: photoValue.evidence, also: said.evidence })
   }
   if (monument && monument.status !== 'none') addAction('heritage-register', 1, bilingual('Heritage protection: permit needed','Denkmalschutz: Erlaubnis nötig'),
     bilingual((monument.status === 'listed' ? 'The address is a listed building in the Bavarian monument register' : 'The address lies in a protected ensemble in the Bavarian monument register') + ' (' + [monument.hits[0]?.name, monument.hits[0]?.id].filter(Boolean).join(', ') + '). Solar on the roof needs a permit from the monument authority. Clarify before the offer.',
@@ -511,13 +542,15 @@ export function exportChecklist(result, meta = {}) {
     visit: meta.name || null, generated_at: meta.time || new Date().toISOString(),
     items: Object.fromEntries(result.items.map(item => [item.id, {
       title: item.title, section: item.block + ' · ' + item.section, type: item.type,
-      value: item.type === 'Signature' ? null : item.type === 'Image' ? [...new Set(evidence(item).filter(source => source.type === 'photo').map(source => source.file))] : item.type === 'Checkbox' ? item.values : item.values[0] ?? null,
+      value: item.type === 'Signature' || item.status === 'conflict' ? null : item.type === 'Image' ? [...new Set(evidence(item).filter(source => source.type === 'photo').map(source => source.file))] : item.type === 'Checkbox' ? item.values : item.values[0] ?? null,
+      ...(['Radio','Checkbox'].includes(item.type) && item.status !== 'conflict' && item.values.length ? { part_ids: (item.parts || []).filter(part => item.values.some(value => same(value, part.text ?? part.title ?? ''))).map(part => part.id) } : {}),
+      ...(item.status === 'conflict' ? { candidates: (item.options || []).map(option => ({ value: item.type === 'Checkbox' ? option.values : option.values[0], confidence: Math.round(option.confidence * 100) / 100, source: option.evidence.label })) } : {}),
       status: item.status,
-      ...(item.confidence != null && item.type !== 'Image' ? { confidence: Math.round(item.confidence * 100) / 100 } : {}),
+      ...(item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? { confidence: Math.round(item.confidence * 100) / 100 } : {}),
       ...(item.evidence.length ? { evidence: evidence(item) } : {}),
       ...(item.note ? { note: item.note } : item.status === 'missing' && item.type === 'Image' ? { note: 'No photo for this slot. Ask the consultant or the homeowner for one.' } : item.type === 'Signature' ? { note: 'Left empty. A person signs.' } : {}),
     }])),
-    flags: result.actions.map(action => ({ level: action.level || 'medium', text: action.title.en + ': ' + action.description.en, for: action.when === 'now' ? 'consultant' : 'planner', ...(action.cost ? { quoted_cost_eur: action.cost } : {}) })),
+    flags: result.actions.map(action => ({ id: action.id, level: action.level || 'medium', text: action.title.en + ': ' + action.description.en, for: action.when === 'now' ? 'consultant' : 'planner', ...(action.cost ? { quoted_cost_eur: action.cost } : {}) })),
   }
 }
 

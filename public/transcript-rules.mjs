@@ -105,12 +105,26 @@ export function photoMentions(segments, consultants = consultantSpeakers(segment
   return mentions
 }
 
+// Sentences about somebody else's house ("the neighbour's house is listed", "my brother's offer")
+// and wishes that are taken back in the same breath ("if we had a tank, but we do not",
+// "as soon as possible would be nice, but not before summer") say nothing about this visit.
+// Sentences about the distance to the neighbours stay.
+const otherHouse = /\b(?:neighbou?rs?(?:'s|s')? (?:house|roof|place|garage|cabinet|meter|tiles?|have|has|had|got|is|are)|my (?:brother|sister|parents|friend|colleague|cousin)(?:'s)?|their (?:roof|house|meter|cabinet|tiles?))\b/
+const distanceTalk = /\b(?:met(?:er|re)s?|far|distance|boundary|fence|measure|scaffold|noise|access)\b/
+const hypothetical = /\bif (?:we|i|you) (?:had|were|got)\b/
+const ownSentences = text => String(text).split(/(?<=[.!?])\s+/).map(sentence => {
+  const plain = normalized(sentence)
+  if (otherHouse.test(plain) && !distanceTalk.test(plain) || hypothetical.test(plain)) return ''
+  return sentence.replace(/[^.!?,;]*\bwould be (?:nice|great|ideal|good|lovely),? but\b/i, '')
+}).filter(Boolean).join(' ')
+
 export function offlineTranscript(segments) {
   const cues = []
   const promises = []
   let personCheck = -1
   const consultants = consultantSpeakers(segments)
   const serials = []
+  const lowPoints = []
   const within = (index, span, pattern, who) => segments.slice(Math.max(0, index - span), index)
     .some(previous => pattern.test(normalized(previous.text)) && (!who || who(previous)))
   const isConsultant = segment => consultants.has(segment.speaker) || /^(consultant|speaker 1)$/i.test(segment.speaker) && !consultants.size
@@ -124,14 +138,14 @@ export function offlineTranscript(segments) {
   for (const [index, segment] of segments.entries()) {
     // An email or message (segment.reference) is always a source of its own, however short.
     if (segment.speaker === 'Copilot' || bystanders.has(segment.speaker) && !segment.reference) continue
-    const t = normalized(segment.text)
+    const t = normalized(ownSentences(segment.text))
     const consultant = isConsultant(segment)
     const question = /\?$/.test(t)
     const add = (key, value, confidence = .85, extra = {}) => cues.push({ key, values: [value], index, confidence, ...extra })
 
     if (/detached house|terraced house|semi-detached/.test(t)) add('house', t.match(/semi-detached(?: house)?|detached house|terraced house/)[0])
     if (!consultant && !question && /\b(?:want|would like|interested in|looking at|thinking about)\b/.test(t) && /\b(solar|pv|battery|heat pump|wall\s?box|backup)\b/.test(t)) add('customer', segment.text, .8, { combine: true })
-    if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
+    if (/\b(?:want|would like|interested in|looking at|prefer|need|wanting|wants)\b.*\bwall\s?box\b/.test(t)) add('wallbox', /\b(?:no|not|never|don't|doesn't|didn't)\b[^.]*wall\s?box/.test(t) ? 'No' : 'Yes', .85)
     if (/\b(?:no wall\s?box|without (?:a )?wall\s?box|skip (?:the )?wall\s?box)\b/.test(t)) add('wallbox', 'No', .85)
     if (/\b(?:park (?:(?:the car|our car|it) )?(?:in|on|by)|(?:wall\s?box|charger)\b[^.!?]*\b(?:in|on|by))\s+(?:the |our |a )?(?:garage|driveway|carport|street)\b/.test(t) ||
       /\b(?:wir parken|wallbox soll)\b[^.!?]*\b(?:garage|einfahrt|carport|straße)\b/.test(t)) {
@@ -160,7 +174,8 @@ export function offlineTranscript(segments) {
     const pitchBasis = /\b(?:drone|measured|inclinometer)\b/.test(t) ? 'measured'
       : /\b(?:invoice|plan|drawing|document)\b/.test(t) || within(index, 2, /\b(?:invoice|building plan|drawing)\b/) ? 'document'
         : /\b(?:i think|roughly|about|approximately|more like|looked)\b/.test(t) ? 'estimate' : 'stated'
-    if (pitch) add('pitch', pitch[1] + '°', .95, { basis: pitchBasis === 'stated' && /\bplan\b/.test(t) ? 'document' : pitchBasis })
+    const doubted = /\b(?:don't|do not) think\b|\bno idea\b|\bnot sure\b/.test(t)
+    if (pitch) add('pitch', pitch[1] + '°', doubted ? .5 : .95, { basis: doubted ? 'estimate' : pitchBasis === 'stated' && /\bplan\b/.test(t) ? 'document' : pitchBasis })
     else {
       const spokenPitch = t.match(/\b((?:[a-z]+[- ])?[a-z]+) degrees\b/)
       const value = spokenPitch && parseSpokenNumber(spokenPitch[1])
@@ -170,28 +185,32 @@ export function offlineTranscript(segments) {
     }
 
     // "There is no hot water tank" makes the heater the complete answer, so a tank photo becomes a conflict.
-    const noTank = /\b(?:no|without(?: a)?) (?:hot water )?(?:storage )?tank\b/.test(t)
+    const noTank = /\b(?:no|without(?: a)?|(?:isn't|don't have|do not have|not) an?) (?:hot water )?(?:storage )?tank\b/.test(t)
     // "We just have a small heater under the sink" is also the whole story.
     const onlyHeater = /\b(?:just|only)\b[^.]*\bheater\b/.test(t)
     if (/instantaneous (?:water )?heater|on-demand water heater|\bheater under the (?:sink|basin)\b/.test(t)) add('hotWater', 'Instantaneous water heater', .85, noTank || onlyHeater ? { exclusive: true } : {})
-    if ((/\bhot water (?:storage )?tank\b/.test(t) || /\bhot water\b[^.?]*\b(?:from|in) (?:this|the|a) tank\b/.test(t)) && !/\b(?:no|without|need|new|get)\b[^.]*hot water (?:storage )?tank/.test(t) && !/\bgoes into\b/.test(t)) add('hotWater', 'Hot water storage tank')
+    if ((/\bhot water (?:storage )?tank\b/.test(t) || /\bhot water\b[^.?]*\b(?:from|in) (?:this|the|a) tank\b/.test(t)) && !/\b(?:no|without|need|new|get|isn't|aren't|don't|doesn't|not)\b[^.]*hot water (?:storage )?tank/.test(t) && !/\bgoes into\b/.test(t)) add('hotWater', 'Hot water storage tank')
     else if (!consultant && /\b(?:solar )?tank\b/.test(t) && !noTank && within(index, 1, /\bhot water\b.*\?/, isConsultant)) add('hotWater', 'Hot water storage tank', .8)
 
     // Timeline: "as soon as possible" often turns into "realistically, in a few months" later in the visit.
-    const revisesTimeline = /\b(?:realistic|realistically|actually|not before|too soon)\b/.test(t) || undefined
+    const revisesTimeline = /\b(?:realistic|realistically|actually|not before|too soon|correct that|let me correct|more like|rather)\b/.test(t) || undefined
     if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
-    const timeline = t.match(/\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/)
+    // "Not in 2-3 months, more like in 4-6 months": the range that is not negated counts, the last one wins.
+    const timeline = [...t.matchAll(/(\bnot\s+)?\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/g)].filter(match => !match[1]).map(match => [match[0], match[2]]).at(-1)
     if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
     else if (/^(?:ideally[,]? )?(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
     else if (/\btwo(?:,| to| or)?\s+three months\b/.test(t)) add('timeline', 'In 2-3 months', .85, { revises: revisesTimeline })
     else if (/\bfour(?:,| to| or)?\s+(?:five,?\s+)?(?:or\s+)?six months\b/.test(t)) add('timeline', 'In 4-6 months', .85, { revises: revisesTimeline })
     else if (/\bsix (?:to|or) twelve months\b/.test(t)) add('timeline', 'In 6-12 months', .85, { revises: revisesTimeline })
+    else if (/\bnot before next (?:summer|autumn|fall|winter|spring|year)\b/.test(t)) add('timeline', 'In 6-12 months', .6, { basis: 'estimate', revises: true })
 
     // Tile type: the homeowner's guess is an estimate, the consultant's identification is a statement.
     if (/\bfrankfurt pans?(?: tiles?)?\b/.test(t)) add('tile', 'Frankfurt pan tile', .9, { revises: /\b(?:no|aren't|not)\b/.test(t) || undefined })
     else if (/\bbeaver tails?\b/.test(t) && !/aren.t|\bnot\b|\bdormers?\b/.test(t)) add('tile', 'Beaver tail', /\bthink\b|\bmaybe\b/.test(t) ? .65 : .85, /\bthink\b|\bmaybe\b/.test(t) ? { basis: 'estimate' } : {})
     else if (/\bpantiles?\b/.test(t) && !question) add('tile', 'Pantile', .8)
     else if (/\bflat tiles?\b/.test(t) && !question) add('tile', 'Flat tile', .8)
+    // Asbestos is also said out loud, not only photographed.
+    if (!question && /\b(?:eternit|asbestos|fib(?:re|er) cement|corrugated (?:sheets?|roof|panels?))\b/.test(t) && !/\b(?:no|not|isn't|without|removed|free of)\b[^.]*\b(?:eternit|asbestos|fib(?:re|er) cement)\b/.test(t)) add('roofRisk', 'Possible fibre cement', .7)
 
     // Meter cabinet: the consultant's verdict on site.
     if (consultant && /\b(?:cabinet has to go|completely new meter cabinet|cabinet (?:needs|has) to be replaced|replace the (?:meter )?cabinet)\b/.test(t)) add('cabinet', 'Yes', .9)
@@ -220,7 +239,7 @@ export function offlineTranscript(segments) {
     // Building.
     if (/\bnot listed\b|\bno heritage protection\b|\bnicht denkmalgeschützt\b/.test(t)) add('listed', 'No', .9)
     else if (!question && /\b(?:is|it's) (?:a )?listed\b|\bunder heritage protection\b|\bdenkmalgeschützt\b/.test(t)) add('listed', 'Yes', .85)
-    if (!question && /\bsingle-family house\b/.test(t)) add('propertyType', 'Single-family house', consultant ? .85 : .75)
+    if (!question && /\bsingle-family house\b/.test(t) && !/\b(?:not|isn't|no) (?:a |really a )?single-family\b/.test(t)) add('propertyType', 'Single-family house', consultant ? .85 : .75)
     if (!question && /\b(?:no problem|that works|that's enough|they can stand)\b/.test(t) && (/\bscaffold/.test(t) || within(index, 3, /\bscaffold/))) add('scaffold', 'Yes', .75)
     if (!consultant && /\b(?:when we bought (?:the place|the house|it)|moved in when it was built|we own (?:the|this) house)\b/.test(t)) add('ownership', 'Owner and primary residence', .6, { basis: 'estimate' })
     const built = t.match(/\bbuilt (?:around |in )?((?:18|19|20)\d{2})\b/)
@@ -241,7 +260,11 @@ export function offlineTranscript(segments) {
       const high = t.match(/\b((?:one|two) [a-z-]+(?:[- ][a-z]+)?) high\b/)
       const width = parseSpokenNumber(by ? by[1] : wide ? wide[1] : '')
       const height = spokenCentimetres(by ? by[2] : high ? high[1] : '')
-      if (width >= 40 && width <= 150) add('passage', width + ' cm wide' + (height ? ' × ' + height + ' cm high' : ''), .85, { basis: 'measured', width })
+      if (width >= 40 && width <= 150) add('passage', width + ' cm wide' + (height ? ' × ' + height + ' cm high' : ''), .85, { basis: 'measured', width, height })
+      // A low point on the route (a beam over the stairs) is measured on its own.
+      const low = t.match(/\b((?:one|two) [a-z-]+(?:[- ][a-z]+)?)\b[^.]*\.?\s*(?:to the )?(?:underside|under the beam|headroom|clearance)/)
+      const lowest = low && spokenCentimetres(low[1])
+      if (lowest >= 120 && lowest <= 230) lowPoints.push({ index, height: lowest })
     }
 
     // Date of birth for the grid operator. The value is only prefilled; a person always confirms personal data.
@@ -264,6 +287,10 @@ export function offlineTranscript(segments) {
     const narrowest = passages.reduce((a, b) => b.width < a.width ? b : a)
     for (const cue of passages) if (cue !== narrowest) cues.splice(cues.indexOf(cue), 1)
   }
+  // The checklist asks for the narrowest and the lowest point: a lower beam replaces the door height.
+  const passage = cues.find(cue => cue.key === 'passage')
+  const lowest = lowPoints.reduce((a, b) => !a || b.height < a.height ? b : a, null)
+  if (passage && lowest && (!passage.height || lowest.height < passage.height)) passage.values = [passage.width + ' cm wide × ' + lowest.height + ' cm high (lowest point, measured separately)']
   // The last date said near "date of birth" is the consultant reading it back.
   const dobs = cues.filter(cue => cue.key === 'dob')
   for (const cue of dobs.slice(0, -1)) cues.splice(cues.indexOf(cue), 1)
