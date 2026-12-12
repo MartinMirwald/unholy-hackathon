@@ -66,12 +66,24 @@ function save() {
 
 async function request(path, data) {
   const body = data instanceof Blob ? data : data === undefined ? undefined : JSON.stringify(data)
-  const response = await fetch(path, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': data instanceof Blob ? data.type : 'application/json' }, body,
+  // The visit id groups this visit's server traces into one Langfuse session (when tracing is on).
+  const visit = state?.id ? { 'X-Visit-Id': state.id } : {}
+  const response = await fetch(path, body === undefined ? { headers: visit } : {
+    method: 'POST', headers: { 'Content-Type': data instanceof Blob ? data.type : 'application/json', ...visit }, body,
   })
   const output = await response.json()
   if (!response.ok) throw new Error(output.error)
   return output
+}
+
+// Best-effort observability reports; they never block or break the visit.
+function report(path, data) {
+  request(path, data).catch(() => {})
+}
+
+// Tell Langfuse whether the consultant kept or changed what the photo model suggested.
+function reportPhotoFeedback(image, signals) {
+  if (image?.review?.traceId && signals.length) report('/api/feedback', { traceId: image.review.traceId, signals })
 }
 
 function notify(message) {
@@ -753,7 +765,7 @@ function scheduleLiveQuestion(live, delay = 800) {
     const requestId = uuid()
     const sent = live.voice.send({ type: 'response.create', response: { instructions, max_output_tokens: 160, metadata: { visit_question: requestId } } })
     if (!sent) { render(); return notify('Live voice is not ready to speak.') }
-    live.turn = { question, requestId, time: (Date.now() - startedAt) / 1000 }
+    live.turn = { question, requestId, instructions, time: (Date.now() - startedAt) / 1000 }
     live.cooldownUntil = Date.now() + 10_000
     live.turnTimer = setTimeout(() => {
       if (liveVoice !== live || !live.turn) return
@@ -830,6 +842,7 @@ function handleLiveEvent(live, event) {
         clearTimeout(live.captionTimer)
       }
       if (event.transcript?.trim()) {
+        report('/api/live-turn', { kind: 'transcript', model: 'gpt-transcribe', text: event.transcript, usage: event.usage, status: 'completed' })
         live.lastText = event.transcript
         appendLiveLine('Unidentified speaker', event.transcript, live.starts.get(event.item_id) ?? (Date.now() - startedAt) / 1000)
         result = review(boot.fields, state)
@@ -849,6 +862,8 @@ function handleLiveEvent(live, event) {
       if (!live.turn || live.turn.id !== event.response.id) return
       live.turn.done = true
       live.turn.text ||= event.response.output?.flatMap(item => item.content || []).find(part => part.type === 'output_audio')?.transcript
+      report('/api/live-turn', { kind: 'question', model: boot.realtime.model, instructions: live.turn.instructions, text: live.turn.text,
+        usage: event.response.usage, status: event.response.status, questionId: live.turn.question.id })
       if (event.response.status !== 'completed') finishLiveTurn(live, false)
       break
     case 'output_audio_buffer.stopped':
@@ -1153,6 +1168,8 @@ document.addEventListener('submit', async event => {
     const slot = data.get('slot')
     if (!image || !data.has('confirmed') || !boot.fields.some(field => field.id === slot && field.type === 'Image')) return
     image.confirmedSlots = [slot]
+    reportPhotoFeedback(image, [{ name: 'photo_slot_overridden', value: !image.review?.slots?.includes(slot), key: 'slot',
+      comment: 'model: ' + (image.review?.status || 'none') + ' ' + (image.review?.role || '') + '; consultant chose ' + (boot.fields.find(field => field.id === slot)?.title || slot) }])
     save()
     dialog.close()
     render()
@@ -1166,6 +1183,10 @@ document.addEventListener('submit', async event => {
       if (value) readings[key] = value
     }
     image.confirmedReadings = readings
+    reportPhotoFeedback(image, photoReadingSuggestions(image).map(({ key, value }) => ({
+      name: 'photo_reading_corrected', value: readings[key] !== value, key,
+      comment: key + ': suggested ' + value + ', consultant ' + (readings[key] ? 'entered ' + readings[key] : 'left it empty'),
+    })))
     save()
     dialog.close()
     render()

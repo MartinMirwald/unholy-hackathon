@@ -340,7 +340,7 @@ export function visitQuestions(result, { photos, segments, language, asked, incl
     .map(([id, , en, de]) => ({ id, text: language === 'de' ? de : en }))
 }
 
-const handWritten = [
+export const handWritten = [
   {
     id: 'manual-1', truth: { cabinet: 'Yes', tile: 'Beaver tail', hotWater: 'Instantaneous water heater', wallbox: 'Yes', timeline: null },
     photos: [oldCabinet, beaverTile, badMeter],
@@ -384,15 +384,17 @@ export function simulatedVisits() {
   })
 }
 
+// Field-by-field checks of one visit with a `truth` map (scripted and hand-written visits).
+export function visitChecks(fields, visit) {
+  const { facts } = review(fields, visit)
+  return Object.entries(visit.truth).map(([field, expected]) => ({
+    field, visit: visit.id, expected, actual: facts[field]?.value ?? null,
+    correct: same(facts[field]?.value ?? '', expected ?? ''), confidence: facts[field]?.value == null ? null : facts[field]?.confidence,
+  }))
+}
+
 function score(fields, visits) {
-  const checks = visits.flatMap(visit => {
-    const { facts } = review(fields, visit)
-    return Object.entries(visit.truth).map(([field, expected]) => ({
-      field, visit: visit.id, expected, actual: facts[field]?.value ?? null,
-      correct: same(facts[field]?.value ?? '', expected ?? ''), confidence: facts[field]?.value == null ? null : facts[field]?.confidence,
-    }))
-  })
-  return summarize(visits.length, checks)
+  return summarize(visits.length, visits.flatMap(visit => visitChecks(fields, visit)))
 }
 
 function summarize(visitCount, checks) {
@@ -450,22 +452,24 @@ function matches(item, expected) {
   return expected.contains.every(part => values.some(v => compact(v).includes(compact(part))))
 }
 
+// Checks of one real Reonic case: expected answers, flags that must fire and flags that must not.
+export function caseChecks(fields, visit) {
+  const { items, actions } = review(fields, visit)
+  const ids = new Set(actions.map(action => action.id))
+  return [
+    ...Object.entries(visit.expected).map(([title, expected]) => {
+      const item = items.find(item => item.title === title && item.values.length) || items.find(item => item.title === title)
+      const correct = matches(item, expected)
+      return { field: title, visit: visit.id, expected: expected.value ?? (expected.values || expected.contains).join(' + '),
+        actual: item?.values.join(', ') || null, correct, confidence: item?.values.length ? item.confidence : null }
+    }),
+    ...visit.actions.map(id => ({ field: 'flag ' + id, visit: visit.id, expected: 'raised', actual: ids.has(id) ? 'raised' : null, correct: ids.has(id), confidence: null })),
+    ...visit.noActions.map(id => ({ field: 'no flag ' + id, visit: visit.id, expected: 'not raised', actual: ids.has(id) ? 'raised' : 'not raised', correct: !ids.has(id), confidence: null })),
+  ]
+}
+
 function scoreCases(fields, cases) {
-  const checks = cases.flatMap(visit => {
-    const { items, actions } = review(fields, visit)
-    const ids = new Set(actions.map(action => action.id))
-    return [
-      ...Object.entries(visit.expected).map(([title, expected]) => {
-        const item = items.find(item => item.title === title && item.values.length) || items.find(item => item.title === title)
-        const correct = matches(item, expected)
-        return { field: title, visit: visit.id, expected: expected.value ?? (expected.values || expected.contains).join(' + '),
-          actual: item?.values.join(', ') || null, correct, confidence: item?.values.length ? item.confidence : null }
-      }),
-      ...visit.actions.map(id => ({ field: 'flag ' + id, visit: visit.id, expected: 'raised', actual: ids.has(id) ? 'raised' : null, correct: ids.has(id), confidence: null })),
-      ...visit.noActions.map(id => ({ field: 'no flag ' + id, visit: visit.id, expected: 'not raised', actual: ids.has(id) ? 'raised' : 'not raised', correct: !ids.has(id), confidence: null })),
-    ]
-  })
-  return summarize(visitsOf(cases), checks)
+  return summarize(visitsOf(cases), cases.flatMap(visit => caseChecks(fields, visit)))
 }
 const visitsOf = list => list.length
 

@@ -93,7 +93,7 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 - **Numbers** in `public/numbers.mjs`: German and English separators (48.312,7 / 48,312.7) and spoken numbers in both languages.
 - **Photo labels** in `public/photo-labels.mjs`: our hand-written labels for the 48 challenge photos. Offline, an uploaded challenge photo with its original file name uses these labels instead of the vision model.
 - **Real case**: Reonic transcript 1 with our photo picks and hand-checked answers (`reonicCases`), scored as its own suite. Offline it only shows what the local rules can do; run `npm run evaluate -- --model` for the model.
-- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST` to trace every model call (photos included).
+- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in the server's private `.env`, then restart. Each visit becomes a session; photo reviews, transcript extraction, transcription and live-voice turns are traced with model, tokens and cost, plus code-computed and consultant-feedback scores. With keys present, `npm run evaluate` also records a dataset run. Traces include photos, transcripts and readings by default; set `LANGFUSE_REDACT=1` to mask them for real customer data. Without both keys, tracing is off. See [docs/LANGFUSE.md](docs/LANGFUSE.md).
 - **Tests**: `npm test` (all files in `tests/`).
 
 OpenAI setup references are available in the [quickstart](https://developers.openai.com/api/docs/quickstart), the [vision guide](https://developers.openai.com/api/docs/guides/images-vision), and the [transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).
