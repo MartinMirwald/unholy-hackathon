@@ -242,7 +242,7 @@ function customerCallSession(offer, transcription) {
     audio: {
       input: {
         transcription,
-        noise_reduction: { type: 'near_field' },
+        noise_reduction: { type: 'far_field' },
         turn_detection: { type: 'server_vad', threshold: .5, prefix_padding_ms: 300, silence_duration_ms: 700, create_response: true, interrupt_response: true },
       },
       output: { voice: 'marin' },
