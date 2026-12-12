@@ -1,0 +1,19 @@
+.ui-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  min-height: 32px;
+  border: 1px solid #cbd6d2;
+  border-radius: 7px;
+  background: #fff;
+  color: #505968;
+  font: 600 .69rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.ui-language:hover { border-color: #586d63; }
+.ui-language:focus-visible { outline: 2px solid #2864f5; outline-offset: 2px; }
+html[lang="de"] .ui-language [data-language="de"],
+html[lang="en"] .ui-language [data-language="en"] { color: #0b3126; text-decoration: underline; text-underline-offset: 3px; }

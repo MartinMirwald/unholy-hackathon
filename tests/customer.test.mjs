@@ -8,7 +8,7 @@ import { flattenChecklist, review, exportChecklist } from '../public/visit.mjs'
 globalThis.document = { addEventListener() {}, querySelector: () => null }
 const { agenda, localTurn } = await import('../public/customer.mjs')
 
-const zip = new AdmZip(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url).pathname)
+const zip = new AdmZip(await readFile(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url)))
 const checklist = JSON.parse(zip.readAsText(zip.getEntries().find(entry => entry.entryName.endsWith('checklist.example.en.json'))))
 const fields = flattenChecklist(checklist)
 const empty = review(fields, {})

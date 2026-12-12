@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { startVisit } from './helpers.mjs'
+import { photoReadings, planPhotoReview } from '../public/photo-review.mjs'
 
 // The demo story from the challenge brief, end to end in a browser, offline:
 // 1. a visit happens, 2. the checklist fills itself, 3. gaps and conflicts are flagged, fixed, and the
@@ -27,6 +28,81 @@ async function offline(page, overrides = {}) {
   })
 }
 const field = (page, title) => page.locator('details.check-item').filter({ has: page.locator('summary b', { hasText: new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) }).first()
+
+test('a heating overview is kept before analysis, and stays available in planner handover after a retake', async ({ page }) => {
+  await offline(page, { visionAvailable: true })
+  await page.goto('/#home')
+  await startVisit(page)
+  await page.getByLabel('Customer name').fill('Basement context')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#photos')
+
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  await page.route('**/api/analyze-photo', async route => {
+    await waiting
+    await route.fulfill({ json: { status: 'retake', role: 'heating', slots: [], quality: [{ en: 'Take a separate close-up of the nameplate.' }],
+      findings: { caption: 'Basement heating overview', confidence: .8, facts: {}, suggested: [], visibleText: ['Existing heating system'] } } })
+  })
+  await page.route('**/api/investigate-photo', route => route.fulfill({ json: {
+    observations: ['A heating appliance and flue are visible.'], concerns: [], research: [], searchStatus: 'not-needed',
+  } }))
+  await page.locator('#photos-input').setInputFiles(photoFile(39))
+  await expect(page.locator('.photo-card').getByText('Checking photo…')).toBeVisible()
+  await expect(page.locator('.photo-card').getByText('Saved as visit context')).toBeVisible()
+  release()
+  // The verdict decides (a new photo is needed); the check's own reason says what to take next. It fills no slot.
+  const card = page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Open photo: Basement heating overview' }) })
+  await expect(card).toContainText('Take a separate close-up of the nameplate.')
+  await expect(page.locator('.slot.filled')).toHaveCount(0)
+  await card.getByRole('button', { name: 'Open photo: Basement heating overview' }).click()
+  await page.getByLabel('Context note').fill('Heating room layout for the planner.')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.locator('#toast')).toContainText('Context note saved.')
+  await page.goto('/#handover')
+  await page.reload()
+  const context = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Visit photo context' }) })
+  await expect(context.getByText('Heating room layout for the planner.')).toBeVisible()
+  await expect(context.getByText('A heating appliance and flue are visible.')).toBeVisible()
+  await expect(context.getByRole('img', { name: 'Basement heating overview' })).toBeVisible()
+})
+
+test('a readable display can be confirmed directly from its incomplete meter checklist row', async ({ page }) => {
+  const title = 'Photo of meter 1.8.0 (readable meter number and reading)'
+  await offline(page, { visionAvailable: true })
+  await page.goto('/#checklist')
+  const boot = await (await page.request.get('/api/bootstrap')).json()
+  const slot = boot.fields.find(item => item.title === title).id
+  const observation = {
+    role: 'meter', clarity: 'clear', issues: [], markers: ['electricity_meter', 'consumption_180_and_value'],
+    readings: { meterReading: { value: '48312.7', confidence: .95 } },
+  }
+  await page.route('**/api/analyze-photo', route => route.fulfill({ json: {
+    ...planPhotoReview(observation, 'meter'), readings: photoReadings(observation),
+    meterText: { meterReading: { value: '48312.7', status: 'review', alternative: '48312.1' } },
+    findings: { caption: 'Meter display close-up', confidence: .95, facts: { meterReading: '48312.7' }, suggested: [slot] },
+  } }))
+  await page.goto('/#home')
+  await startVisit(page)
+  await page.getByLabel('Customer name').fill('Meter evidence')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#visit')
+  await page.locator('#photos-input').setInputFiles(photoFile(11))
+  await page.locator('.record-tabs a[href="#checklist"]').first().click()
+
+  const row = field(page, title)
+  // The display alone is not enough for this slot: the verdict asks for a new photo, so the slot stays open.
+  await expect(row.locator('summary')).toContainText('missing')
+  await row.locator('summary').click()
+  await expect(row.getByText(/Keep this close-up/)).toBeVisible()
+  await row.getByRole('button', { name: 'Review photo' }).click()
+  const readings = page.getByRole('dialog').locator('.summary-row').filter({ hasText: 'Meter reading 1.8.0' })
+  await expect(readings).toContainText('48312.7')
+  await readings.getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(readings.getByRole('button', { name: 'Yes', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  // The confirmed reading is the consultant's decision; the photo slot still needs the serial number photo.
+  await expect(row.locator('summary')).toContainText('missing')
+})
 
 test('a visit happens, the checklist fills itself, a conflict is flagged and fixed, the result is exported', async ({ page }) => {
   await offline(page)
@@ -139,7 +215,7 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
   await offline(page, { visionAvailable: true })
   const bodies = []
   const replies = [
-    { status: 'accepted', role: 'cabinet', slots: null, quality: [], findings: { caption: 'Old meter cabinet', confidence: .8, facts: { fuseType: 'Screw-in fuses', board: 'Wooden board', meterType: 'Ferraris (rotating disc)' }, suggested: [] } },
+    { status: 'accepted', role: 'cabinet', slots: null, quality: [], findings: { caption: 'Old meter cabinet', confidence: .8, facts: { fuseType: 'Screw-in fuses', board: 'Wooden board', meterType: 'Ferraris (rotating disc)' }, suggested: [], visibleText: [] } },
     { status: 'confirm', role: '', slots: [], quality: [{ en: 'This looks like “Heat pump location outdoors”. Confirm the slot to attach it.', de: '' }], findings: { caption: 'Lawn beside the house', confidence: .6, facts: {}, suggested: null } },
   ]
   await page.goto('/#visit')
@@ -152,6 +228,11 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     bodies.push(route.request().postDataJSON())
     await route.fulfill({ json: replies[bodies.length - 1] })
   })
+  await page.route('**/api/investigate-photo', route => route.fulfill({ json: {
+    observations: ['A wooden meter board is visible.'], searchStatus: 'sourced',
+    concerns: [{ possibility: 'Review adaptation options', visibleBasis: 'The meter is mounted on a wooden board.', nextStep: 'Ask the electrician whether it can be retained or adapted.' }],
+    research: [{ text: 'The site needs a professional check.', sources: [{ title: 'VDE guidance', url: 'https://www.vde.com/example' }] }],
+  } }))
   await page.goto('/#home')
   await startVisit(page)
   await page.getByLabel('Customer name').fill('Photo step')
@@ -170,13 +251,25 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
   await expect(cabinet.locator('.evidence b').first()).toContainText('Old meter cabinet · AI photo reading · rule: screw-in fuses, meters on a wooden board')
 
   await page.locator('#photos-input').setInputFiles(photoFile(13))
-  await page.locator('.record-tabs a[href=\"#photos\"]').first().click()
-  const slot = page.locator('.slot').filter({ hasText: 'Heat pump location outdoors' })
+  await page.locator('.record-tabs a[href="#photos"]').first().click()
+  await page.getByRole('button', { name: 'Open photo: Old meter cabinet' }).click()
+  await expect(page.getByText('A wooden meter board is visible.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'VDE guidance' })).toHaveAttribute('href', 'https://www.vde.com/example')
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes', exact: true }).click()
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await page.locator('.record-tabs a[href="#handover"]').first().click()
+  await expect(page.getByRole('heading', { name: 'Photo follow-ups for planning' })).toBeVisible()
+  await expect(page.locator('#main').getByText('Review adaptation options', { exact: true })).toBeVisible()
+  await page.locator('.record-tabs a[href="#photos"]').first().click()
+  await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
+  const slot = page.locator('.slot').filter({ hasText: 'Aufstellort der Wärmepumpe im Außenbereich' })
   await expect(slot).toHaveClass(/suggested/)
-  await expect(page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Open photo: Lawn beside the house' }) })).toContainText('Please confirm')
-  await page.getByRole('button', { name: 'Open photo: Lawn beside the house' }).click()
+  await expect(page.locator('.verdict').filter({ has: page.getByRole('button', { name: 'Foto öffnen: Lawn beside the house' }) })).toContainText('Bitte bestätigen')
+  await page.getByRole('button', { name: 'Foto öffnen: Lawn beside the house' }).click()
   await expect(page.locator('#photo-form select')).toHaveValue(slotId('Heat pump location outdoors'))
   await page.locator('#photo-form input[name=confirmed]').check()
-  await page.getByRole('button', { name: 'Confirm and assign' }).click()
+  await page.getByRole('button', { name: 'Bestätigen und zuordnen' }).click()
   await expect(slot).toHaveClass(/filled/)
+  await page.locator('.lang-switch').getByRole('button', { name: 'EN', exact: true }).click()
+  await expect(page.locator('.slot').filter({ hasText: 'Heat pump location outdoors' })).toHaveClass(/filled/)
 })

@@ -1,11 +1,14 @@
 import { assertSurvey, confirmEvidence, departureIssues, deviceState, evidenceKinds, newId, newSurvey, photoState, roomsOf, roomTemplate, statusLabels } from './survey-model.mjs'
 import { mountSurveyScene } from './survey-scene.mjs'
 import { attachmentHash, mapAttachments } from './survey-assets.mjs'
+import { languageButton, setupLanguage } from './ui-language.mjs'
 
 const $ = selector => document.querySelector(selector)
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c])
 const button = (action, text, cls = '', attrs = '') => `<button type="button" class="button ${cls}" data-action="${action}" ${attrs}>${text}</button>`
 const dialog = $('#atlas-dialog')
+$('#workspace-button').insertAdjacentHTML('afterend', languageButton())
+setupLanguage()
 let envelope, database, floorId, roomId, deviceId, section = 'space', editing = false, drawing = false, placing = false
 let disposeScene = () => {}, running = false, syncing = false, storageError = '', syncTimer, captureTarget, drawingStart
 let config = { visionAvailable: false, storage: 'unknown' }
@@ -249,7 +252,7 @@ function departurePage() {
 
 function evidenceReview(item, kind) {
   const photo = item.photos[kind], status = photoState(photo)
-  return `<section class="review-photo"><h4>${kind === 'meter' ? 'Meter close-up' : 'Cabinet overview'}</h4>${statePill(status)}${photo ? `<img src="${escape(photo.url)}" alt="${escape(item.name)} ${kind}"><p>${escape(photo.review?.reason || 'Saved. Waiting for an online check.')}</p>` : '<p>No photo captured yet.</p>'}
+  return `<section class="review-photo"><h4>${kind === 'meter' ? 'Meter close-up' : 'Cabinet overview'}</h4>${statePill(status)}${photo ? `<img src="${escape(photo.url)}" alt="${escape(item.name)} ${kind}"><p${photo.review?.reasonDe ? ` data-ui-de="${escape(photo.review.reasonDe)}"` : ''}>${escape(photo.review?.reason || 'Saved. Waiting for an online check.')}</p>` : '<p>No photo captured yet.</p>'}
     ${photo?.review?.status === 'accepted' && !photo.confirmedAt ? `<form data-form="confirm-photo" data-id="${item.id}" data-kind="${kind}">${kind === 'meter' ? field('Literal serial number', 'serial', photo.values?.serial ?? photo.review.serial ?? '', 'text', 'required maxlength="100" autocomplete="off"') + field('1.8.0 reading · kWh', 'reading', photo.values?.reading ?? photo.review.reading ?? '', 'text', 'required inputmode="decimal" autocomplete="off"') + '<p class="fine">Check every character against the image. Use a decimal dot and no thousands separators.</p>' : ''}<label class="check-label"><input name="verified" type="checkbox" required> I checked this photo${kind === 'meter' ? ' and both values' : ' and its required details'}.</label><button class="button primary" type="submit">Confirm ${kind === 'meter' ? 'values & photo' : 'photo'}</button></form>` : ''}
     ${photo?.confirmedAt ? `<p class="confirmed-values">✓ Confirmed${kind === 'meter' ? `<br><b>${escape(photo.values?.serial)}</b><br>1.8.0 · ${escape(photo.values?.reading)} kWh` : ''}</p>` : ''}
     <div class="review-actions">${button('capture', photo ? 'Retake photo' : 'Take photo', 'outline', `data-id="${item.id}" data-kind="${kind}"`)}${photo?.confirmedAt ? button('edit-confirmation', 'Correct confirmation', 'subtle', `data-id="${item.id}" data-kind="${kind}"`) : ''}${photo?.review && !photo.confirmedAt ? button('retry-check', 'Retry AI check', 'subtle', `data-id="${item.id}" data-kind="${kind}" ${running || !navigator.onLine ? 'disabled' : ''}`) : ''}</div></section>`

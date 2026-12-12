@@ -90,6 +90,7 @@ const titleToKey = {
   'Is the building listed (heritage protection)?': 'listed',
   "How far is the heat pump's location from neighbouring buildings?": 'distance',
   'Meter number': 'meterNumber',
+  'Meter reading 1.8.0 (kWh)': 'meterReading',
   'If meters are merged: both meter numbers': 'meterNumbers',
   'Meter location': 'meterLocation',
   'Meters need merging?': 'merge',
@@ -182,7 +183,15 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   }
   for (const image of photos) {
     // A rejected photo stays in the record with its reason but feeds nothing: no slot, no fact, no cross-check.
-    if (image.status === 'rejected') continue
+    // The one exception is a person's own decision: meter text the consultant confirmed on the photo (Yes).
+    if (image.status === 'rejected') {
+      for (const [key, reading] of Object.entries(image.review?.meterText || {})) {
+        if (['meterReading', 'meterNumber'].includes(key) && reading?.value && image.meterTextReview?.[key] === 'yes') {
+          add(key, candidate([reading.value], source('photo', image.name + ' · Consultant confirmed reading', { url: image.url, ...(image.file ? { file: image.file } : {}) }), .9))
+        }
+      }
+      continue
+    }
     // A photo with a verdict counts only once accepted, by the verdict or by a person.
     const decided = image.verdict ? reviewedPhotoSlots(image) : null
     const labeledExample = image.sample && !image.quality?.length && (!decided || decided.length > 0)
@@ -203,6 +212,16 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     const readings = Object.entries(confirmedPhotoReadings(image))
     const readingEvidence = source('photo', image.name + ' · Consultant confirmed reading', { url: image.url })
     for (const [key, value] of readings) add(key, candidate([value], readingEvidence, .9))
+    if (image.review?.meterText) {
+      for (const [key, reading] of Object.entries(image.review.meterText)) {
+        if (!['meterReading', 'meterNumber'].includes(key) || !reading?.value || image.meterTextReview?.[key] === 'no') continue
+        const accepted = image.meterTextReview?.[key] === 'yes'
+        if (accepted || reading.status === 'verified') {
+          const label = accepted ? ' · Consultant confirmed reading' : ' · Vision and OCR agree'
+          add(key, candidate([reading.value], source('photo', image.name + label, { url: image.url, ...file }), .9))
+        }
+      }
+    }
     // What the photo step read from an uploaded photo. Its confidence is capped, so a reading that
     // nothing else supports asks for a human instead of looking certain.
     const findings = !image.sample ? image.review?.findings : null
@@ -211,7 +230,10 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       const reading = source('photo', image.name + ' · AI photo reading', { url: image.url, ai: true, ...file })
       // A photo whose slot check was not accepted (confirm, retake, unavailable) can hint, never fill.
       const certainty = Math.min(image.review?.status === 'accepted' ? .85 : .6, Math.max(.3, Number(findings.confidence) || .6))
-      for (const [key, value] of Object.entries(findings.facts || {})) if (value && !confirmedKeys.has(key)) add(key, candidate([value], reading, certainty))
+      for (const [key, value] of Object.entries(findings.facts || {})) {
+        if (image.review?.meterText && ['meterReading', 'meterNumber'].includes(key)) continue
+        if (value && !confirmedKeys.has(key)) add(key, candidate([value], reading, certainty))
+      }
       if (!matching.length) {
         const suggested = source('photo', image.name + ' · suggested slot, please confirm', { url: image.url, ai: true, ...file })
         for (const id of findings.suggested || []) if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], suggested, .5, { suggested: true }))

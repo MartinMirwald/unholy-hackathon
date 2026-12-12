@@ -1,0 +1,40 @@
+import { expect, test } from '@playwright/test'
+
+// The main app has one EN | DE switch (i18n.mjs, the .lang-switch in the top bar). The DOM translation layer
+// (ui-language.mjs, its DE/EN button) is used only by the Field Atlas page (survey.html), tested below.
+test('photo controls, retake guidance and capture examples follow the saved language on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'See a demo' }).click()
+  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: 'Photos' }).click()
+  await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
+  const languageSwitch = page.locator('.lang-switch')
+  await expect(languageSwitch).toBeInViewport()
+  await languageSwitch.getByRole('button', { name: 'DE', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de')
+  await expect(page.getByRole('heading', { name: 'Fotofelder' })).toBeVisible()
+  await expect(page.getByText('Foto eines Dachziegels', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Die Anzeige blendet/)).toBeVisible()
+  await page.getByRole('button', { name: 'Zählerschrank', exact: true }).click()
+  await expect(page.getByRole('dialog').getByText(/Fotografieren Sie den ganzen Schrank/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Fotos importieren' })).toBeVisible()
+  await languageSwitch.getByRole('button', { name: 'EN', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Import photos' })).toBeVisible()
+  await expect(page.getByText(/Glare hides the display/)).toBeVisible()
+})
+
+test('Field Atlas changes its own and the embedded Photos interface together', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/survey')
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click()
+  const embedded = page.frameLocator('#conversation-host iframe')
+  await embedded.getByRole('link', { name: 'Photos', exact: true }).click()
+  await expect(embedded.getByRole('button', { name: 'Import photos' })).toBeVisible()
+  await page.getByRole('button', { name: 'Switch language to German' }).click()
+  await expect(page.getByRole('button', { name: 'Abschlussprüfung', exact: true })).toBeVisible()
+  await expect(embedded.getByRole('button', { name: 'Fotos importieren' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sprache auf Englisch umstellen' }).click()
+  await expect(embedded.getByRole('button', { name: 'Import photos' })).toBeVisible()
+})

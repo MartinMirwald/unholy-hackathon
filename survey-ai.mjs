@@ -25,9 +25,11 @@ export function surveyAI(structured, key) {
       const reading = value => typeof value === 'string' && /^\d+(\.\d+)?$/.test(value) ? value : null
       const serial = typeof first.serial === 'string' ? first.serial.trim() : null
       if (decision.status === 'accepted' && kind === 'meter' && (!serial || serial !== second?.serial?.trim() || !reading(first.reading) || first.reading !== second?.reading)) {
-        return { status: 'confirm', reason: 'The two checks could not agree on every serial or 1.8.0 digit. Take a sharper close-up with both visible.', serial: null, reading: null }
+        return { status: 'confirm', reason: 'The two checks could not agree on every serial or 1.8.0 digit. Take a sharper close-up with both visible.',
+          reasonDe: 'Die beiden Prüfungen stimmen bei der Zählernummer oder dem Stand 1.8.0 nicht vollständig überein. Nehmen Sie beide Werte in einem schärferen Nahfoto auf.', serial: null, reading: null }
       }
       return { status: decision.status, reason: decision.quality?.[0]?.en || 'Required details are visible. Review the photo and confirm it yourself.',
+        reasonDe: decision.quality?.[0]?.de || 'Die erforderlichen Details sind sichtbar. Prüfen und bestätigen Sie das Foto.',
         serial: decision.status === 'accepted' ? serial : null, reading: decision.status === 'accepted' ? reading(first.reading) : null }
     },
     async plan(image) {

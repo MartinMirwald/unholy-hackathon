@@ -8,10 +8,11 @@ const meter = { id: 'pv-meter', title: 'Photo of meter 1.8.0 (readable meter num
 const cabinet = { id: 'pv-cabinet-photo', title: 'Photos of the meter cabinet', type: 'Image' }
 const meterNumber = { id: 'meter-number', title: 'Meter number', type: 'Freetext' }
 
-test('visible consumption with a missing serial number stays out of the checklist', () => {
+test('visible consumption with a missing serial keeps the display close-up and leaves the slot open', () => {
   const plan = planPhotoReview(visible('meter', ['electricity_meter', 'consumption_180_and_value']), 'meter')
   assert.equal(plan.status, 'retake')
   assert.deepEqual(plan.slots, [])
+  assert.match(plan.quality[0].en, /reading is visible.*Keep this close-up/)
   assert.match(plan.quality[0].en, /serial number.*1\.8\.0/)
 })
 
