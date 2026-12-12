@@ -2,7 +2,8 @@ import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, reta
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
-import { homeAction, homePage, homeSubmit, refreshRecords, saveRecord, stepsStrip } from './home.mjs'
+import { customersPage, homeAction, homePage, homeSubmit, recordBar, refreshRecords, saveRecord } from './home.mjs'
+import { guideAction, guideCta, guidePage } from './guide.mjs'
 import { bindCustomer, customerAction, customerPage, customerShown, customerSubmit } from './customer.mjs'
 
 const $ = selector => document.querySelector(selector)
@@ -19,7 +20,9 @@ const tabs = [
 ]
 const brand = '<div class="brand"><span class="brand-mark">' + icon('zap') + '</span><div><strong>reonic<span>.</span></strong><small>Site Visit Copilot</small></div></div>'
 let boot, state, result, evaluation, modelEvaluation
-const extraViews = ['home', 'customer']
+const extraViews = ['home', 'customer', 'customers', 'guide']
+// The sections of one customer's record.
+const recordTabs = [['visit', 'Overview'], ['checklist', 'Checklist'], ['photos', 'Photos'], ['handover', 'Handover']]
 const knownView = name => tabs.some(tab => tab[0] === name) || extraViews.includes(name)
 let view = knownView(location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
 let filter = 'all'
@@ -120,7 +123,7 @@ const ctx = {
   get embedded() { return Boolean(embeddedVisit) },
   save: () => save(), render: () => render(), navigate: target => navigate(target), notify: message => notify(message),
   request: (path, data) => request(path, data), addPhoto: (...args) => addPhoto(...args), photoReason: image => photoReviewReason(image),
-  realtime: () => Boolean(boot?.realtime?.available),
+  realtime: () => Boolean(boot?.realtime?.available), busy: () => busy, recording: () => recording, guide: () => boot.guide, setFilter: value => { filter = value },
   blank: sample => blank(sample), modal: (title, body) => modal(title, body), closeDialog: () => dialog.close(), action, icon, escape,
 }
 bindCustomer(ctx)
@@ -179,7 +182,7 @@ function notify(message) {
   $('#toast').textContent = message
   $('#toast').classList.add('shown')
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => $('#toast').classList.remove('shown'), 4800)
+  toastTimer = setTimeout(() => $('#toast').classList.remove('shown'), 3200)
 }
 
 function navigate(target) {
@@ -193,19 +196,20 @@ function showView(target) {
   window.scrollTo(0,0)
   main.focus({ preventScroll: true })
   if (target === 'evaluation' && !evaluation) loadEvaluation()
-  if (target === 'home') refreshRecords(ctx)
+  if (target === 'home' || target === 'customers') refreshRecords(ctx)
 }
 
 function top() {
-  const shown = embeddedVisit ? tabs : [['home','Customers','Customers','users'], ...tabs.filter(tab => tab[0] !== 'evaluation')]
+  // Outside a record there are two places: home and the customer list. A record brings its own tabs.
+  const shown = embeddedVisit ? tabs : [['home','Home','Home','house'], ['customers','Customers','Customers','users']]
   const items = mobile => shown.map(([id,label,short,glyph]) => '<a href="#' + id + '" class="nav-link ' + (view === id ? 'active' : '') + '" ' + (view === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (mobile ? short : label) + '</span></a>').join('')
   $('.sidebar').innerHTML = brand + '<nav aria-label="Workspace">' + items(false) + '</nav><div class="side-bottom"><div class="side-profile"><span class="avatar">SV</span><div><b>Site visit workspace</b><small>' + (boot.connected ? 'OpenAI connected' : 'Local demo') + '</small></div></div></div>'
   $('.mobile-nav').innerHTML = items(true)
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
-  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (tabs.find(tab => tab[0] === view)?.[1] || (view === 'home' ? 'Customers' : 'Customer self-check')) + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
-    (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
+  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + (tabs.find(tab => tab[0] === view)?.[1] || ({ home: 'Home', customers: 'Customers', guide: 'Guided visit' })[view] || 'Self check-in') + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
+    (recording ? recordingStatus + liveStatus : ['home', 'customers'].includes(view) ? '' : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
 }
 
 function signatures() {
@@ -225,8 +229,10 @@ function render() {
   } else changed = new Set()
   lastSignature = now
   top()
-  document.body.classList.toggle('customer-mode', view === 'customer')
-  main.innerHTML = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage, home: () => homePage(ctx), customer: () => customerPage(ctx) })[view]()
+  // The self check-in and the guided visit take the whole screen: one thing at a time.
+  document.body.classList.toggle('customer-mode', view === 'customer' || view === 'guide')
+  const page = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage, home: () => homePage(ctx), customers: () => customersPage(ctx), guide: () => guidePage(ctx), customer: () => customerPage(ctx) })[view]()
+  main.innerHTML = (recordTabs.some(tab => tab[0] === view) ? recordBar(ctx, recordTabs) : '') + page
   if (view === 'customer') customerShown()
   main.setAttribute('aria-busy', 'false')
   updateTimer()
@@ -262,13 +268,13 @@ function overview() {
     ['camera', state.photos.length, 'Photos captured', 'photos'],
     ['triangle-alert', onsite, 'On-site follow-ups', 'priorities'],
   ]
-  return '<section class="hero ' + (state.hero ? 'has-image' : '') + '">' +
+  return '<section class="hero ' + (state.hero ? 'has-image' : '') + (state.done && !recording ? ' done' : '') + '">' +
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample || state.caseId ? 'Demo visit' : state.done ? 'Saved' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
     '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '') + '</div></div></section>' +
-    (recording ? voiceControls() : '') +
-    stepsStrip(ctx) +
+    (recording && (state.sample || state.caseId || embeddedVisit) ? voiceControls() : '') +
+    guideCta(ctx) +
     pipelinePanel() + changeBanner() +
     (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
@@ -1312,7 +1318,7 @@ document.addEventListener('click', async event => {
   if (!button || button.disabled || !boot) return
   const { action: kind, id, role: photoRole } = button.dataset
   if (kind === 'spatial') tellParent('space')
-  if (await homeAction(kind, button, ctx) || await customerAction(kind, button, ctx)) return
+  if (await homeAction(kind, button, ctx) || guideAction(kind, button, ctx) || await customerAction(kind, button, ctx)) return
   if (kind === 'close') dialog.close()
   if (kind === 'new') {
     if (recording || busy) return notify('Finish the current capture first.')
@@ -1679,7 +1685,8 @@ try {
   if (recoveredRecording && !state.recordings.some(capture => capture.id === recoveredRecording.id)) state.recordings.unshift(recoveredRecording)
   render()
   if (view === 'evaluation') loadEvaluation()
-  if (view === 'home') refreshRecords(ctx)
+  if (view === 'home' || view === 'customers') refreshRecords(ctx)
+  else refreshRecords(ctx)
 } catch (error) {
   main.textContent = 'Could not load the visit. ' + error.message
   main.setAttribute('aria-busy','false')

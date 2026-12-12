@@ -302,7 +302,8 @@ export function customerPage(ctx) {
         ? '<div class="customer-photo"><label class="btn primary">' + icon('camera') + 'Take photo<input type="file" accept="image/*" capture="environment" id="customer-photo-input" hidden></label>' + ctx.action('customer-skip', 'Skip', 'skip-forward', 'outline') + '</div>'
         : chips + '<form id="customer-form" class="customer-input"><input name="message" autocomplete="off" placeholder="Type your answer" aria-label="Your answer">' +
           '<button type="button" class="btn outline customer-mic ' + (customer.listening ? 'on' : '') + '" data-action="customer-mic" aria-label="Speak your answer">' + icon('mic') + '</button><button class="btn primary" aria-label="Send">' + icon('send') + '</button></form>'
-  return '<section class="customer"><header class="customer-head"><div><b>' + escape(state.name) + '</b><small>Preparing your installer’s visit</small></div>' +
+  return '<section class="customer"><header class="customer-head"><button type="button" class="btn outline customer-back" data-action="customer-back" aria-label="Pause and go back">' + icon('chevron-left') + '</button>' +
+    '<div><b>' + escape(state.name) + '</b><small>Saved automatically</small></div>' +
     (customer.finished ? '' : customer.calling ? '<button type="button" class="btn outline customer-hangup" data-action="customer-hangup">' + icon('phone-off') + 'End call</button>'
       : ctx.realtime() ? '<button type="button" class="btn primary customer-call" data-action="customer-call">' + icon('phone') + 'Talk instead</button>'
         : '<button type="button" class="btn outline customer-voice ' + (customer.voice ? 'on' : '') + '" data-action="customer-voice">' + icon(customer.voice ? 'volume-2' : 'volume-x') + (customer.voice ? 'Voice on' : 'Voice off') + '</button>') + '</header>' +
@@ -342,6 +343,7 @@ export async function customerAction(kind, button, ctx) {
   }
   if (kind === 'customer-finish') { customer.finished = true; state.done = true; window.speechSynthesis?.cancel(); call?.voice.close(); ctx.save(); ctx.render() }
   if (kind === 'customer-open') ctx.navigate('checklist')
+  if (kind === 'customer-back') { window.speechSynthesis?.cancel(); call?.voice.close(); ctx.save(); ctx.notify(customer.finished ? 'Your answers are with your installer.' : 'Paused. Your answers are saved, continue any time.'); ctx.navigate('home') }
   return true
 }
 

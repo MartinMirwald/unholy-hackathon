@@ -625,6 +625,7 @@ const staticFiles = {
   '/': ['public/index.html','text/html; charset=utf-8'],
   '/app.mjs': ['public/app.mjs','text/javascript; charset=utf-8'],
   '/home.mjs': ['public/home.mjs','text/javascript; charset=utf-8'],
+  '/guide.mjs': ['public/guide.mjs','text/javascript; charset=utf-8'],
   '/customer.mjs': ['public/customer.mjs','text/javascript; charset=utf-8'],
   '/visit.mjs': ['public/visit.mjs','text/javascript; charset=utf-8'],
   '/realtime.mjs': ['public/realtime.mjs','text/javascript; charset=utf-8'],

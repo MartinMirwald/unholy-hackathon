@@ -1,8 +1,8 @@
-const CACHE = 'field-atlas-v9'
+const CACHE = 'field-atlas-v10'
 const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs']
 SHELL.push('/survey-assets.mjs')
 // The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
-SHELL.push('/transcript-rules.mjs', '/home.mjs', '/customer.mjs')
+SHELL.push('/transcript-rules.mjs', '/home.mjs', '/guide.mjs', '/customer.mjs')
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())))
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const key of await caches.keys()) if (key.startsWith('field-atlas-') && key !== CACHE) await caches.delete(key)
