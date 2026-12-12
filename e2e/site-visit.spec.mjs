@@ -1,0 +1,165 @@
+import { test, expect } from '@playwright/test'
+
+// Replaces RTCPeerConnection with a scripted fake. The test reads what the app sends on the
+// data channel from window.__realtime.sent and plays OpenAI events with window.__realtime.emit.
+function fakeRealtime() {
+  const realtime = { sent: [], peers: 0, closed: 0, channel: null }
+  window.__realtime = realtime
+  class FakeChannel extends EventTarget {
+    constructor() { super(); this.readyState = 'connecting' }
+    send(text) { realtime.sent.push(JSON.parse(text)) }
+    close() {
+      if (this.readyState === 'closed') return
+      this.readyState = 'closed'
+      this.dispatchEvent(new Event('close'))
+    }
+  }
+  class FakePeer extends EventTarget {
+    constructor() { super(); realtime.peers++; this.connectionState = 'new'; this.localDescription = null }
+    createDataChannel() { realtime.channel = new FakeChannel(); return realtime.channel }
+    addTrack() {}
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' } }
+    async setLocalDescription(description) { this.localDescription = description }
+    async setRemoteDescription() {
+      this.connectionState = 'connected'
+      realtime.channel.readyState = 'open'
+      realtime.channel.dispatchEvent(new Event('open'))
+    }
+    close() { this.connectionState = 'closed'; realtime.closed++ }
+  }
+  window.RTCPeerConnection = FakePeer
+  realtime.emit = event => realtime.channel.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
+}
+
+async function stubNetwork(page) {
+  const calls = { session: 0, ended: [], blocked: [] }
+  // Anything that is not this local server is refused, so the test is truly offline.
+  await page.route(url => !['127.0.0.1', 'localhost'].includes(url.hostname), route => {
+    calls.blocked.push(route.request().url())
+    return route.abort()
+  })
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch()
+    const boot = await response.json()
+    await route.fulfill({ response, json: {
+      ...boot, connected: false, visionAvailable: false, transcription: null,
+      realtime: { available: true, model: 'offline-fake', seconds: 180 },
+    } })
+  })
+  await page.route('**/api/realtime/session', async route => {
+    calls.session++
+    const body = route.request().postDataJSON()
+    expect(body.sdp).toMatch(/^v=0/)
+    await route.fulfill({ json: { sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n', seconds: 180, id: '00000000-0000-4000-8000-000000000001' } })
+  })
+  await page.route('**/api/realtime/session/*/end', route => {
+    calls.ended.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ json: { closed: true } })
+  })
+  for (const path of ['**/api/transcribe**', '**/api/analyze-*', '**/api/model-evaluation']) {
+    await page.route(path, route => route.fulfill({ status: 503, json: { error: 'Stubbed in the offline browser test.' } }))
+  }
+  return calls
+}
+
+const panel = page => page.getByRole('region', { name: 'Live copilot' })
+const status = page => panel(page).getByRole('status')
+const sentTypes = page => page.evaluate(() => window.__realtime.sent.map(event => event.type))
+const emit = (page, event) => page.evaluate(event => window.__realtime.emit(event), event)
+
+// Plays the events OpenAI sends when the copilot speaks the question it was asked to.
+async function speak(page, transcript) {
+  const request = await page.waitForFunction(() => window.__realtime.sent.findLast(event => event.type === 'response.create'))
+  const { response } = await request.jsonValue()
+  const id = 'resp_' + response.metadata.visit_question
+  await emit(page, { type: 'response.created', response: { id, metadata: response.metadata } })
+  await emit(page, { type: 'response.output_audio_transcript.done', response_id: id, transcript })
+  await emit(page, { type: 'response.done', response: { id, status: 'completed', output: [] } })
+  await emit(page, { type: 'output_audio_buffer.stopped', response_id: id })
+  return { id, instructions: response.instructions }
+}
+
+test('site visit: start, ask, answer, cancel and hang up with live voice', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(fakeRealtime)
+  const calls = await stubNetwork(page)
+
+  await page.goto('/')
+  await expect(page.locator('#main')).toHaveAttribute('aria-busy', 'false')
+
+  // Start a visit: recording uses Chromium's fake microphone.
+  await page.getByRole('button', { name: 'Start recording' }).click()
+  await expect(page.locator('#dialog')).toBeVisible()
+  await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
+  await expect(page.getByRole('button', { name: 'Stop recording' })).toBeVisible()
+  await expect(page.locator('#topbar [data-timer]')).toBeVisible()
+  await expect(page.locator('#dialog')).toBeHidden()
+  await expect(panel(page).getByRole('heading')).toHaveText('Live copilot')
+
+  // Join the live copilot. The fake peer connects once the stubbed server answers.
+  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await page.getByRole('button', { name: 'Connect live voice' }).click()
+  await expect(status(page)).toHaveText('Connecting to OpenAI…')
+  await expect(page.locator('#topbar .live-indicator')).toHaveText('Connecting')
+  await expect.poll(() => calls.session).toBe(1)
+  await emit(page, { type: 'session.created', session: { id: 'sess_offline' } })
+  await expect(status(page)).toHaveText('Listening for the next turn.')
+  await expect(page.locator('#topbar .live-indicator')).toHaveText('Live')
+  await expect(panel(page).getByRole('heading')).toHaveText('WebRTC live copilot')
+
+  // The app asks the next open checklist question.
+  const question = (await panel(page).locator('.live-question').textContent()).trim()
+  expect(question.length).toBeGreaterThan(0)
+  await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
+  await expect(status(page)).toHaveText('Follow-up queued. Waiting for a pause.')
+  await expect(panel(page).getByRole('button', { name: 'Cancel question' })).toBeVisible()
+  await expect(status(page)).toHaveText('Copilot is asking a question…')
+  const asked = await speak(page, question)
+  expect(asked.instructions).toContain(question)
+  await expect(status(page)).toHaveText('Listening for the next turn.')
+  await expect(panel(page).locator('.live-caption').filter({ hasText: 'Last asked' })).toContainText(question)
+  await expect(panel(page).getByRole('button', { name: 'Repeat last question' })).toBeVisible()
+
+  // Someone answers. Speech is detected, then transcribed.
+  const answer = 'We would like the installation done in spring next year.'
+  await emit(page, { type: 'input_audio_buffer.speech_started', item_id: 'item_answer' })
+  await expect(status(page)).toHaveText('Listening to the conversation…')
+  await emit(page, { type: 'input_audio_buffer.speech_stopped', item_id: 'item_answer' })
+  await expect(status(page)).toHaveText('Checking what was said…')
+  await emit(page, { type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_answer', transcript: answer })
+  await expect(status(page)).toHaveText('Listening for the next turn.')
+  await expect(panel(page).locator('.live-caption').filter({ hasText: 'Last heard' })).toContainText(answer)
+
+  // Ask again, then cancel while the copilot is speaking.
+  await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
+  await expect(status(page)).toHaveText('Copilot is asking a question…')
+  await page.waitForFunction(() => window.__realtime.sent.filter(event => event.type === 'response.create').length === 2)
+  const before = (await sentTypes(page)).length
+  await panel(page).getByRole('button', { name: 'Cancel question' }).click()
+  await expect(status(page)).toHaveText('Listening for the next turn.')
+  await expect(panel(page).getByRole('button', { name: 'Cancel question' })).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: 'Ask at next pause' })).toBeVisible()
+  expect((await sentTypes(page)).slice(before)).toEqual(['response.cancel', 'output_audio_buffer.clear'])
+  // The cancelled question never reached the transcript as asked.
+  await expect(panel(page).locator('.live-caption').filter({ hasText: 'Last asked' })).toContainText(question)
+
+  // Hang up the live session. The visit recording keeps going.
+  await panel(page).getByRole('button', { name: 'Leave live session' }).click()
+  await expect(panel(page).getByRole('heading')).toHaveText('Live copilot')
+  await expect(panel(page).getByRole('button', { name: 'Join with WebRTC' })).toBeVisible()
+  await expect(page.locator('#topbar .live-indicator')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Stop recording' })).toBeVisible()
+  await expect.poll(() => calls.ended).toEqual(['/api/realtime/session/00000000-0000-4000-8000-000000000001/end'])
+  expect(await page.evaluate(() => window.__realtime.closed)).toBe(1)
+
+  // End the visit. With transcription switched off the audio is kept for later.
+  await page.getByRole('button', { name: 'Stop recording' }).click()
+  await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible()
+  await expect(page.locator('#topbar [data-timer]')).toHaveCount(0)
+  await expect(page.getByText('Audio saved. Configure local transcription', { exact: false }).first()).toBeVisible()
+
+  // Only the stylesheet's web fonts try to leave the machine; the app falls back to system fonts.
+  expect(calls.blocked.filter(url => !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url))).toEqual([])
+  expect(errors).toEqual([])
+})
