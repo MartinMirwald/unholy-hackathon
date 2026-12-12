@@ -9,7 +9,7 @@ npm ci
 npm start
 ```
 
-Open `http://localhost:4173/survey`. The conversation prototype is still at `/`; its navigation links to the new spatial workspace. The two workspaces keep separate visit documents. Spatial evidence is exported/shared from Field Atlas; it does not silently merge multiple meters into the legacy single checklist slot.
+Open `http://localhost:4173/survey`. Its Conversation and Handover tabs embed the conversation workflow under the same survey id. Conversation state and completed audio recordings are included in the survey document for sync and export; spatial photos are shown with their per-meter associations. Recording continues while switching tabs. The standalone `/` workspace remains available with its own active visit; existing standalone data is not migrated automatically.
 
 The server defaults to `.data/surveys/` for durable local snapshots. This is a development fallback, not suitable for an ephemeral cloud host. In production mode the server refuses to sync until Supabase is configured. Browser-local edits stay in IndexedDB. They are not automatically backed up until sync succeeds; export a backup before clearing website data.
 

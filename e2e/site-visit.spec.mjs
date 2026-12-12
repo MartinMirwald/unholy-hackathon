@@ -79,6 +79,45 @@ async function speak(page, transcript) {
   return { id, instructions: response.instructions }
 }
 
+test('human interruption stops copilot playback and preserves the human reply separately', async ({ page }) => {
+  await page.addInitScript(fakeRealtime)
+  await stubNetwork(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start recording' }).click()
+  await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
+  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await page.getByRole('button', { name: 'Connect live voice' }).click()
+  await page.waitForFunction(() => window.__realtime.channel?.readyState === 'open')
+  await emit(page, { type: 'session.created', session: { id: 'test' } })
+  await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
+  await page.waitForFunction(() => window.__realtime.sent.some(event => event.type === 'response.create'))
+  const metadata = await page.evaluate(() => window.__realtime.sent.find(event => event.type === 'response.create').response.metadata)
+  await emit(page, { type: 'response.created', response: { id: 'interrupted', metadata } })
+  await emit(page, { type: 'response.output_audio_transcript.delta', response_id: 'interrupted', delta: 'We include the cabinet for 2000 euros.' })
+  const before = (await sentTypes(page)).length
+  await emit(page, { type: 'input_audio_buffer.speech_started', item_id: 'human' })
+  expect((await sentTypes(page)).slice(before)).toEqual(['response.cancel', 'output_audio_buffer.clear'])
+  await emit(page, { type: 'input_audio_buffer.speech_stopped', item_id: 'human' })
+  await emit(page, { type: 'conversation.item.input_audio_transcription.completed', item_id: 'human', transcript: 'Please wait. We want installation in two to three months.' })
+  // A late completion from the interrupted response must not replace the person's answer.
+  await emit(page, { type: 'response.done', response: { id: 'interrupted', status: 'cancelled' } })
+  await panel(page).getByRole('button', { name: 'Leave live session' }).click()
+  await page.getByRole('button', { name: 'Stop recording' }).click()
+  await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible()
+  const saved = await page.evaluate(() => new Promise(resolve => {
+    const open = indexedDB.open('reonic-site-visit', 1)
+    open.onsuccess = () => { const r = open.result.transaction('visit').objectStore('visit').get('active'); r.onsuccess = () => resolve(r.result) }
+  }))
+  expect(saved.segments.some(s => s.speaker === 'Unidentified speaker' && s.text.startsWith('Please wait.'))).toBe(true)
+  expect(saved.segments.find(s => s.text.includes('2000 euros'))).toMatchObject({ speaker: 'Copilot', interrupted: true })
+  const promises = await page.evaluate(async state => {
+    const { review } = await import('/visit.mjs')
+    const boot = await (await fetch('/api/bootstrap')).json()
+    return review(boot.fields, state).promises
+  }, saved)
+  expect(promises.some(p => p.quote.includes('2000 euros'))).toBe(false)
+})
+
 test('site visit: start, ask, answer, cancel and hang up with live voice', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

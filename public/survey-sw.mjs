@@ -1,5 +1,5 @@
-const CACHE = 'field-atlas-v2'
-const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js']
+const CACHE = 'field-atlas-v3'
+const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/screen-share.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs']
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())))
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const key of await caches.keys()) if (key.startsWith('field-atlas-') && key !== CACHE) await caches.delete(key)
@@ -7,6 +7,14 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 })()))
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
+  if (event.request.method === 'GET' && url.origin === self.location.origin && url.pathname === '/api/bootstrap') {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE)
+      try { const response = await fetch(event.request); if (response.ok) await cache.put(url.pathname, response.clone()); return response }
+      catch { return await cache.match(url.pathname) || new Response(JSON.stringify({error:'Open the conversation once online before using it offline.'}), {status:503, headers:{'Content-Type':'application/json'}}) }
+    })())
+    return
+  }
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || !SHELL.includes(url.pathname)) return
   event.respondWith((async () => {
     const cached = await caches.match(url.pathname)

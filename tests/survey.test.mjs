@@ -56,6 +56,16 @@ test('rooms, positions and every meter are independent completion requirements',
   assert.throws(() => assertSurvey(survey))
 })
 
+test('duplicate meter serials block completion even when both photo sets were confirmed', () => {
+  const { survey, device } = fixture()
+  confirmEvidence(device, 'cabinet')
+  confirmEvidence(device, 'meter', { serial: '001', reading: '3' })
+  survey.devices.push({ ...structuredClone(device), id: newId(), name: 'Meter 2' })
+  assert.equal(departureIssues(survey)[0].type, 'duplicate')
+  survey.completedAt = new Date().toISOString()
+  assert.throws(() => assertSurvey(survey))
+})
+
 test('layout boundary validation rejects out-of-bounds rooms, duplicate ids and non-image data', () => {
   const { survey, room, device } = fixture()
   room.width = 101; assert.throws(() => assertSurvey(survey)); room.width = 50

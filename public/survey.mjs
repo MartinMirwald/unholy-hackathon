@@ -8,6 +8,7 @@ const dialog = $('#atlas-dialog')
 let envelope, database, floorId, roomId, deviceId, section = 'space', editing = false, drawing = false, placing = false
 let disposeScene = () => {}, running = false, syncing = false, storageError = '', syncTimer, captureTarget, drawingStart
 let config = { visionAvailable: false, storage: 'unknown', accessRequired: false }
+let conversationFrame, conversationRecording = false, conversationReady = false
 const survey = () => envelope.document
 const floor = () => survey().floors.find(item => item.id === floorId) || survey().floors[0]
 const room = () => floor()?.rooms.find(item => item.id === roomId) || floor()?.rooms[0]
@@ -55,15 +56,50 @@ async function persist() {
   }
   connection()
 }
-function changed({ layout = false } = {}) {
-  survey().completedAt = null
+function changed({ layout = false, reopen = true } = {}) {
+  if (reopen) survey().completedAt = null
   if (layout) survey().layoutConfirmed = false
   envelope.change++
   envelope.dirty = true
   persist()
   clearTimeout(syncTimer)
   if (!envelope.conflict) syncTimer = setTimeout(() => sync(), 1600)
+  sendConversation('spatial', { document: survey() })
 }
+
+function sendConversation(type, payload = {}) {
+  if (type === 'spatial') payload = { document: { name: survey().name, place: survey().place, floors: survey().floors, devices: survey().devices, completedAt: survey().completedAt } }
+  if (conversationReady) conversationFrame?.contentWindow.postMessage({ source: 'field-atlas', type, visitId: survey().id, ...payload }, location.origin)
+}
+function mountConversation() {
+  if (conversationFrame) return
+  conversationReady = false
+  conversationFrame = document.createElement('iframe')
+  conversationFrame.title = 'Conversation and planner handover'
+  conversationFrame.allow = 'microphone; camera; display-capture; autoplay'
+  conversationFrame.src = '/?embedded=1&visit=' + encodeURIComponent(survey().id)
+  $('#conversation-host').replaceChildren(conversationFrame)
+}
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.source !== conversationFrame?.contentWindow || event.data?.source !== 'visit-copilot' || event.data.visitId !== survey()?.id) return
+  const message = event.data
+  if (message.type === 'space') { section = 'space'; render() }
+  if (message.type === 'ready') {
+    conversationReady = true
+    sendConversation('init', { document: survey(), view: section === 'handover' ? 'handover' : 'visit' })
+  }
+  if (message.type === 'saved') {
+    if (JSON.stringify(survey().conversation) === JSON.stringify(message.document)) return
+    survey().conversation = message.document
+    changed({ reopen: false })
+  }
+  if (message.type === 'status') {
+    conversationRecording = message.recording
+    $('#capture-status').hidden = !message.recording
+    $('#capture-status').innerHTML = `● Visit recording continues ${button('show-conversation', 'Open recorder', 'subtle')}${message.live ? button('leave-voice', 'Leave live voice', 'outline') : ''}${button('stop-capture', 'Stop recording', 'outline')}`
+  }
+})
+window.addEventListener('beforeunload', event => { if (conversationRecording) { event.preventDefault(); event.returnValue = '' } })
 
 async function api(path, data, method = 'POST') {
   if (!navigator.onLine) throw new Error('You are offline. Your local work is kept; reconnect to continue.')
@@ -90,7 +126,7 @@ function connection() {
   $('#connection').className = 'connection ' + (storageError || envelope.conflict ? 'warning' : !navigator.onLine ? 'offline' : '')
 }
 async function sync({ force = false } = {}) {
-  if (syncing || !navigator.onLine || envelope.conflict || config.accessRequired || storageError || (!envelope.dirty && !force)) return
+  if (syncing || !navigator.onLine || envelope.conflict || config.accessRequired || storageError || !envelope.dirty) return
   const target = envelope
   syncing = true; connection()
   try {
@@ -109,15 +145,26 @@ async function sync({ force = false } = {}) {
   } catch (error) {
     target.error = error.message
     if (error.status === 409) target.conflict = true
+    if ([400, 413, 422].includes(error.status)) target.pending = null
     if (target === envelope) { await persist(); if (force || target.conflict) toast(error.message) }
   } finally {
     syncing = false; connection()
-    if (target === envelope && target.dirty && !target.pending && !target.conflict && !storageError) syncTimer = setTimeout(() => sync(), 500)
+    if (target === envelope && target.dirty && !target.pending && !target.error && !target.conflict && !storageError) syncTimer = setTimeout(() => sync(), 500)
   }
 }
 
 function render() {
   disposeScene(); disposeScene = () => {}
+  const showConversation = ['conversation', 'handover'].includes(section)
+  $('#atlas').hidden = showConversation
+  $('#conversation-host').hidden = !showConversation
+  document.querySelectorAll('[data-view]').forEach(item => item.setAttribute('aria-current', item.dataset.view === section ? 'page' : 'false'))
+  if (showConversation) {
+    mountConversation()
+    sendConversation('view', { view: section === 'handover' ? 'handover' : 'visit' })
+    connection()
+    return
+  }
   if (!floor()) floorId = null
   else { floorId = floor().id; if (!floor().rooms.some(item => item.id === roomId)) roomId = floor().rooms[0]?.id }
   if (!survey().devices.some(item => item.id === deviceId && item.roomId === roomId)) deviceId = null
@@ -131,7 +178,7 @@ function render() {
   document.querySelectorAll('[data-view]').forEach(item => item.setAttribute('aria-current', item.dataset.view === section ? 'page' : 'false'))
   if (section !== 'check' && floor()?.rooms.length) {
     disposeScene = mountSurveyScene($('#room-scene'), { floor: floor(), devices: survey().devices, selectedRoom: roomId, selectedDevice: deviceId,
-      showChecks: false, onSelect: selection => { roomId = selection.roomId; deviceId = selection.deviceId; render() } })
+      showChecks: survey().checkRequested, onSelect: selection => { roomId = selection.roomId; deviceId = selection.deviceId; render() } })
   }
   connection()
 }
@@ -192,7 +239,7 @@ function evidenceReview(item, kind) {
   return `<section class="review-photo"><h4>${kind === 'meter' ? 'Meter close-up' : 'Cabinet overview'}</h4>${statePill(status)}${photo ? `<img src="${escape(photo.url)}" alt="${escape(item.name)} ${kind}"><p>${escape(photo.review?.reason || 'Saved. Waiting for an online check.')}</p>` : '<p>No photo captured yet.</p>'}
     ${photo?.review?.status === 'accepted' && !photo.confirmedAt ? `<form data-form="confirm-photo" data-id="${item.id}" data-kind="${kind}">${kind === 'meter' ? field('Literal serial number', 'serial', photo.values?.serial ?? photo.review.serial ?? '', 'text', 'required maxlength="100" autocomplete="off"') + field('1.8.0 reading · kWh', 'reading', photo.values?.reading ?? photo.review.reading ?? '', 'text', 'required inputmode="decimal" autocomplete="off"') + '<p class="fine">Check every character against the image. Use a decimal dot and no thousands separators.</p>' : ''}<label class="check-label"><input name="verified" type="checkbox" required> I checked this photo${kind === 'meter' ? ' and both values' : ' and its required details'}.</label><button class="button primary" type="submit">Confirm ${kind === 'meter' ? 'values & photo' : 'photo'}</button></form>` : ''}
     ${photo?.confirmedAt ? `<p class="confirmed-values">✓ Confirmed${kind === 'meter' ? `<br><b>${escape(photo.values?.serial)}</b><br>1.8.0 · ${escape(photo.values?.reading)} kWh` : ''}</p>` : ''}
-    <div class="review-actions">${button('capture', photo ? 'Retake photo' : 'Take photo', 'outline', `data-id="${item.id}" data-kind="${kind}"`)}${photo?.review && !photo.confirmedAt ? button('retry-check', 'Retry AI check', 'subtle', `data-id="${item.id}" data-kind="${kind}" ${running || !navigator.onLine ? 'disabled' : ''}`) : ''}</div></section>`
+    <div class="review-actions">${button('capture', photo ? 'Retake photo' : 'Take photo', 'outline', `data-id="${item.id}" data-kind="${kind}"`)}${photo?.confirmedAt ? button('edit-confirmation', 'Correct confirmation', 'subtle', `data-id="${item.id}" data-kind="${kind}"`) : ''}${photo?.review && !photo.confirmedAt ? button('retry-check', 'Retry AI check', 'subtle', `data-id="${item.id}" data-kind="${kind}" ${running || !navigator.onLine ? 'disabled' : ''}`) : ''}</div></section>`
 }
 
 function selectRoom(id) {
@@ -267,10 +314,12 @@ async function workspace() {
     <form data-form="open-remote">${field('Open a synced survey · visit id', 'id', '', 'text', 'required pattern="[a-zA-Z0-9-]{1,64}"')}<button class="button outline" ${running || syncing ? 'disabled' : ''}>Load cloud copy</button></form><p class="fine">Load the visit online before going offline. Keep the app open when reconnecting to upload.</p><a href="/">Open conversation workspace ↗</a>`)
 }
 async function openEnvelope(next) {
+  if (conversationRecording) throw new Error('Stop and save the current recording before changing visits.')
   if (running || syncing) throw new Error('Finish the current check or sync before changing visits.')
   clearTimeout(syncTimer)
   assertSurvey(next.document)
   envelope = next; floorId = roomId = deviceId = null; editing = false; section = 'space'
+  conversationFrame?.remove(); conversationFrame = null; conversationReady = false
   history.replaceState({}, '', '/survey')
   await persist(); dialog.close(); render()
 }
@@ -288,10 +337,13 @@ async function loadRemote(id, replace = false) {
 document.addEventListener('click', async event => {
   try {
     const nav = event.target.closest('[data-view]')
-    if (nav) { section = nav.dataset.view; if (section === 'check') { survey().checkRequested = true; changed() }; render(); return }
+    if (nav) { section = nav.dataset.view; if (section === 'check' && !survey().checkRequested) { survey().checkRequested = true; envelope.dirty = true; envelope.change++; persist() }; render(); return }
     const target = event.target.closest('[data-action]')
     if (!target) return
     const { action, id, kind } = target.dataset
+    if (action === 'show-conversation') { section = 'conversation'; render(); return }
+    if (action === 'leave-voice') { sendConversation('leave'); return }
+    if (action === 'stop-capture') { sendConversation('stop'); return }
     if (action === 'close') dialog.close()
     if (action === 'floor') { floorId = id; roomId = deviceId = null; render() }
     if (action === 'room' || action === 'locate-room') { if (action === 'locate-room') section = 'walk'; selectRoom(id) }
@@ -329,7 +381,8 @@ document.addEventListener('click', async event => {
     if (action === 'capture') { if (running) throw new Error('Finish the current check first.'); captureTarget = { surveyId: survey().id, deviceId: id, kind }; $('#evidence-file').click() }
     if (action === 'reuse-cabinet') modal('Choose a cabinet overview', `<p>Choose only an overview of the cabinet containing this meter. You must confirm it for this meter separately.</p>${survey().devices.filter(d => d.id !== deviceId && d.photos.cabinet).map(d => button('use-cabinet', escape(d.name), 'outline', `data-id="${d.id}"`)).join('')}`)
     if (action === 'use-cabinet') { device().photos.cabinet = { ...structuredClone(survey().devices.find(d => d.id === id).photos.cabinet), confirmedAt: null }; changed(); dialog.close(); render() }
-    if (action === 'departure') { section = 'check'; survey().checkRequested = true; changed(); render(); window.scrollTo(0, 0) }
+    if (action === 'departure') { section = 'check'; if (!survey().checkRequested) { survey().checkRequested = true; envelope.dirty = true; envelope.change++; persist() }; render(); window.scrollTo(0, 0) }
+    if (action === 'edit-confirmation') { const item = survey().devices.find(d => d.id === id); item.photos[kind].confirmedAt = null; changed(); render() }
     if (action === 'run-check') await runPhotoChecks()
     if (action === 'retry-check') { const item = survey().devices.find(d => d.id === id); await runPhotoChecks([{ item, kind, photo: item.photos[kind] }][0]) }
     if (action === 'complete') {
@@ -360,7 +413,7 @@ document.addEventListener('click', async event => {
       const proposal = dialog.planProposal, activeFloor = survey().floors.find(f => f.id === proposal?.floorId)
       if (activeFloor) { activeFloor.rooms.push(...proposal.rooms.map(r => ({ ...r, id: newId(), walk: 'unvisited' }))); floorId = activeFloor.id; editing = true; changed({ layout: true }); dialog.planProposal = null; dialog.close(); render() }
     }
-    if (action === 'sync') { if (config.accessRequired) return unlock(); await sync({ force: true }); if (section === 'check') render() }
+    if (action === 'sync') { if (config.accessRequired) return unlock(); await sync({ force: true }); render() }
     if (action === 'unlock') unlock()
     if (action === 'export') exportSurvey()
     if (action === 'import') $('#survey-import').click()

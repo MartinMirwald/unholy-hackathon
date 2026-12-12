@@ -38,3 +38,7 @@ test('an unanswered question may be repeated explicitly even after the copilot a
   const asked = new Set(['timeline'])
   assert.equal(questions([reportedTurn], { asked, includeAsked: true })[0].id, 'timeline')
 })
+
+test('a compound live transcript preserves a spelled-out installation timing answer', () => {
+  assert.equal(questions([turn('We want solar panels and an electric car charger. Installation should be in two to three months.')]).some(q => q.id === 'timeline'), false)
+})

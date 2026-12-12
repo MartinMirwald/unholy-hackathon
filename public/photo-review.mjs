@@ -90,13 +90,15 @@ export function photoReviewReason(image) {
 // Each one stays a suggestion until a person confirms it in the photo dialog; only confirmed values
 // reach the checklist rules (cabinet replacement, spoken vs photographed 1.8.0 reading).
 export const photoReadingChoices = {
+  tile: ['Beaver tail', 'Frankfurt pan tile', 'Pantile', 'Flat tile'],
+  material: ['Clay appearance', 'Concrete appearance'],
   fuseType: ['Screw-in fuses', 'Circuit breakers', 'Screw-in fuses and circuit breakers'],
   board: ['Wooden board', 'Plastic or metal'],
 }
-export const photoReadingKeys = ['fuseType', 'board', 'meterReading']
+export const photoReadingKeys = ['fuseType', 'board', 'meterReading', 'tile', 'material']
 // A reading only counts on a photo whose subject can show it, whatever the model returns.
-const readingRoles = { fuseType: ['cabinet', 'meter'], board: ['cabinet', 'meter'], meterReading: ['meter', 'cabinet'] }
-export const photoReadingTitles = { fuseType: 'Fuse type', board: 'Board material', meterReading: 'Meter reading 1.8.0 (kWh)' }
+const readingRoles = { fuseType: ['cabinet', 'meter'], board: ['cabinet', 'meter'], meterReading: ['meter', 'cabinet'], tile: ['tile'], material: ['tile'] }
+export const photoReadingTitles = { fuseType: 'Fuse type', board: 'Board material', meterReading: 'Meter reading 1.8.0 (kWh)', tile: 'Suggested tile profile', material: 'Suggested material appearance' }
 // Below this confidence a reading is shown as uncertain and is not pre-filled in the dialog.
 export const confidentReading = 0.7
 

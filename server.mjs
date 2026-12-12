@@ -34,7 +34,7 @@ const photoKey = process.env.REONIC_VISION_API_KEY || apiKey || (process.env.REO
 const realtimeModel = process.env.REONIC_REALTIME_MODEL || 'gpt-realtime-2.1-mini'
 const realtimeSeconds = Math.max(30, Math.min(1800, Number(process.env.REONIC_REALTIME_SECONDS) || 180))
 const realtimeCalls = new Map()
-const model = process.env.OPENAI_MODEL || 'gpt-6.3-astra'
+const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini'
 const venvPython = process.platform === 'win32' ? join(root, '.venv', 'Scripts', 'python.exe') : join(root, '.venv', 'bin', 'python')
 const localPython = process.env.REONIC_WHISPER_PYTHON || (existsSync(venvPython) ? venvPython : null)
 const transcription = localPython ? 'local' : apiKey ? 'openai' : null
@@ -75,6 +75,8 @@ const photoObservation = schema({
   // The only technical values the photo model may report. Each is a suggestion with its own
   // confidence and stays unconfirmed until a person confirms it in the photo dialog.
   readings: schema({
+    tile: schema({ value: { type: ['string', 'null'], enum: [...photoReadingChoices.tile, null] }, confidence: number }),
+    material: schema({ value: { type: ['string', 'null'], enum: [...photoReadingChoices.material, null] }, confidence: number }),
     fuseType: schema({ value: { type: ['string', 'null'], enum: [...photoReadingChoices.fuseType, null] }, confidence: number }),
     board: schema({ value: { type: ['string', 'null'], enum: [...photoReadingChoices.board, null] }, confidence: number }),
     meterReading: schema({ value: { type: ['string', 'null'] }, confidence: number }),
@@ -227,11 +229,12 @@ function observePhoto(image, verification = false) {
     'heating: an identifiable main space-heating appliance with visible connections or a nameplate. Mark space_heating_context only with visible evidence of central heating, such as boiler distribution pipework or an explicit space-heating label. An under-sink point-of-use water heater, isolated pipework, a tank of unclear purpose and generic service rooms are unknown.',
     'Mark blur, darkness, glare, occlusion or cropping only when it hides a required detail, not for incidental defects outside the subject. Use clarity uncertain when the subject or any asserted marker is ambiguous.',
     'Describe visibility using the listed markers only.',
-    'readings are the only exception, and only three values are allowed. Set each to null unless it is directly and unambiguously visible; confidence is 0 to 1 and 0 when null.',
+    'readings are the only exception. Set each to null unless it is directly and unambiguously visible; confidence is 0 to 1 and 0 when null.',
+    'readings.tile and readings.material: only for a tile close-up with visible edges and profile. Suggest one listed tile profile and visible material appearance, or null when unsure. These are visual suggestions needing human confirmation, not material identification or asbestos detection. Never estimate pitch, slope or dimensions from a perspective photograph.',
     'readings.fuseType: on a cabinet or meter photo (never the sealed service connection box), Screw-in fuses (ceramic screw-in fuse holders, Schmelzsicherungen), Circuit breakers (DIN-rail breakers with toggles) or Screw-in fuses and circuit breakers when both are visible.',
     'readings.board: on a cabinet or meter photo, Wooden board when the meters or fuses are mounted on visible wood, or Plastic or metal for a modern enclosure or mounting plate.',
     'readings.meterReading: on a meter or cabinet photo, the consumption value shown next to the literal register 1.8.0, as digits with a dot as decimal mark and no thousands separators or unit. Null if 1.8.0 is not visible or any digit is unreadable. Never return another register, the serial number or a rating here.',
-    'Apart from these three readings, do not return numbers, dimensions, identities, ratings, replacement needs, material or safety conclusions.',
+    'Apart from these listed readings, do not return numbers, dimensions, identities, ratings, replacement needs or safety conclusions.',
   ].join(' '), [{ type: 'input_image', image_url: image, detail: 'high' }], photoKey)
 }
 
@@ -438,6 +441,7 @@ const staticFiles = {
   '/app.mjs': ['public/app.mjs','text/javascript; charset=utf-8'],
   '/visit.mjs': ['public/visit.mjs','text/javascript; charset=utf-8'],
   '/realtime.mjs': ['public/realtime.mjs','text/javascript; charset=utf-8'],
+  '/screen-share.mjs': ['public/screen-share.mjs','text/javascript; charset=utf-8'],
   '/photo-review.mjs': ['public/photo-review.mjs','text/javascript; charset=utf-8'],
   '/style.css': ['public/style.css','text/css; charset=utf-8'],
   '/numbers.mjs': ['public/numbers.mjs','text/javascript; charset=utf-8'],

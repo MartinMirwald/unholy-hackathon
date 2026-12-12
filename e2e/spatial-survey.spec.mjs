@@ -88,6 +88,11 @@ test('spatial survey: offline capture survives reload; retake, human approval an
   const record = await storageRecord(page)
   expect(record.document.devices[0].photos.meter.values).toEqual({ serial: '001ESY-AB9', reading: '48312.8' })
   expect(record.document.completedAt).toBeTruthy()
+  // Navigation and unchanged sync do not reopen the completed visit.
+  await page.locator('[data-view="walk"]').click()
+  await page.locator('[data-view="check"]').click()
+  await expect(page.getByRole('button', { name: 'Visit completed ✓', exact: true })).toBeDisabled()
+  expect((await storageRecord(page)).document.completedAt).toBe(record.document.completedAt)
   // Replacement reopens the visit and cannot inherit a confirmation.
   await page.locator('.review-photo').last().getByRole('button', { name: 'Retake photo' }).click()
   await page.locator('#evidence-file').setInputFiles(image)
@@ -95,6 +100,58 @@ test('spatial survey: offline capture survives reload; retake, human approval an
   await expect.poll(async () => (await storageRecord(page)).document.completedAt).toBeNull()
   expect(errors).toEqual([])
   await page.screenshot({ path: 'test-results/atlas-ipad-check.png', fullPage: true })
+})
+
+test('a rejected upload can retry the corrected document rather than an obsolete snapshot', async ({ page }) => {
+  await setup(page)
+  const uploads = []
+  let reject = true
+  await page.route('**/api/survey/visits/*', async route => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    uploads.push(route.request().postDataJSON())
+    if (reject) return route.fulfill({ status: 422, json: { error: 'Fixture rejected this snapshot.' } })
+    return route.fulfill({ json: { version: uploads.at(-1).expectedVersion + 1 } })
+  })
+  await page.getByRole('button', { name: '↥ Sync now', exact: true }).click()
+  await expect.poll(async () => (await storageRecord(page)).error).toBe('Fixture rejected this snapshot.')
+  await meter(page, 'Corrected meter')
+  reject = false
+  await page.getByRole('button', { name: '↥ Sync now', exact: true }).click()
+  await expect(page.locator('#connection')).toContainText('Synced')
+  expect(uploads.at(-1).document.devices[0].name).toBe('Corrected meter')
+  expect(uploads.at(-1).saveId).not.toBe(uploads[0].saveId)
+})
+
+test('one visit keeps recording across spatial navigation and restores audio after offline reload', async ({ page, context }) => {
+  const errors = await setup(page)
+  await meter(page, 'Shared meter')
+  await page.locator('[data-view="conversation"]').click()
+  const visit = page.frameLocator('#conversation-host iframe')
+  await expect(visit.getByRole('heading', { name: 'Home site survey', exact: true })).toBeVisible()
+  await visit.getByRole('button', { name: 'Start recording', exact: true }).click()
+  await visit.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
+  await expect(page.locator('#capture-status')).toBeVisible()
+  await page.locator('[data-view="walk"]').click()
+  await expect(page.locator('.room-directory')).toBeVisible()
+  await expect(page.locator('#capture-status')).toBeVisible()
+  await page.locator('[data-view="handover"]').click()
+  await expect(visit.getByRole('heading', { name: 'Planner handover', exact: true })).toBeVisible()
+  await expect(visit.getByRole('heading', { name: 'Room and meter evidence' })).toBeVisible()
+  await expect(visit.getByText('Shared meter · position confirmed', { exact: false })).toBeVisible()
+  await page.locator('#capture-status [data-action="stop-capture"]').click()
+  await expect.poll(async () => (await storageRecord(page)).document.conversation?.recordings[0]?.audioData).toMatch(/^data:audio\//)
+  const saved = (await storageRecord(page)).document
+  expect(saved.conversation.id).toBe(saved.id)
+  await page.reload()
+  await page.locator('[data-view="conversation"]').click()
+  await expect(visit.getByLabel('Download Visit recording 1')).toBeVisible()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await expect.poll(() => page.evaluate(async () => Boolean(await caches.match('/api/bootstrap')))).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  await page.locator('[data-view="conversation"]').click()
+  await expect(visit.getByLabel('Download Visit recording 1')).toBeVisible()
+  expect(errors).toEqual([])
 })
 
 test('multiple meters keep their own evidence; stale cloud writes preserve local edits', async ({ page, browser }) => {

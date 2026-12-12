@@ -2,6 +2,7 @@ import { parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
+import { screenShare } from './screen-share.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -32,6 +33,65 @@ const audioUrls = new Map()
 const askedQuestions = new Set()
 let toastTimer
 let database
+const screen = screenShare($('#visual-copilot'), { request: (...args) => request(...args), saved: note => { state.visualNotes ||= []; state.visualNotes.push(note); save() } })
+const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
+const audioData = new WeakMap()
+let bridgeRevision = 0
+let bridgeInitialized = !embeddedVisit
+const tellParent = (type, payload = {}) => { if (embeddedVisit) parent.postMessage({ source: 'visit-copilot', type, visitId: embeddedVisit, ...payload }, location.origin) }
+
+async function publishConversation() {
+  if (!embeddedVisit || !bridgeInitialized) return
+  const revision = ++bridgeRevision
+  const snapshot = structuredClone(state)
+  snapshot.photos = snapshot.photos.filter(photo => !photo.atlasDeviceId)
+  delete snapshot.spatial
+  snapshot.recordings = await Promise.all(state.recordings.map(async capture => {
+    let data = capture.audioData
+    if (capture.audio instanceof Blob) {
+      if (!audioData.has(capture.audio)) audioData.set(capture.audio, new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(capture.audio)
+      }))
+      data = await audioData.get(capture.audio)
+    }
+    const { audio, ...rest } = capture
+    return { ...rest, audioData: data }
+  }))
+  if (revision === bridgeRevision) tellParent('saved', { document: snapshot })
+}
+
+function applySpatial(document) {
+  state.name = document.name
+  state.place = document.place || state.place
+  state.spatial = { floors: document.floors, devices: document.devices, completedAt: document.completedAt }
+  state.photos = [...state.photos.filter(photo => !photo.atlasDeviceId), ...document.devices.flatMap(device => ['cabinet','meter'].flatMap(kind => {
+    const photo = device.photos[kind]
+    if (!photo) return []
+    const confirmed = photo.confirmedAt && photo.review?.status === 'accepted'
+    const slot = boot.fields.find(field => field.title === boot.guide[kind].field)?.id
+    return [{ id: photo.id + '-' + device.id, name: device.name + ' · ' + kind, url: photo.url, atlasDeviceId: device.id,
+      review: { status: confirmed ? 'accepted' : photo.review?.status || 'confirm', slots: confirmed && slot ? [slot] : [], quality: photo.review?.reason ? [{ en: photo.review.reason, de: photo.review.reason }] : [] },
+      confirmedReadings: confirmed && kind === 'meter' ? { meterReading: photo.values?.reading } : {}, confirmedSlots: confirmed && slot ? [slot] : [] }]
+  }))]
+}
+window.addEventListener('message', async event => {
+  if (!embeddedVisit || event.origin !== location.origin || event.source !== parent || event.data?.source !== 'field-atlas' || event.data.visitId !== embeddedVisit || !boot) return
+  const message = event.data
+  if (message.type === 'init' && !bridgeInitialized) {
+    state = { ...(message.document.conversation || blank()), id: embeddedVisit }
+    state.recordings ||= []
+    for (const capture of state.recordings) if (capture.audioData) capture.audio = await (await fetch(capture.audioData)).blob()
+    applySpatial(message.document)
+    bridgeInitialized = true
+    view = message.view || 'visit'
+    save(); render()
+  }
+  if (!bridgeInitialized) return
+  if (message.type === 'spatial') { applySpatial(message.document); render() }
+  if (message.type === 'view') showView(message.view)
+  if (message.type === 'leave') liveVoice?.voice.close()
+  if (message.type === 'stop') stopRecording()
+})
 
 function blank(sample = false) {
   return {
@@ -50,7 +110,7 @@ async function loadSaved() {
     open.onerror = () => resolve(null)
     open.onsuccess = () => {
       database = open.result
-      const read = database.transaction('visit').objectStore('visit').get('active')
+      const read = database.transaction('visit').objectStore('visit').get(embeddedVisit || 'active')
       read.onsuccess = () => resolve(read.result)
       read.onerror = () => resolve(null)
     }
@@ -60,8 +120,9 @@ async function loadSaved() {
 function save() {
   if (!database) return
   const tx = database.transaction('visit', 'readwrite')
-  tx.objectStore('visit').put(state, 'active')
+  tx.objectStore('visit').put(state, embeddedVisit || 'active')
   tx.onerror = () => notify('This browser could not save your changes.')
+  publishConversation().catch(() => notify('Audio backup could not be prepared. Keep this visit open and download the recording.'))
 }
 
 async function request(path, data) {
@@ -113,7 +174,7 @@ function top() {
   const recordingStatus = '<span class="record-top"><i></i><span data-timer>00:00</span></span>'
   const liveStatus = liveVoice ? '<button type="button" class="live-indicator" data-action="disconnect-live" aria-label="Leave OpenAI live session">' +
     icon('log-out') + '<span>' + (liveVoice.ready ? 'Live' : 'Connecting') + '</span></button>' : ''
-  $('#topbar').innerHTML = '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + tabs.find(tab => tab[0] === view)[1] + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
+  $('#topbar').innerHTML = (embeddedVisit ? '<nav class="embedded-tabs" aria-label="Conversation tools">' + ['visit','checklist','photos'].map(id => '<a href="#' + id + '">' + tabs.find(t => t[0] === id)[2] + '</a>').join('') + '</nav>' : '') + '<div class="desktop-crumb">Workspace ' + icon('chevron-right') + '<strong>' + tabs.find(tab => tab[0] === view)[1] + '</strong></div><div class="mobile-brand">' + brand + '</div><div class="top-actions">' +
     (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
 }
 
@@ -123,6 +184,7 @@ function render() {
   main.innerHTML = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage })[view]()
   main.setAttribute('aria-busy', 'false')
   updateTimer()
+  tellParent('status', { recording, live: Boolean(liveVoice) })
 }
 
 function cardHead(title, description, aside = '') {
@@ -158,7 +220,7 @@ function overview() {
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
-    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + '<a class="btn hero-secondary" href="/survey">Spatial survey ↗</a></div></div></section>' +
+    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + (embeddedVisit ? action('spatial','Spatial survey ↗','box','hero-secondary') : '<a class="btn hero-secondary" href="/survey" target="_blank" rel="noopener">Spatial survey ↗</a>') + '</div></div></section>' +
     (recording ? voiceControls() : '') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
@@ -374,7 +436,7 @@ function handover() {
   return pageHead(title, escape(state.name) + ' · ' + escape(state.place), '<div class="head-actions"><div class="segmented" aria-label="Handover language">' +
     action('en','English',null,!de ? 'selected' : '', 'aria-pressed="' + !de + '"') + action('de','Deutsch',null,de ? 'selected' : '', 'aria-pressed="' + de + '"') + '</div>' +
     action('print', de ? 'Drucken / PDF' : 'Print / PDF', 'printer', 'outline') + '</div>') +
-    '<div lang="' + language + '"><section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
+    '<div lang="' + language + '">' + spatialHandover() + '<section class="panel handover-card">' + cardHead(de ? 'Besuchsübersicht' : 'Visit summary', de ? 'Für die Planung und Angebotserstellung.' : 'For design and offer preparation.') +
     '<dl class="brief">' + brief.map((value,i) => '<div><dt>' + labels[i] + '</dt><dd>' + escape(value || fallback) + '</dd></div>').join('') +
     (f.wallboxLocation ? '<div><dt>' + (de ? 'Stellplatz zum Laden' : 'Parking for charging') + '</dt><dd>' + escape(f.wallboxLocation) + '</dd></div>' : '') + '</dl></section>' +
     '<div class="handover-grid">' + [[risks,3], [pending,4]].map(([list,i]) => '<section class="panel handover-card"><h2>' + labels[i] + '</h2>' +
@@ -384,6 +446,19 @@ function handover() {
       '<p class="muted">' + (de ? 'Nur ein Entwurf: Prüfen und selbst versenden. Es wird nichts automatisch verschickt.' : 'A draft only: check it and send it yourself. Nothing is sent automatically.') + '</p>' +
       '<textarea class="email-draft" readonly rows="' + (email.split('\n').length + 1) + '" aria-label="' + (de ? 'E-Mail-Entwurf' : 'Email draft') + '">' + escape(email) + '</textarea>' +
       '<div class="dialog-actions">' + action('copy-email', de ? 'Entwurf kopieren' : 'Copy draft', 'copy', 'outline') + '</div></section>' : '') + '</div>'
+}
+
+function spatialHandover() {
+  if (!state.spatial) return ''
+  const { floors, devices, completedAt } = state.spatial
+  return '<section class="panel handover-card"><h2>Room and meter evidence</h2><p class="muted">' + (completedAt ? 'Spatial evidence confirmed · ' + escape(completedAt) : 'Spatial evidence incomplete — review Departure check before leaving.') + '</p>' +
+    floors.map(floor => '<h3>' + escape(floor.name) + '</h3>' + floor.rooms.map(room => '<div class="summary-row"><b>' + escape(room.name) + '</b> · ' + escape(room.walk) +
+      devices.filter(d => d.roomId === room.id).map(device => '<p>' + escape(device.name) + ' · position ' + (device.positionConfirmed ? 'confirmed' : 'unconfirmed') +
+        ' · pin ' + Math.round(device.x * 100) + '%, ' + Math.round(device.y * 100) + '%</p>' + ['cabinet','meter'].map(kind => {
+          const photo = device.photos[kind]
+          return photo ? '<figure><img style="max-width:220px;max-height:160px" src="' + escape(photo.url) + '" alt="' + escape(device.name + ' ' + kind) + '"><figcaption>' + escape(kind) + ' · ' + (photo.confirmedAt ? 'Human confirmed' : 'Needs confirmation') +
+            (photo.values ? ' · serial ' + escape(photo.values.serial) + ' · 1.8.0 ' + escape(photo.values.reading) + ' kWh' : '') + '</figcaption></figure>' : '<p>' + kind + ': missing</p>'
+        }).join('')).join('') + '</div>').join('')).join('') + '</section>'
 }
 
 function evaluationPage() {
@@ -714,6 +789,7 @@ function startLiveVoice() {
       language: voiceMonitor.language,
       onEvent: event => handleLiveEvent(live, event),
       onClose: reason => {
+        screen.close()
         if (liveVoice !== live) return
         clearTimeout(live.timer)
         clearTimeout(live.turnTimer)
@@ -737,9 +813,9 @@ function startLiveVoice() {
   void live.voice.connect()
 }
 
-function appendLiveLine(speaker, text, timeSeconds) {
+function appendLiveLine(speaker, text, timeSeconds, properties = {}) {
   if (!recording || !voiceMonitor || !text?.trim()) return
-  state.segments = [...state.segments, { recordingId: voiceMonitor.recordingId, provisional: true, speaker, text: text.trim(), timeSeconds }]
+  state.segments = [...state.segments, { recordingId: voiceMonitor.recordingId, provisional: true, speaker, text: text.trim(), timeSeconds, ...properties }]
   state.extracted = null
   save()
 }
@@ -761,9 +837,9 @@ function scheduleLiveQuestion(live, delay = 800) {
       if (!question) return render()
     }
     const language = voiceMonitor.language === 'de' ? 'German' : 'English'
-    const instructions = 'In ' + language + ', ask this single checklist question aloud and then stop: ' + question.text + ' Do not answer it yourself, narrate, or make promises. Treat previous conversation as context only.'
+    const instructions = 'In ' + language + ', read only this single checklist question aloud and stop: ' + question.text + ' No preamble, introduction, acknowledgement or answer. Do not make promises. Treat previous conversation as context only.'
     const requestId = uuid()
-    const sent = live.voice.send({ type: 'response.create', response: { instructions, max_output_tokens: 160, metadata: { visit_question: requestId } } })
+    const sent = live.voice.send({ type: 'response.create', response: { instructions, max_output_tokens: 512, metadata: { visit_question: requestId } } })
     if (!sent) { render(); return notify('Live voice is not ready to speak.') }
     live.turn = { question, requestId, instructions, time: (Date.now() - startedAt) / 1000 }
     live.cooldownUntil = Date.now() + 10_000
@@ -793,6 +869,8 @@ function finishLiveTurn(live, played) {
     askedQuestions.add(turn.question.id)
     live.lastQuestion = { id: turn.question.id, text: turn.text }
     appendLiveLine('Copilot', turn.text, turn.time)
+  } else if (turn.text) {
+    appendLiveLine('Copilot', turn.text, turn.time, { interrupted: true })
   }
   live.turn = null
 }
@@ -816,6 +894,7 @@ function handleLiveEvent(live, event) {
       break
     case 'input_audio_buffer.speech_started':
       clearTimeout(live.timer)
+      if (live.turn) cancelLiveQuestion(live)
       live.hearing = true
       live.starts.set(event.item_id, (Date.now() - startedAt) / 1000)
       break
@@ -857,6 +936,9 @@ function handleLiveEvent(live, event) {
       break
     case 'response.output_audio_transcript.done':
       if (live.turn?.id === event.response_id) live.turn.text = event.transcript
+      break
+    case 'response.output_audio_transcript.delta':
+      if (live.turn?.id === event.response_id) live.turn.text = (live.turn.text || '') + event.delta
       break
     case 'response.done':
       if (!live.turn || live.turn.id !== event.response.id) return
@@ -973,6 +1055,7 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]')
   if (!button || button.disabled || !boot) return
   const { action: kind, id, role: photoRole } = button.dataset
+  if (kind === 'spatial') tellParent('space')
   if (kind === 'close') dialog.close()
   if (kind === 'new') {
     if (recording || busy) return notify('Finish the current capture first.')
@@ -1244,7 +1327,11 @@ window.addEventListener('hashchange', () => {
 
 try {
   boot = await request('/api/bootstrap')
-  state = await loadSaved() || blank(true)
+  state = await loadSaved() || blank(!embeddedVisit)
+  if (embeddedVisit) {
+    document.body.classList.add('embedded-visit')
+    tellParent('ready')
+  }
   state.recordings ||= []
   render()
   if (view === 'evaluation') loadEvaluation()

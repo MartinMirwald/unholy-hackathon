@@ -3,7 +3,7 @@ export const statusLabels = { missing: 'Not captured', pending: 'Awaiting AI che
 export const newId = () => crypto.randomUUID()
 
 export function newSurvey(name = 'New site survey') {
-  return { schemaVersion: 1, id: newId(), name, layoutConfirmed: false, floors: [], devices: [], checkRequested: false, completedAt: null }
+  return { schemaVersion: 1, id: newId(), name, place: '', customer: '', layoutConfirmed: false, floors: [], devices: [], checkRequested: false, completedAt: null }
 }
 
 export function roomTemplate() {
@@ -54,6 +54,13 @@ export function departureIssues(survey) {
         issues.push({ text: `${device.name}: confirm the literal serial number and a numeric 1.8.0 reading.`, deviceId: device.id, kind, type: 'confirm' })
       }
     }
+  }
+  const serials = new Map()
+  for (const device of survey.devices) {
+    const serial = device.photos.meter?.values?.serial?.trim()
+    if (!serial) continue
+    if (serials.has(serial)) issues.push({ text: `${device.name} and ${serials.get(serial)} have the same serial (${serial}). Verify that two different meters were captured.`, deviceId: device.id, type: 'duplicate' })
+    else serials.set(serial, device.name)
   }
   return issues
 }

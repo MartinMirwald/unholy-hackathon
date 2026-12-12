@@ -129,7 +129,7 @@ function offlineTranscript(segments) {
     if (/\b(?:as soon as possible|asap|so schnell wie möglich)\b/.test(t)) add('timeline', 'As soon as possible', .9)
     const timeline = t.match(/\b(?:in|within)\s+(2\s*(?:-|to|bis)\s*3|4\s*(?:-|to|bis)\s*6|6\s*(?:-|to|bis)\s*12)\s*(?:months?|monaten)\b/)
     if (timeline) add('timeline', 'In ' + timeline[1].replace(/\s*(?:-|to|bis)\s*/, '-') + ' months', .95)
-    else if (/^(?:ideally[,]? )?(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
+    else if (/\b(?:in|within) two (?:to|or) three months\b/.test(t)) add('timeline', 'In 2-3 months', .9)
     if (/\bfrankfurt pan tiles?\b/.test(t)) add('tile', 'Frankfurt pan tile', .9)
     else if (/\bbeaver tails?\b/.test(t) && !/aren.t|\bnot\b/.test(t)) add('tile', 'Beaver tail', /\bthink\b|\bmaybe\b/.test(t) ? .65 : .85)
     const consultant = /^(consultant|speaker 1)$/i.test(segment.speaker)
@@ -189,7 +189,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   if (ferraris) add('meterChange', candidate(['Yes'], ruled(ferraris, 'rotating-disc meters are replaced when PV or a heat pump is registered'), .7))
 
   const promiseIndices = extracted ? extracted.promises.map(promise => promise.segment) : offline.promises
-  const promises = [...new Set(promiseIndices)].filter(index => segments[index]).map(index => transcriptSource(segments[index], index))
+  const promises = [...new Set(promiseIndices)].filter(index => segments[index] && segments[index].speaker !== 'Copilot').map(index => transcriptSource(segments[index], index))
   const explain = (field, candidates) => {
     const valid = candidates.map(observation => {
       const choices = field.parts?.map(option => option.text)
