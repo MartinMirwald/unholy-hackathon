@@ -1,4 +1,4 @@
-import { isAttachmentReference } from './survey-assets.mjs'
+import { isAttachmentReference, isAudioData } from './survey-assets.mjs'
 
 export const evidenceKinds = ['cabinet', 'meter']
 export const statusLabels = { missing: 'Not captured', pending: 'Awaiting AI check', retake: 'Retake needed', confirm: 'Your review needed', complete: 'Confirmed' }
@@ -92,7 +92,7 @@ export function assertSurvey(value) {
     for (const segment of conversation.segments) if (!text(segment.speaker, 120) || typeof segment.text !== 'string' || segment.text.length > 200000) fail()
     for (const photo of conversation.photos) if (!image(photo.url) && !(photo.sample && /^\/photo\/\d+$/.test(photo.url))) fail()
     for (const recording of conversation.recordings) {
-      if (!id(recording.id) || typeof recording.audioData !== 'string' || !(isAttachmentReference(recording.audioData) || /^data:(audio|video)\/[a-z0-9.+-]+(?:;codecs=[a-z0-9., -]+)?;base64,[a-zA-Z0-9+/=]+$/i.test(recording.audioData))) fail()
+      if (!id(recording.id) || !(isAttachmentReference(recording.audioData) || isAudioData(recording.audioData))) fail()
     }
     if (conversation.visualNotes && (!Array.isArray(conversation.visualNotes) || conversation.visualNotes.length > 200 || conversation.visualNotes.some(note => !image(note.image)))) fail()
   }

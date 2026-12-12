@@ -85,7 +85,7 @@ async function flushCustomer(id, pending, ctx) {
     pending.promise = null
     ctx.notify(error.status === 409
       ? 'This customer changed on another device. Reopen it from Customers to load the latest version.'
-      : 'Changes are unsaved. Stay on this page and retry when connected.')
+      : 'Changes are unsaved. ' + error.message + ' Keep this tab open and retry with Save changes.')
     if (error.status === 409) saves.delete(id)
     if ([400, 413, 422].includes(error.status)) {
       pending.next ||= pending.flight
