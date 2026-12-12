@@ -8,7 +8,7 @@
     "test": "node --test",
     "evaluate": "node server.mjs --evaluate",
     "evaluate:photos": "node scripts/evaluate-photos.mjs",
-    "check": "node --check server.mjs && node --check public/app.mjs && node --check public/visit.mjs && node --check public/realtime.mjs && node --check public/photo-review.mjs"
+    "check": "node scripts/check.mjs"
   },
   "engines": {
     "node": ">=22"
