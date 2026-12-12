@@ -1,6 +1,6 @@
 # What this branch changes
 
-Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, and `yujie/field-atlas` (PR #4) with its seven conflicts resolved. 104 unit tests and 14 browser tests pass.
+Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, and `yujie/field-atlas` (PR #4) with its seven conflicts resolved. 103 unit tests and 14 browser tests pass.
 
 ## Merge order for the team
 
@@ -24,7 +24,7 @@ Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-p
 | Any checklist | `flattenChecklist`, `conditionalAction`, import, a second sample checklist | `public/visit.mjs`, `examples/` |
 | Export | Output format from the brief: value, status, confidence, evidence, note, flags | `exportChecklist` in `public/visit.mjs` |
 | Langfuse | One session per visit, step tags, evaluation trace with accuracy scores | `langfuse.mjs` |
-| Tests | 104 unit and integration tests, 14 browser tests, a local stand-in for the OpenAI API that validates every schema | `tests/`, `e2e/` |
+| Tests | 103 unit and integration tests, 14 browser tests, a local stand-in for the OpenAI API that validates every schema | `tests/`, `e2e/` |
 
 ## Behaviour that changed on purpose
 
