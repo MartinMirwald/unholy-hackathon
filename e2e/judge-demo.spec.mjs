@@ -62,6 +62,7 @@ test('judge flow: answered queue, unreadable meter, retake, evidence and shared 
   await expect(live.getByRole('status')).toHaveText('Listening for the next turn.')
   await expect(live.getByText(timing, {exact:false})).toBeVisible()
   expect(await frame.evaluate(()=>window.__realtime.sent.filter(e=>e.type==='response.create').length)).toBe(0)
+  expect(await frame.evaluate(() => window.__speech.spoken)).toEqual([])
   await movie.add(14, 'The homeowner answers first', [['Homeowner', timing], ['Narrator', 'The answer appears under Last heard. It resolves the timing question, so the Copilot drops the queued prompt without speaking over the homeowner.']], live)
   await page.locator('[data-view="walk"]').click()
   await expect(page.locator('#capture-status')).toBeVisible()

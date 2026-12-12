@@ -37,16 +37,13 @@ const status = page => panel(page).getByRole('status')
 const sentTypes = page => page.evaluate(() => window.__realtime.sent.map(event => event.type))
 const emit = (page, event) => page.evaluate(event => window.__realtime.emit(event), event)
 
-// Plays the events OpenAI sends when the copilot speaks the question it was asked to.
-async function speak(page, transcript) {
-  const request = await page.waitForFunction(() => window.__realtime.sent.findLast(event => event.type === 'response.create'))
-  const { response } = await request.jsonValue()
-  const id = 'resp_' + response.metadata.visit_question
-  await emit(page, { type: 'response.created', response: { id, metadata: response.metadata } })
-  await emit(page, { type: 'response.output_audio_transcript.done', response_id: id, transcript })
-  await emit(page, { type: 'response.done', response: { id, status: 'completed', output: [] } })
-  await emit(page, { type: 'output_audio_buffer.stopped', response_id: id })
-  return { id, instructions: response.instructions }
+async function finishSpeech(page) {
+  await page.waitForFunction(() => window.__speech.current)
+  return page.evaluate(() => {
+    const asked = window.__speech.current.text
+    window.__speech.finish()
+    return asked
+  })
 }
 
 test('human interruption stops copilot playback and preserves the human reply separately', async ({ page }) => {
@@ -60,17 +57,18 @@ test('human interruption stops copilot playback and preserves the human reply se
   await page.waitForFunction(() => window.__realtime.channel?.readyState === 'open')
   await emit(page, { type: 'session.created', session: { id: 'test' } })
   await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
-  await page.waitForFunction(() => window.__realtime.sent.some(event => event.type === 'response.create'))
-  const metadata = await page.evaluate(() => window.__realtime.sent.find(event => event.type === 'response.create').response.metadata)
-  await emit(page, { type: 'response.created', response: { id: 'interrupted', metadata } })
-  await emit(page, { type: 'response.output_audio_transcript.delta', response_id: 'interrupted', delta: 'We include the cabinet for 2000 euros.' })
-  const before = (await sentTypes(page)).length
+  await page.waitForFunction(() => window.__speech.current)
+  const partial = await page.evaluate(() => {
+    const utterance = window.__speech.current
+    const index = utterance.text.indexOf('installation')
+    utterance.onboundary({ charIndex: index })
+    return utterance.text.slice(0, index).trimEnd()
+  })
   await emit(page, { type: 'input_audio_buffer.speech_started', item_id: 'human' })
-  expect((await sentTypes(page)).slice(before)).toEqual(['response.cancel', 'output_audio_buffer.clear'])
+  expect(await page.evaluate(() => window.__speech.cancelled)).toBe(1)
+  expect(await sentTypes(page)).not.toContain('response.create')
   await emit(page, { type: 'input_audio_buffer.speech_stopped', item_id: 'human' })
   await emit(page, { type: 'conversation.item.input_audio_transcription.completed', item_id: 'human', transcript: 'Please wait. We want installation in two to three months.' })
-  // A late completion from the interrupted response must not replace the person's answer.
-  await emit(page, { type: 'response.done', response: { id: 'interrupted', status: 'cancelled' } })
   await panel(page).getByRole('button', { name: 'Leave live session' }).click()
   await page.getByRole('button', { name: 'Stop recording' }).click()
   await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible()
@@ -79,13 +77,13 @@ test('human interruption stops copilot playback and preserves the human reply se
     open.onsuccess = () => { const r = open.result.transaction('visit').objectStore('visit').get('active'); r.onsuccess = () => resolve(r.result) }
   }))
   expect(saved.segments.some(s => s.speaker === 'Unidentified speaker' && s.text.startsWith('Please wait.'))).toBe(true)
-  expect(saved.segments.find(s => s.text.includes('2000 euros'))).toMatchObject({ speaker: 'Copilot', interrupted: true })
+  expect(saved.segments.find(s => s.text === partial)).toMatchObject({ speaker: 'Copilot', interrupted: true })
   const promises = await page.evaluate(async state => {
     const { review } = await import('/visit.mjs')
     const boot = await (await fetch('/api/bootstrap')).json()
     return review(boot.fields, state).promises
   }, saved)
-  expect(promises.some(p => p.quote.includes('2000 euros'))).toBe(false)
+  expect(promises.some(p => p.quote === partial)).toBe(false)
 })
 
 test('a queued question is dropped when the homeowner answers before playback', async ({ page }) => {
@@ -104,12 +102,14 @@ test('a queued question is dropped when the homeowner answers before playback', 
   await emit(page, { type: 'conversation.item.input_audio_transcription.completed', item_id: 'early-answer', transcript: 'Installation should be in two to three months.' })
   await expect(status(page)).toHaveText('Listening for the next turn.')
   expect(await sentTypes(page)).not.toContain('response.create')
+  expect(await page.evaluate(() => window.__speech.spoken)).toEqual([])
   await panel(page).getByRole('button', { name: 'Leave live session' }).click()
   await page.getByRole('button', { name: 'Stop recording', exact: true }).click()
 })
 
 test('the visit workspace keeps photo capture and excludes display capture', async ({ page, request }) => {
-  await page.goto('/')
+  await stubNetwork(page)
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'Visual copilot' })).toHaveCount(0)
@@ -153,8 +153,8 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   await expect(status(page)).toHaveText('Follow-up queued. Waiting for a pause.')
   await expect(panel(page).getByRole('button', { name: 'Cancel question' })).toBeVisible()
   await expect(status(page)).toHaveText('Copilot is asking a question…')
-  const asked = await speak(page, question)
-  expect(asked.instructions).toContain(question)
+  expect(await finishSpeech(page)).toBe(question)
+  expect(await sentTypes(page)).not.toContain('response.create')
   await expect(status(page)).toHaveText('Listening for the next turn.')
   await expect(panel(page).locator('.live-caption').filter({ hasText: 'Last asked' })).toContainText(question)
   await expect(panel(page).getByRole('button', { name: 'Repeat last question' })).toBeVisible()
@@ -172,13 +172,12 @@ test('site visit: start, ask, answer, cancel and hang up with live voice', async
   // Ask again, then cancel while the copilot is speaking.
   await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
   await expect(status(page)).toHaveText('Copilot is asking a question…')
-  await page.waitForFunction(() => window.__realtime.sent.filter(event => event.type === 'response.create').length === 2)
-  const before = (await sentTypes(page)).length
+  await page.waitForFunction(() => window.__speech.spoken.length === 2)
   await panel(page).getByRole('button', { name: 'Cancel question' }).click()
   await expect(status(page)).toHaveText('Listening for the next turn.')
   await expect(panel(page).getByRole('button', { name: 'Cancel question' })).toHaveCount(0)
   await expect(panel(page).getByRole('button', { name: 'Ask at next pause' })).toBeVisible()
-  expect((await sentTypes(page)).slice(before)).toEqual(['response.cancel', 'output_audio_buffer.clear'])
+  expect(await page.evaluate(() => window.__speech.cancelled)).toBe(1)
   // The cancelled question never reached the transcript as asked.
   await expect(panel(page).locator('.live-caption').filter({ hasText: 'Last asked' })).toContainText(question)
 

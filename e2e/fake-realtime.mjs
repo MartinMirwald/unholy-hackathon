@@ -23,4 +23,22 @@ export function fakeRealtime() {
   }
   window.RTCPeerConnection = FakePeer
   realtime.emit = event => realtime.channel.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
+  const speech = { current: null, spoken: [], cancelled: 0 }
+  window.__speech = speech
+  Object.defineProperty(window, 'speechSynthesis', { value: {
+    speak(utterance) {
+      speech.current = utterance
+      speech.spoken.push(utterance.text)
+      utterance.onstart?.()
+    },
+    cancel() {
+      speech.current = null
+      speech.cancelled++
+    },
+  } })
+  speech.finish = () => {
+    const utterance = speech.current
+    speech.current = null
+    utterance?.onend?.()
+  }
 }

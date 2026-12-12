@@ -1,13 +1,8 @@
 // The browser owns the WebRTC connection. The caller owns the microphone and recording.
-export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onSpeakerBlocked }) {
+export function realtimeVoice({ stream, language, visitId, onEvent, onClose }) {
   const peer = new RTCPeerConnection()
   const data = peer.createDataChannel('oai-events')
   const abort = new AbortController()
-  const audio = document.createElement('audio')
-  audio.autoplay = true
-  audio.setAttribute('playsinline', '')
-  audio.hidden = true
-  document.body.append(audio)
   for (const track of stream.getAudioTracks()) peer.addTrack(track, stream)
   let closed = false
   let disconnectTimer
@@ -30,22 +25,11 @@ export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onS
     hangUp(sessionId)
     data.close()
     peer.close()
-    audio.srcObject = null
-    audio.remove()
     onClose(reason)
   }
   const pageHidden = () => close('The visit page closed.')
   window.addEventListener('pagehide', pageHidden)
 
-  async function play() {
-    if (audio.srcObject) await audio.play()
-  }
-
-  peer.addEventListener('track', event => {
-    if (closed || event.track.kind !== 'audio') return
-    audio.srcObject = event.streams[0] || new MediaStream([event.track])
-    play().catch(() => { if (!closed) onSpeakerBlocked() })
-  })
   peer.addEventListener('connectionstatechange', () => {
     clearTimeout(disconnectTimer)
     if (peer.connectionState === 'failed') close('The live connection failed.')
@@ -64,10 +48,6 @@ export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onS
       console.error('Realtime event could not be processed:', error.message)
     }
   })
-  const send = event => {
-    if (closed || data.readyState !== 'open') return false
-    try { data.send(JSON.stringify(event)); return true } catch { return false }
-  }
 
   async function connect() {
     connectTimer = setTimeout(() => close('Live voice took too long to connect.'), 30_000)
@@ -88,5 +68,5 @@ export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onS
       if (!closed) close(error.message)
     }
   }
-  return { connect, close, send, play }
+  return { connect, close }
 }

@@ -143,10 +143,12 @@ While recording, **Live copilot** displays a question for an open checklist item
 Add `REONIC_REALTIME_API_KEY` to the private, git-ignored `.env` in the project root, then run `npm start`. Use a project key with access to GPT-Realtime. This separate variable enables live voice while keeping the other demo features in local mode. If it is absent, the server can use `OPENAI_API_KEY` for live voice.
 
 1. Start a visit recording, select **Join with WebRTC**, then **Connect live voice** with everyone’s agreement. This is the point at which streaming and API usage begin.
-2. Tap **Ask at next pause** to ask the currently displayed checklist question. **Hands-free follow-ups** is optional and considers new questions after completed, transcribed turns. The assistant waits for a pause, and the consultant can cancel. If someone starts talking while the assistant is speaking, Realtime can cut off its playback.
+2. Tap **Ask at next pause** to read the displayed checklist question in the device's speech voice. **Hands-free follow-ups** checks the same catalog after completed, transcribed turns. A person starting to speak cancels playback.
 3. **Leave live session** closes the voice connection. The local audio recording continues until you stop it.
 
 Live voice uses `gpt-realtime-2.1-mini` by default and is metered separately from local transcription. The default connection limit is three minutes. Set `REONIC_REALTIME_MODEL` or `REONIC_REALTIME_SECONDS` to change the model or session limit. The time limit is not a project spending cap. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [WebRTC guide](https://developers.openai.com/api/docs/guides/realtime-webrtc) · [Voice activity detection](https://developers.openai.com/api/docs/guides/realtime-vad)
+
+The catalog in `visitQuestions` ties each English and German question to an exact field in the supplied Reonic checklist. To expand it, have Reonic confirm the source field and wording, then add the question and a test for when to ask or skip it. The visit transcript can resolve fields and affect which question is eligible. The browser reads the catalog text itself.
 
 ## Enable the OpenAI pipeline
 

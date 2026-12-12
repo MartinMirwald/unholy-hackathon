@@ -3,12 +3,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { exportChecklist, flattenChecklist, labelledPhoto, review } from '../public/visit.mjs'
 import { consultantSpeakers, offlineTranscript, photoMentions, spokenSerial } from '../public/transcript-rules.mjs'
 import { photoFindings } from '../public/photo-review.mjs'
 
-const data = new AdmZip(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url).pathname)
+const data = new AdmZip(fileURLToPath(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url)))
 const archive = name => JSON.parse(data.readAsText('data_reonic_big_hack/' + name))
 const fields = flattenChecklist(archive('checklist.example.en.json'))
 const electrical = JSON.parse(readFileSync(new URL('../examples/checklist.electrical.en.json', import.meta.url)))

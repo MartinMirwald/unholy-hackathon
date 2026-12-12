@@ -143,6 +143,8 @@ export function offlineTranscript(segments) {
     const t = normalized(ownSentences(segment.text))
     const consultant = isConsultant(segment)
     const question = /\?$/.test(t)
+    const previous = segments[index - 1]
+    const priorQuestionField = previous?.speaker === 'Copilot' && !previous.interrupted ? previous.reference : null
     const add = (key, value, confidence = .85, extra = {}) => cues.push({ key, values: [value], index, confidence, ...extra })
 
     if (/detached house|terraced house|semi-detached/.test(t)) add('house', t.match(/semi-detached(?: house)?|detached house|terraced house/)[0])
@@ -155,10 +157,12 @@ export function offlineTranscript(segments) {
     }
 
     // Existing PV. People forget the balcony kit, so a later "well, there is that plug-in thing" replaces the first "no".
-    if (/\b(?:no|not have any|never had)\s+(?:existing\s+)?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'No', .9)
-    else if (/\b(?:already have|there (?:are|is) (?:some |an? )?existing)\s+(?:some |an? )?(?:solar panels?|pv (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'Yes', .9)
+    if (/\b(?:no|not have any|never had)\s+(?:existing\s+)?(?:solar panels?|(?:pv|photovoltaic) (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'No', .9)
+    else if (/\b(?:already have|there (?:are|is) (?:some |an? )?existing)\s+(?:some |an? )?(?:solar panels?|(?:pv|photovoltaic) (?:system|panels?)|balcony solar)\b/.test(t)) add('existingPV', 'Yes', .9)
     else if (!consultant && /\b(?:has|have|got) (?:that |a |the |one of those )?(?:plug-in|balcony (?:kit|module|solar|power plant))/.test(t)) add('existingPV', 'Yes', .85, { revises: true })
     else if (!consultant && /^no\b/.test(t) && within(index, 2, /\b(?:any pv|balcony module|nothing on this roof|existing pv)\b.*\?/, isConsultant)) add('existingPV', 'No', .8)
+    else if (!consultant && !question && priorQuestionField === 'Existing PV system (incl. balcony solar)' &&
+      /^(?:yes|ja|no|nein)\b/.test(t)) add('existingPV', /^(?:yes|ja)\b/.test(t) ? 'Yes' : 'No', .85)
 
     const annual = t.match(/([0-9][0-9,. ]{2,7})\s*kwh\b/)
     if (annual && /last year|annual|per year|a year|pro jahr|im jahr|letztes jahr/.test(t)) add('annual', String(parseNumber(annual[1], /kwh im|pro jahr|letztes jahr/.test(t) ? 'de' : 'en')), .95)
@@ -193,6 +197,8 @@ export function offlineTranscript(segments) {
     if (/instantaneous (?:water )?heater|on-demand water heater|\bheater under the (?:sink|basin)\b/.test(t)) add('hotWater', 'Instantaneous water heater', .85, noTank || onlyHeater ? { exclusive: true } : {})
     if ((/\bhot water (?:storage )?tank\b/.test(t) || /\bhot water\b[^.?]*\b(?:from|in) (?:this|the|a) tank\b/.test(t)) && !/\b(?:no|without|need|new|get|isn't|aren't|don't|doesn't|not)\b[^.]*hot water (?:storage )?tank/.test(t) && !/\bgoes into\b/.test(t)) add('hotWater', 'Hot water storage tank')
     else if (!consultant && /\b(?:solar )?tank\b/.test(t) && !noTank && within(index, 1, /\bhot water\b.*\?/, isConsultant)) add('hotWater', 'Hot water storage tank', .8)
+    else if (!consultant && !question && priorQuestionField === 'How is hot water supplied?' &&
+      /^(?:with |we use |mit )?(?:a |the |einem )?(?:storage tank|warmwasserspeicher)[.!]?$/.test(t)) add('hotWater', 'Hot water storage tank', .85)
 
     // Timeline: "as soon as possible" often turns into "realistically, in a few months" later in the visit.
     const revisesTimeline = /\b(?:realistic|realistically|actually|not before|too soon|correct that|let me correct|more like|rather)\b/.test(t) || undefined
