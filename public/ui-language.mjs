@@ -1,6 +1,12 @@
 const preference = 'reonic-ui-language'
 const translations = new Map(`
 Workspace|Arbeitsbereich
+Home|Startseite
+Customers|Kunden
+Overview|Übersicht
+Talk|Gespräch
+See a demo|Demo ansehen
+Add answer|Antwort hinzufügen
 Reonic Site Visit Copilot|Reonic Assistent für Vor-Ort-Termine
 Field Atlas · Reonic Site Survey|Field Atlas · Reonic Vor-Ort-Aufnahme
 Primary navigation|Hauptnavigation
@@ -494,10 +500,11 @@ const patterns = [
   [/^Example checklist · every answer shows its evidence\. Correct a field or add a photo and the checklist updates\.$/, () => 'Beispielcheckliste · Jede Antwort zeigt ihre Belege. Korrigierte Felder und neue Fotos aktualisieren die Checkliste.'],
 ]
 
-let language = 'en'
-try { language = localStorage.getItem(preference) === 'de' ? 'de' : 'en' } catch {}
+let chosenLanguage
+try { chosenLanguage = localStorage.getItem(preference) || undefined } catch {}
+let language = chosenLanguage === 'de' ? 'de' : 'en'
 
-export const uiLanguage = () => language
+export const uiLanguage = (fallback = 'en') => chosenLanguage === 'de' || chosenLanguage === 'en' ? chosenLanguage : fallback
 
 function translated(source) {
   const key = source.trim()
@@ -586,6 +593,7 @@ export function setupLanguage(onChange = () => {}) {
   observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: attributes })
 
   function setLanguage(next) {
+    chosenLanguage = next
     try { localStorage.setItem(preference, next) } catch {}
     update(next)
   }
@@ -593,6 +601,9 @@ export function setupLanguage(onChange = () => {}) {
     if (event.target.closest('[data-ui-language]')) setLanguage(language === 'de' ? 'en' : 'de')
   })
   window.addEventListener('storage', event => {
-    if (event.key === preference) update(event.newValue === 'de' ? 'de' : 'en')
+    if (event.key === preference) {
+      chosenLanguage = event.newValue
+      update(uiLanguage())
+    }
   })
 }

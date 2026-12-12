@@ -76,3 +76,14 @@ Two fresh reviewers checked the fixes with their own inputs and walked the video
 | The address check had no place in the video | 10 seconds at 1:35 in `docs/DEMO.md` |
 
 Open after round 2: the app opens on an example visit instead of an empty one, the pipeline panel counts are not refreshed after a later photo import, German handover values, the calibration chart, a pitch deck, business numbers.
+
+## Redesign: one question at the start, records per customer, a guided visit
+
+- **Home** asks "Who are you?": consultant, homeowner, or the customers list. No records, no jargon on the first screen.
+- **Guided site visit** (`public/guide.mjs`): intro, then Talk (record, upload a recording, upload a transcript), Photos (six photos with examples and a retake check), Review (answers that need a decision, follow-ups). The consent, voice assistant and "ask at next pause" chain is gone from this path; follow-ups appear only at the end.
+- **Customers** is a table of records (name, address, type, date, status). A record has Overview, Checklist, Photos, Handover and Conversation. The overview is four rows that say what was captured, then what is still open.
+- **Self check-in**: back button, pause, and resume from where the customer stopped ("Welcome back").
+- **Demo** is separate from real customers and is never saved to them.
+- Checked on 390x844 and 1366x860 in three review rounds, 0 console errors; 108 unit tests, 20 browser tests.
+- Not verified here: anything that needs the OpenAI key (transcription, photo reading, the voice call). Test these on the deployed app.
+

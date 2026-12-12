@@ -2,7 +2,10 @@ import { expect, test } from '@playwright/test'
 
 test('photo controls, retake guidance and capture examples follow the saved language on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('/#photos')
+  await page.goto('/')
+  await page.getByRole('button', { name: 'See a demo' }).click()
+  await page.getByRole('button', { name: 'Short sample visit' }).click()
+  await page.getByRole('navigation', { name: 'Record' }).getByRole('link', { name: 'Photos' }).click()
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
   const language = page.locator('[data-ui-language]')
   await expect(language).toBeInViewport()

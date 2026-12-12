@@ -30,11 +30,11 @@ const field = (page, title) => page.locator('details.check-item').filter({ has: 
 
 test('a heating overview is kept before analysis, and stays available in planner handover after a retake', async ({ page }) => {
   await offline(page, { visionAvailable: true })
-  await page.goto('/#photos')
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Basement context')
-  await page.getByRole('button', { name: 'Start visit' }).click()
-  await page.locator('.nav-link[href="#photos"]').first().click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#photos')
 
   let release
   const waiting = new Promise(resolve => { release = resolve })
@@ -79,11 +79,13 @@ test('a readable display can be confirmed directly from its incomplete meter che
     meterText: { meterReading: { value: '48312.7', status: 'review', alternative: '48312.1' } },
     findings: { caption: 'Meter display close-up', confidence: .95, facts: { meterReading: '48312.7' }, suggested: [slot] },
   } }))
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Meter evidence')
-  await page.getByRole('button', { name: 'Start visit' }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.goto('/#visit')
   await page.locator('#photos-input').setInputFiles(photoFile(11))
-  await page.locator('.nav-link[href="#checklist"]').first().click()
+  await page.locator('.record-tabs a[href="#checklist"]').first().click()
 
   const row = field(page, title)
   await expect(row.locator('summary')).toContainText('needs human')
@@ -104,7 +106,7 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
 
   // 1. A visit happens: photos and a transcript go in.
   await page.goto('/#home')
-  await page.getByRole('button', { name: /See a demo/ }).click()
+  await page.getByRole('button', { name: 'See a demo' }).click()
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   const pipeline = page.getByRole('region', { name: 'Pipeline progress' })
   await expect(pipeline.getByRole('heading')).toHaveText('Checklist filled from this visit')
@@ -114,7 +116,7 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
   // 2. The checklist fills itself, with evidence. A flag names what is easy to overlook.
   await expect(page.locator('#priorities')).toContainText('Review meter cabinet replacement')
   await expect(page.locator('#priorities')).toContainText('photos taken on site but not uploaded')
-  await page.locator('.nav-link[href="#checklist"]').first().click()
+  await page.locator('.record-tabs a[href=\"#checklist\"]').first().click()
   const tile = field(page, 'Tile type')
   await expect(tile.locator('summary small')).toHaveText('Frankfurt pan tile')
   await tile.locator('summary').click()
@@ -126,9 +128,8 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
   // 3. A second source disagrees: an email gives another timeline. Flagged, fixed by the user, the checklist updates.
   const timeline = field(page, 'When should the project be carried out?')
   await expect(timeline.locator('summary .pill').last()).toHaveText('filled')
-  await page.locator('.nav-link[href="#visit"]').first().click()
-  await page.getByRole('button', { name: 'Open transcript' }).click()
-  await page.getByRole('button', { name: 'Add email or message' }).click()
+  await page.locator('.record-tabs a[href=\"#conversation\"]').first().click()
+  await page.getByRole('button', { name: 'Add an email' }).click()
   await page.getByLabel('Message').fill('In 2-3 months would suit us after all.')
   await page.getByRole('button', { name: 'Add and analyze' }).click()
   // A new source that contradicts an answer takes the consultant straight to the conflict.
@@ -162,9 +163,12 @@ test('a visit happens, the checklist fills itself, a conflict is flagged and fix
 test('unsorted photos go in together; the asbestos roof and the half-timbered house are flagged', async ({ page }) => {
   await offline(page)
   await page.goto('/#visit')
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Batch import')
-  await page.getByRole('button', { name: 'Start visit' }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  // A new visit opens the guided flow; these tests work on the record pages.
+  await page.goto('/#visit')
   await page.locator('#photos-input').setInputFiles([25, 27, 19, 35, 20].map(photoFile))
   const pipeline = page.getByRole('region', { name: 'Pipeline progress' })
   await expect(pipeline).toContainText('5 of 5 photos')
@@ -174,7 +178,7 @@ test('unsorted photos go in together; the asbestos roof and the half-timbered ho
   await expect(flags).toContainText('Check heritage protection')
   await expect(flags).toContainText('Review meter cabinet replacement')
   await expect(flags).toContainText('Retake the meter photo')
-  await page.locator('.nav-link[href="#photos"]').first().click()
+  await page.locator('.record-tabs a[href=\"#photos\"]').first().click()
   await expect(page.locator('.slot.filled')).toHaveCount(3)
   await expect(page.locator('.photo-card').filter({ hasText: 'Retake requested' })).toHaveCount(1)
 })
@@ -183,10 +187,10 @@ test('another checklist built from the same blocks is filled by the same pipelin
   await offline(page)
   await page.goto('/#visit')
   await page.goto('/#home')
-  await page.getByRole('button', { name: /See a demo/ }).click()
+  await page.getByRole('button', { name: 'See a demo' }).click()
   await page.getByRole('button', { name: /^Visit 1/ }).click()
   await expect(page.getByRole('region', { name: 'Pipeline progress' }).getByRole('heading')).toHaveText('Checklist filled from this visit')
-  await page.locator('.nav-link[href="#checklist"]').first().click()
+  await page.locator('.record-tabs a[href=\"#checklist\"]').first().click()
   await page.getByRole('button', { name: 'Other checklist' }).click()
   await page.getByRole('button', { name: 'Try: electrical pre-check' }).click()
   await expect(page.locator('.page-head p')).toContainText('Electrical pre-check')
@@ -223,31 +227,34 @@ test('with the photo step switched on: the reading fills answers, an unclear pho
     concerns: [{ possibility: 'Review adaptation options', visibleBasis: 'The meter is mounted on a wooden board.', nextStep: 'Ask the electrician whether it can be retained or adapted.' }],
     research: [{ text: 'The site needs a professional check.', sources: [{ title: 'VDE guidance', url: 'https://www.vde.com/example' }] }],
   } }))
-  await page.getByRole('button', { name: 'New visit' }).click()
+  await page.goto('/#home')
+  await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.getByLabel('Customer name').fill('Photo step')
-  await page.getByRole('button', { name: 'Start visit' }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  // A new visit opens the guided flow; these tests work on the record pages.
+  await page.goto('/#visit')
 
   await page.locator('#photos-input').setInputFiles(photoFile(19))
   await expect(page.locator('#priorities')).toContainText('Review meter cabinet replacement')
   expect(bodies[0].image).toMatch(/^data:image\/jpeg;base64,/)
   expect(bodies[0].visit).toBeTruthy()
-  await page.locator('.nav-link[href="#checklist"]').first().click()
+  await page.locator('.record-tabs a[href=\"#checklist\"]').first().click()
   const cabinet = field(page, 'Meter cabinet replacement')
   await expect(cabinet.locator('summary small')).toHaveText('Yes')
   await cabinet.locator('summary').click()
   await expect(cabinet.locator('.evidence b').first()).toContainText('Old meter cabinet · AI photo reading · rule: screw-in fuses, meters on a wooden board')
 
   await page.locator('#photos-input').setInputFiles(photoFile(13))
-  await page.locator('.nav-link[href="#photos"]').first().click()
+  await page.locator('.record-tabs a[href="#photos"]').first().click()
   await page.locator('.photo-card').filter({ hasText: 'Old meter cabinet' }).getByRole('button', { name: 'Photo details' }).click()
   await expect(page.getByText('A wooden meter board is visible.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'VDE guidance' })).toHaveAttribute('href', 'https://www.vde.com/example')
   await page.getByRole('dialog').getByRole('button', { name: 'Yes', exact: true }).click()
   await page.getByRole('button', { name: 'Close dialog' }).click()
-  await page.locator('.nav-link[href="#handover"]').first().click()
+  await page.locator('.record-tabs a[href="#handover"]').first().click()
   await expect(page.getByRole('heading', { name: 'Photo follow-ups for planning' })).toBeVisible()
   await expect(page.locator('#main').getByText('Review adaptation options', { exact: true })).toBeVisible()
-  await page.locator('.nav-link[href="#photos"]').first().click()
+  await page.locator('.record-tabs a[href="#photos"]').first().click()
   await page.getByRole('button', { name: 'Switch language to German' }).click()
   await expect(page.locator('.photo-card').filter({ hasText: 'Old meter cabinet' })).toContainText('Schraubsicherungen')
   const slot = page.locator('.slot').filter({ hasText: 'Aufstellort der Außeneinheit' })

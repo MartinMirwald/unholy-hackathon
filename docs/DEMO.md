@@ -21,20 +21,21 @@ Say once in the video that the test visits pair Reonic's photos and conversation
 
 ## 1. Video pitch for the submission, 2:45
 
-Record with an API key after the checks in `VERIFY_WITH_KEY.md`. Keep a take without a key (local rules) as the fallback: the same clicks work.
+Record on the deployed app with the API key set, after the checks in `VERIFY_WITH_KEY.md`. Record the phone-size part in a narrow browser window. Use a public building address, never a customer's.
 
 | Time | Screen | Say |
 |---|---|---|
-| 0:00 | Title card, then Checklist of a new, empty visit (New visit → type a name → Create visit; the app opens on an example visit otherwise) | "After every home visit a consultant fills this checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. We fill it from the photos and the conversation." |
-| 0:15 | New visit → Visit 1, pipeline panel running | "A visit happens: a real 30-minute conversation and nine unsorted photos. Four separate steps: sort and read the photos, extract facts, cross-check, fill." |
-| 0:35 | Checklist: Tile type, then the timeline | "Every answer has its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. He said as soon as possible, later four to six months. We take the correction and keep the old quote visible." |
-| 1:05 | Photos → upload slots | "Photos are in their slots. These slots say: taken on site, not uploaded. The consultant mentioned them in the conversation." |
-| 1:20 | Visit overview → Before you leave; import the corrugated roof | "Flags: old meter cabinet with the €3,500 he quoted, a reading that does not match the photographed meter, a possible asbestos roof." |
-| 1:35 | Visit overview → Address check, type a public building in Bavaria (e.g. Maximilianstraße 46, Augsburg; never a customer's address in a video) | "Data the homeowner does not have at hand: the monument register says listed building, permit to clarify. The building map says the next house is three metres away. Both are hints, a person confirms." |
-| 1:45 | Add email → conflict → one tap | "A second source disagrees. Conflict, both sources shown, one tap, and the checklist marks what changed." |
-| 2:05 | Evaluation page | "How we know it works: answer keys for all three Reonic conversations with their traps. N of 79 with the model. This is what still fails." |
-| 2:30 | Export JSON, other checklist | "Reonic's output format, and any checklist built from the same blocks." |
-| 2:40 | Close | "Voice on site, emails and the public monument register are in the repo. Thank you." |
+| 0:00 | Home: "Who are you?" | "After every home visit a Reonic consultant fills a 55-field checklist by hand. It is slow, and an old meter cabinet or an asbestos roof slips through. Our copilot fills it from the conversation and the photos, and it never invents an answer." |
+| 0:12 | I'm the consultant → name → the three steps → Let's start | "The consultant gets three steps: talk, photos, review. Nothing else on the screen." |
+| 0:22 | Talk: Record now, a few seconds, stop (or Upload a recording) | "He just talks with the customer. One tap records, or he uploads the recording afterwards." |
+| 0:35 | Photos: take two, one with glare | "The app shows the six photos the planner needs, with an example for each, and asks for a retake when the label is not readable." |
+| 0:50 | Review → Finish visit | "At the end he sees only what needs him: the answers the copilot is not sure about, and what to do before he leaves." |
+| 1:00 | See a demo → Visit 1 → Checklist: Tile type, then the timeline | "A real 30-minute Reonic conversation with nine unsorted photos. Every answer shows its evidence. The homeowner guessed beaver tails, the consultant corrected him, the photo agrees. We take the correction and keep the old quote visible." |
+| 1:25 | Overview → flags, Address check with a public building | "Flags: old meter cabinet with the €3,500 he quoted, a possible asbestos roof. And data the homeowner does not have: the Bavarian monument register and the building map." |
+| 1:40 | Home → I'm the homeowner → Talk instead | "Second way in: the homeowner prepares the visit alone. A voice assistant asks what a homeowner can answer, explains a question when asked, accepts I don't know, and guides five safe photos. Pause, come back later, it continues." |
+| 2:05 | Customers → open the record → Overview, Checklist, Photos, Handover | "Everything lands in one record per customer: conversation, photos, checklist, handover. Answers from the homeowner are marked as said by the customer." |
+| 2:20 | Evaluation page | "How we know it works: answer keys for all three Reonic conversations with their traps. N of 79 with the model, zero invented. This is what still fails." |
+| 2:35 | Export JSON, other checklist, close | "Reonic's output format, and any checklist built from the same blocks. Thank you." |
 
 ## 2. Live demo, 5 minutes
 
