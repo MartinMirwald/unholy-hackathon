@@ -546,9 +546,7 @@ function overview() {
 /** A demo visit: the same summary as a record, with the recording controls on top. */
 function demoOverview() {
   // The demo banner and the record bar already say whose visit this is: here only the capture buttons.
-  return '<section class="demo-actions" aria-label="' + t('capture.label') + '">' + action(recording ? 'stop' : 'record', recording ? t('rec.stop') : t('rec.start'), recording ? 'square' : 'mic', 'primary', busy ? 'disabled' : '') +
-    action('photo', t('photo.take'), 'camera', 'outline') + action('import-photos', t('photo.import'), 'images', 'outline') + '</section>' +
-    (recording ? voiceControls() : '') + summaryBody(true)
+  return summaryBody(true)
 }
 
 /** A customer's record: the way back into an unfinished visit, then what was captured and what is open. */
@@ -568,12 +566,17 @@ function summaryBody(demo = false) {
   return pipelinePanel() + (demo ? changeBanner() : '') +
     (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (demo && !recording && !busy && latest && latest.status !== 'ready' ? '<p class="flash-line quiet" role="status">' + icon('audio-lines') + escape(recordingError(latest)) + '</p>' : '') +
-    '<section class="figures" aria-label="' + t('fig.progress') + '">' + figure(filled + '<span>' + t('fig.of', { total }) + '</span>', t('fig.answered'), 'good') + figure(photoTotal, t('fig.photos', { n: photoTotal })) + figure(check, t('fig.toCheck'), check ? 'warn' : '') + '</section>' +
-    // Who covers what: the homeowner's check-in and the consultant's share, counted from the real agenda and checklist.
-    shareLine(result, 'share.consultant') +
+    // One card: one progress number and its bar, the other counts small under it, and in a demo the capture buttons.
+    '<section class="visit-card">' +
+    '<div class="figures" role="group" aria-label="' + t('fig.progress') + '">' + figure(filled + '<span>' + t('fig.of', { total }) + '</span>', t('fig.answered'), 'good') + figure(photoTotal, t('fig.photos', { n: photoTotal })) + figure(check, t('fig.toCheck'), check ? 'warn' : '') + '</div><div class="visit-bar" aria-hidden="true"><i style="width:' + (total ? Math.round(filled / total * 100) : 0) + '%"></i></div>' +
+    (demo ? '<div class="demo-actions" role="group" aria-label="' + t('capture.label') + '">' + action(recording ? 'stop' : 'record', recording ? t('rec.stop') : t('rec.start'), recording ? 'square' : 'mic', 'primary', busy ? 'disabled' : '') +
+      action('photo', t('photo.take'), 'camera', 'outline') + action('import-photos', t('photo.import'), 'images', 'outline') + '</div>' : '') + '</section>' +
+    (demo && recording ? voiceControls() : '') +
+    // Who covers what, folded: the homeowner's check-in and the consultant's share, counted from the real agenda and checklist.
+    '<details class="panel how-filled"><summary>' + t('share.how') + icon('chevron-down') + '</summary>' + shareLine(result, 'share.consultant') + '</details>' +
     (captured ? '<section class="panel" id="priorities">' + cardHead(t('open.title'), t('open.lead'), open.length ? '<span class="pill dark">' + open.length + '</span>' : '') +
-      (open.length ? '<div class="list">' + open.slice(0, 5).map(reminder).join('') + '</div>' +
-        (open.length > 5 ? '<details class="more-open"><summary>' + t('open.showAll', { n: open.length }) + '</summary><div class="list">' + open.slice(5).map(reminder).join('') + '</div></details>' : '')
+      (open.length ? '<div class="list">' + open.slice(0, 3).map(reminder).join('') + '</div>' +
+        (open.length > 3 ? '<details class="more-open"><summary>' + t('open.showAll', { n: open.length }) + '</summary><div class="list">' + open.slice(3).map(reminder).join('') + '</div></details>' : '')
         : '<p class="empty">' + t('open.none') + '</p>') + '</section>'
       : '<p class="empty-line">' + t('captured.none') + '</p>') +
     openDataPanel()
@@ -848,14 +851,15 @@ function checklist() {
           action('edit', item.values.length ? t('cl.correct') : t('cl.add'), 'pencil', 'outline', 'data-id="' + item.id + '"') +
           (item.status === 'needs human' && item.values.length && !state.edits[item.id] ? action('accept', t('cl.confirm'), 'check', 'primary', 'data-id="' + item.id + '"') : '') + '</div>') + '</div>'
   }
-  return pageHead(t('cl.title'), t('cl.lead', { name: escape(state.checklist?.name || t('cl.example')) }),
-    '<div class="head-actions">' + action('export-json', t('cl.export'), 'download', 'outline') + action('import-checklist', t('cl.other'), 'file-json', 'outline') + '</div>') +
+  // Export and the other-checklist import sit under the list: the screen opens on the answers, as in the mock.
+  return pageHead(t('cl.title'), t('cl.lead', { name: escape(state.checklist?.name || t('cl.example')) })) +
     changeBanner() +
     '<div class="segmented checklist-filter" role="group" aria-label="' + t('cl.filter') + '">' + filters.map(([id, label, total]) => action('filter-' + id, label + ' <i>' + total + '</i>', null, filter === id ? 'selected' : '')).join('') + '</div>' +
     '<div class="checklist">' + ([...sections].map(([name,items]) => '<section class="panel"><div class="check-heading"><h2>' + escape(name) + '</h2><span>' + t('cl.fields', { n: items.length }) + '</span></div>' +
-    items.map(item => '<details data-field="' + escape(item.id) + '" class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(fieldTitle(item)) + '</b><small>' + escape(answer(item)) + '</small>' + proof(item) + '</span>' +
+    items.map(item => '<details data-field="' + escape(item.id) + '" class="check-item' + (changed.has(item.id) ? ' changed' : '') + (item.status === 'conflict' ? ' is-conflict' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(fieldTitle(item)) + '</b><small>' + escape(answer(item)) + '</small>' + proof(item) + '</span>' +
       (changed.has(item.id) ? '<span class="pill blue">' + t('cl.updated') + '</span>' : '') + (item.type === 'Signature' ? '<span class="pill neutral">' + t('status.signature') + '</span>' : '<span class="pill ' + status[item.status] + '">' + t('status.' + item.status) + '</span>') + icon('chevron-down') + '</summary>' + body(item) + '</details>').join('') + '</section>').join('') ||
-      '<p class="empty">' + t('cl.none') + '</p>') + '</div>'
+      '<p class="empty">' + t('cl.none') + '</p>') + '</div>' +
+    '<div class="checklist-tools">' + action('export-json', t('cl.export'), 'download', 'outline') + action('import-checklist', t('cl.other'), 'file-json', 'outline') + '</div>'
 }
 
 // Photos sorted into the checklist's upload slots: what is in each slot, what is only suggested, what is missing.

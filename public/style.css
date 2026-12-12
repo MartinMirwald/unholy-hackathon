@@ -1502,3 +1502,44 @@ h1.mask-in { animation: mask-in .55s var(--ease-out) both; }
   h1.mask-in, .roll > span { animation: none; }
   .roll > span::before { content: none; }
 }
+
+/* Frozen design mock: Overview. One card with one progress number; the other counts small under it. */
+.visit-card { margin: 0 0 10px; padding: 15px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.visit-bar { height: 6px; margin: 12px 0 0; border-radius: 9px; background: #191c2414; overflow: hidden; }
+.visit-bar i { display: block; height: 100%; border-radius: 9px; background: var(--acc); transition: width .4s var(--ease-out); }
+.visit-card .figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; }
+.visit-card .figure { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; display: flex; align-items: baseline; gap: 5px; }
+.visit-card .figure b { display: inline; font-size: 15px; line-height: 1.3; font-weight: 700; letter-spacing: 0; color: var(--ink); }
+.visit-card .figure small { font-size: 13px; }
+.visit-card .figure.good { flex-basis: 100%; }
+.visit-card .figure.good b { font-size: 26px; letter-spacing: -.03em; color: var(--ink); }
+.visit-card .figure.good b span { font-size: 15px; }
+.visit-card .figure.warn b { color: var(--wa); }
+.visit-card .demo-actions { margin: 14px 0 0; }
+.how-filled { margin: 0 0 10px; border-radius: 16px; }
+.how-filled summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 0 15px; font-weight: 700; cursor: pointer; list-style: none; }
+.how-filled summary::-webkit-details-marker { display: none; }
+.how-filled summary .icon { width: 18px; height: 18px; color: var(--muted); transition: transform .2s var(--ease-out); }
+.how-filled[open] summary .icon { transform: rotate(180deg); }
+.how-filled .share-line { margin: 0; padding: 0 15px 14px; }
+@media (prefers-reduced-motion: reduce) { .visit-bar i, .how-filled summary .icon { transition: none; } }
+
+/* Frozen design mock: Checklist. Filters in one scrolling row, the section name small above its fields, each field its own card. */
+.checklist-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+.checklist > section.panel { background: none; box-shadow: none; border: 0; overflow: visible; }
+.checklist > section.panel + section.panel { margin-top: 14px; }
+.checklist .check-heading { padding: 0 2px 2px; border: 0; }
+.checklist .check-heading h2 { font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: 0; }
+.checklist .check-heading span { font-size: 12px; }
+.checklist .check-item { margin-top: 8px; border-top: 0; border-radius: 14px; background: var(--sf); box-shadow: 0 0 0 1px var(--line); }
+.checklist .check-item summary { padding: 13px 15px; }
+.checklist .check-item summary b { font-weight: 600; line-height: 1.25; }
+.checklist .check-item summary small { margin-top: 3px; font-size: 14.5px; color: var(--ink); }
+.checklist .check-item.is-conflict { box-shadow: 0 0 0 1.5px #cf2e2655; }
+.checklist .check-item.changed { background: #f5f9fd; }
+@media (max-width: 640px) {
+  .segmented.checklist-filter { flex-wrap: nowrap; width: auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+  .segmented.checklist-filter::-webkit-scrollbar { display: none; }
+  .segmented.checklist-filter .btn { flex: none; }
+  .page-head:has(+ .segmented.checklist-filter) p, .page-head + .change-banner + .segmented.checklist-filter { margin-bottom: 10px; }
+}
