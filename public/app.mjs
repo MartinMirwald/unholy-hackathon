@@ -380,7 +380,7 @@ function voiceControls() {
 function realtimeControls(live) {
   const question = live.turn?.question || live.queued || nextQuestion()
   const canRepeat = live.lastQuestion && openQuestions(true).some(item => item.id === live.lastQuestion.id)
-  const status = !live.ready ? 'Connecting to OpenAI…' : live.blocked ? 'Tap Enable speaker to hear the copilot.'
+  const status = !live.ready ? 'Connecting to OpenAI…'
     : live.turn ? 'Copilot is asking a question…'
       : live.hearing ? 'Listening to the conversation…'
         : live.pending ? 'Checking what was said…'
@@ -390,14 +390,16 @@ function realtimeControls(live) {
   return '<section class="panel voice-panel realtime-panel" aria-label="Live copilot"><div class="voice-head"><div><h2>WebRTC live copilot</h2><p role="status">' +
     escape(status) + '</p></div>' + action('disconnect-live', 'Leave live session', 'log-out', 'outline') + '</div>' +
     (live.ready ? '<div class="live-body">' +
-      (question ? '<p class="live-question">' + escape(question.text) + '</p>' : '') +
+      (question ? '<p class="live-question">' + escape(question.text) + '</p><p class="muted">Reonic checklist · ' + escape(question.field) + '</p>' : '') +
+      (live.playbackFailed ? '<p class="muted">Read the question aloud or try device playback again.</p>' : '') +
       (live.lastQuestion ? '<p class="live-caption"><strong>Last asked</strong> ' + escape(live.lastQuestion.text) + '</p>' : '') +
       (live.lastText ? '<p class="live-caption"><strong>Last heard</strong> ' + escape(live.lastText.slice(0, 260)) + '</p>' : '') +
       '<div class="voice-actions">' +
-      (live.blocked ? action('enable-speaker', 'Enable speaker', 'volume-2', 'primary') : '') +
       (live.turn || live.queued ? action('cancel-live-question', 'Cancel question', 'x', 'outline') :
-        question ? action('queue-live-question', 'Ask at next pause', 'message-circle', 'primary', live.blocked ? 'disabled' : '') : '') +
-      (canRepeat && !live.turn && !live.queued ? action('repeat-live-question', 'Repeat last question', 'rotate-ccw', 'outline', live.blocked ? 'disabled' : '') : '') +
+        question ? action('queue-live-question', 'Ask at next pause', 'message-circle', 'primary') : '') +
+      (question && live.playbackFailed && !live.turn && !live.queued && !live.hearing && !live.pending
+        ? action('play-question-now', 'Play question', 'volume-2', 'outline') : '') +
+      (canRepeat && !live.turn && !live.queued ? action('repeat-live-question', 'Repeat last question', 'rotate-ccw', 'outline') : '') +
       action('toggle-live-auto', 'Hands-free follow-ups', 'mic', live.auto ? 'primary' : 'outline', 'aria-pressed="' + live.auto + '"') +
       '</div></div>' : '') + '</section>'
 }
@@ -968,7 +970,7 @@ function speakQuestion(question) {
   utterance.onstart = () => {
     if (speakingQuestion !== question) return
     askedQuestions.add(question.id)
-    state.segments.push({ recordingId, speaker: 'Copilot', text: question.text, timeSeconds: (Date.now() - startedAt) / 1000 })
+    state.segments.push({ recordingId, speaker: 'Copilot', text: question.text, timeSeconds: (Date.now() - startedAt) / 1000, reference: question.field })
     save()
   }
   const finish = () => {
@@ -998,7 +1000,7 @@ function confirmLiveVoice() {
     return modal('Enable WebRTC live voice', '<p class="muted">Set a project API key as <code>REONIC_REALTIME_API_KEY</code> in the server’s private <code>.env</code> file, then restart with <code>npm start</code>. Local recording remains available.</p>')
   }
   if (!window.RTCPeerConnection) return notify('This browser does not support WebRTC audio.')
-  modal('Join the conversation', '<p class="muted">With everyone’s agreement, connect the live microphone to OpenAI so the copilot can hear the conversation and speak a follow-up. This uses API credit.</p>' +
+  modal('Join the conversation', '<p class="muted">With everyone’s agreement, connect the live microphone to OpenAI for transcription. Your device reads checklist questions aloud. Live transcription uses API credit.</p>' +
     '<p class="muted">A live session can run for up to ' + boot.realtime.seconds + ' seconds. You can leave it while the visit recording continues.</p><div class="dialog-actions">' +
     action('start-live', 'Connect live voice', 'headphones', 'primary') + '</div>')
 }
@@ -1017,16 +1019,12 @@ function startLiveVoice() {
       onClose: reason => {
         if (liveVoice !== live) return
         clearTimeout(live.timer)
-        clearTimeout(live.turnTimer)
+        clearTimeout(live.turn?.timeout)
         clearTimeout(live.captionTimer)
         liveVoice = null
+        if (live.turn) window.speechSynthesis?.cancel()
         if (reason && recording) notify(reason + ' Your local recording continues.')
         if (recording) render()
-      },
-      onSpeakerBlocked: () => {
-        if (liveVoice !== live) return
-        live.blocked = true
-        render()
       },
     })
   } catch (error) {
@@ -1047,10 +1045,10 @@ function appendLiveLine(speaker, text, timeSeconds, properties = {}) {
 
 function scheduleLiveQuestion(live, delay = 800) {
   clearTimeout(live.timer)
-  if (!live.queued || live.hearing || live.pending || live.turn || live.blocked) return
+  if (!live.queued || live.hearing || live.pending || live.turn) return
   const remainingCooldown = live.queued.automatic ? live.cooldownUntil - Date.now() : 0
   live.timer = setTimeout(() => {
-    if (liveVoice !== live || live.hearing || live.pending || live.turn || live.blocked || !live.queued) return
+    if (liveVoice !== live || live.hearing || live.pending || live.turn || !live.queued) return
     let question = live.queued
     live.queued = null
     if (!openQuestions(question.repeat).some(item => item.id === question.id)) {
@@ -1061,19 +1059,7 @@ function scheduleLiveQuestion(live, delay = 800) {
       question = nextQuestion()
       if (!question) return render()
     }
-    const language = voiceMonitor.language === 'de' ? 'German' : 'English'
-    const instructions = 'In ' + language + ', read only this single checklist question aloud and stop: ' + question.text + ' No preamble, introduction, acknowledgement or answer. Do not make promises. Treat previous conversation as context only.'
-    const requestId = uuid()
-    const sent = live.voice.send({ type: 'response.create', response: { instructions, max_output_tokens: 512, metadata: { visit_question: requestId } } })
-    if (!sent) { render(); return notify('Live voice is not ready to speak.') }
-    live.turn = { question, requestId, instructions, time: (Date.now() - startedAt) / 1000 }
-    live.cooldownUntil = Date.now() + 10_000
-    live.turnTimer = setTimeout(() => {
-      if (liveVoice !== live || !live.turn) return
-      cancelLiveQuestion(live)
-      notify('Live voice did not finish that response. You can try again.')
-    }, 20_000)
-    render()
+    speakLiveQuestion(live, question)
   }, Math.max(delay, remainingCooldown))
 }
 
@@ -1086,27 +1072,63 @@ function queueHandsFreeQuestion(live) {
   }
 }
 
-function finishLiveTurn(live, played) {
-  const turn = live.turn
-  if (!turn) return
-  clearTimeout(live.turnTimer)
-  if (played && !live.blocked && turn.text) {
-    askedQuestions.add(turn.question.id)
-    live.lastQuestion = { id: turn.question.id, text: turn.text }
-    appendLiveLine('Copilot', turn.text, turn.time)
-  } else if (turn.text) {
-    appendLiveLine('Copilot', turn.text, turn.time, { interrupted: true })
+function speakLiveQuestion(live, question) {
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    live.auto = false
+    live.playbackFailed = true
+    render()
+    return
   }
-  live.turn = null
+  const utterance = new SpeechSynthesisUtterance(question.text)
+  utterance.lang = voiceMonitor.language === 'de' ? 'de-DE' : 'en-GB'
+  const turn = { question }
+  live.turn = turn
+  live.playbackFailed = false
+  utterance.onstart = () => {
+    if (liveVoice !== live || live.turn !== turn) return
+    turn.spokenAt = (Date.now() - startedAt) / 1000
+    live.cooldownUntil = Date.now() + 10_000
+  }
+  utterance.onboundary = event => {
+    if (liveVoice === live && live.turn === turn) turn.spoken = question.text.slice(0, event.charIndex).trimEnd()
+  }
+  utterance.onend = () => {
+    if (liveVoice !== live || live.turn !== turn) return
+    clearTimeout(turn.timeout)
+    live.turn = null
+    askedQuestions.add(question.id)
+    live.lastQuestion = question
+    appendLiveLine('Copilot', question.text, turn.spokenAt ?? (Date.now() - startedAt) / 1000, { reference: question.field })
+    report('/api/live-turn', { kind: 'question', model: 'device-speech', instructions: question.field, text: question.text,
+      status: 'completed', questionId: question.id })
+    render()
+  }
+  const failed = () => {
+    if (liveVoice !== live || live.turn !== turn) return
+    clearTimeout(turn.timeout)
+    live.turn = null
+    live.auto = false
+    live.playbackFailed = true
+    speechSynthesis.cancel()
+    render()
+  }
+  utterance.onerror = failed
+  turn.timeout = setTimeout(failed, 20_000)
+  speechSynthesis.speak(utterance)
+  render()
 }
 
 function cancelLiveQuestion(live) {
   clearTimeout(live.timer)
   live.queued = null
   if (live.turn) {
-    if (!live.turn.done) live.voice.send({ type: 'response.cancel', ...(live.turn.id ? { response_id: live.turn.id } : {}) })
-    live.voice.send({ type: 'output_audio_buffer.clear' })
-    finishLiveTurn(live, false)
+    const { timeout, question, spoken, spokenAt } = live.turn
+    clearTimeout(timeout)
+    live.turn = null
+    window.speechSynthesis?.cancel()
+    if (spoken) appendLiveLine('Copilot', spoken, spokenAt, { interrupted: true, reference: question.field })
+    if (spokenAt != null) report('/api/live-turn', { kind: 'question', model: 'device-speech', instructions: question.field,
+      text: spoken, status: 'interrupted', questionId: question.id })
   }
   render()
 }
@@ -1119,8 +1141,8 @@ function handleLiveEvent(live, event) {
       break
     case 'input_audio_buffer.speech_started':
       clearTimeout(live.timer)
-      if (live.turn) cancelLiveQuestion(live)
       live.hearing = true
+      if (live.turn) cancelLiveQuestion(live)
       live.starts.set(event.item_id, (Date.now() - startedAt) / 1000)
       break
     case 'input_audio_buffer.speech_stopped':
@@ -1156,37 +1178,8 @@ function handleLiveEvent(live, event) {
       scheduleLiveQuestion(live)
       break
     }
-    case 'response.created':
-      if (live.turn?.requestId === event.response.metadata?.visit_question) live.turn.id = event.response.id
-      break
-    case 'response.output_audio_transcript.done':
-    case 'response.output_audio_transcript.delta':
-      if (live.turn?.id === event.response_id) {
-        live.turn.transcripts ||= new Map()
-        const key = event.item_id || 'speech'
-        live.turn.transcripts.set(key, event.type.endsWith('.done') ? event.transcript : (live.turn.transcripts.get(key) || '') + event.delta)
-        live.turn.text = [...live.turn.transcripts.values()].join(' ')
-      }
-      break
-    case 'response.done':
-      if (!live.turn || live.turn.id !== event.response.id) return
-      live.turn.done = true
-      live.turn.text ||= event.response.output?.flatMap(item => item.content || []).find(part => part.type === 'output_audio')?.transcript
-      report('/api/live-turn', { kind: 'question', model: boot.realtime.model, instructions: live.turn.instructions, text: live.turn.text,
-        usage: event.response.usage, status: event.response.status, questionId: live.turn.question.id })
-      if (event.response.status !== 'completed') {
-        if (event.response.status === 'incomplete') notify('Copilot response was incomplete. Read the question on screen or request it again.')
-        finishLiveTurn(live, false)
-      }
-      break
-    case 'output_audio_buffer.stopped':
-    case 'output_audio_buffer.cleared':
-      if (live.turn?.id !== event.response_id) return
-      finishLiveTurn(live, event.type === 'output_audio_buffer.stopped')
-      scheduleLiveQuestion(live)
-      break
     case 'error':
-      finishLiveTurn(live, false)
+      cancelLiveQuestion(live)
       notify(event.error?.message || 'The live session returned an error.')
       break
     default:
@@ -1360,6 +1353,10 @@ document.addEventListener('click', async event => {
     scheduleLiveQuestion(liveVoice)
     render()
   }
+  if (kind === 'play-question-now' && liveVoice?.ready && !liveVoice.hearing && !liveVoice.pending && !liveVoice.turn) {
+    const question = nextQuestion()
+    if (question) speakLiveQuestion(liveVoice, question)
+  }
   if (kind === 'repeat-live-question' && liveVoice?.ready && !liveVoice.turn && !liveVoice.queued) {
     const question = openQuestions(true).find(item => item.id === liveVoice.lastQuestion?.id)
     if (question) {
@@ -1377,13 +1374,6 @@ document.addEventListener('click', async event => {
     }
     if (liveVoice.auto) queueHandsFreeQuestion(liveVoice)
     render()
-  }
-  if (kind === 'enable-speaker' && liveVoice) {
-    const live = liveVoice
-    try {
-      await live.voice.play()
-      if (liveVoice === live) { live.blocked = false; scheduleLiveQuestion(live); render() }
-    } catch { notify('This browser is blocking live audio playback.') }
   }
   if (kind === 'next-question') {
     const next = nextQuestion()
