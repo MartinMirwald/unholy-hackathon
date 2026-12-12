@@ -33,7 +33,7 @@ function talk(ctx, state) {
     return '<h1>Conversation captured</h1><p class="guide-lead">' + state.segments.length + ' lines. The checklist is filling in.</p>' +
       '<div class="guide-ok">' + icon('circle-check') + '<span>' + ctx.result().items.filter(item => item.status === 'filled').length + ' answers found so far</span></div>' +
       ctx.action('guide-go', 'Continue to photos', 'arrow-right', 'primary big', 'data-step="2"') +
-      '<div class="guide-more">' + ctx.action('start-mic', 'Record more', 'mic', 'outline') + ctx.action('open-transcript', 'Read the transcript', 'file-text', 'outline') + '</div>'
+      '<div class="guide-more">' + ctx.action('start-mic', 'Record more', 'mic', 'outline') + ctx.action('transcript', 'Read the transcript', 'file-text', 'outline') + '</div>'
   }
   const option = (action, glyph, title, text, attrs = '') => '<button type="button" class="guide-option" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
   return '<h1>The conversation</h1><p class="guide-lead">How do you want to capture it?</p>' +

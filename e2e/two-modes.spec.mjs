@@ -127,3 +127,15 @@ test('customer call: the voice model leads, answers are checked against the opti
   await expect(row).toContainText('Yes, that sounds good.')
   await expect(page.locator('.check-item', { hasText: 'Desired system size' }).first()).toContainText('missing')
 })
+
+test('a record keeps the conversation next to the checklist, photos and handover', async ({ page }) => {
+  await page.goto('/#home')
+  await page.getByRole('button', { name: 'See a demo' }).click()
+  await page.getByRole('button', { name: /^Visit 1/ }).click()
+  await page.goto('/#visit')
+  const tabs = page.getByRole('navigation', { name: 'Record' })
+  await expect(tabs).toContainText('Overview')
+  await tabs.getByRole('button', { name: 'Conversation' }).click()
+  await expect(page.locator('#dialog')).toBeVisible()
+  await expect(page.locator('#dialog')).toContainText(/Speaker|Consultant|Homeowner/)
+})

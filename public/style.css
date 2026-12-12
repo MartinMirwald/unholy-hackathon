@@ -553,3 +553,10 @@ body.customer-mode #main { padding: 0; max-width: none; }
 .hero.done { min-height: 0; padding: 4px 0; }
 .toast { transform: translate(-50%, -8px); }
 .toast.shown { transform: translate(-50%, 0); }
+
+/* Round 3 */
+.home-customers { background: #fff; border-color: var(--line); margin-top: 10px; }
+.home-resume + .home-customers { margin-top: 10px; }
+.record-tabs button { flex: 1; min-height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: inherit; font-weight: 700; font-size: .88rem; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.record-tabs ~ .hero.done { display: none; }
+@media (max-width: 640px) { .record-tabs button { padding: 0 10px; } }
