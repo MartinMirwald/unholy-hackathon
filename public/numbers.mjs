@@ -1,7 +1,8 @@
 // Locale-aware number reading for meter readings, consumption and prices.
 // Handles "48.312,7" (German), "48,312.7" (English), "48312.7", "2.700" and spoken
 // English or German number words ("thirty-seven thousand nine hundred six",
-// "siebenunddreißigtausendneunhundertsechs").
+// "siebenunddreißigtausendneunhundertsechs"). Also reads main fuse ratings such as
+// "3x35A" or "drei mal fünfunddreißig Ampere".
 
 const EN_UNITS = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -122,4 +123,30 @@ export function meterReading(text, locale) {
   const rest = t.slice(match.index + match[0].length)
   const value = parseNumber(rest, locale) ?? parseSpokenNumber(rest)
   return value == null ? null : { register, value }
+}
+
+const FUSE_RATING = new RegExp(
+  '(?<![\\p{L}\\d])(1|3|one|three|ein|eins|drei)\\s*(?:[x×*]|(?:mal|by|times)(?!\\p{L}))\\s*' +
+  '(\\d+|\\p{L}+(?:[\\s-]+\\p{L}+)*?)\\s*(?:amperes?|amps?|a)(?![\\p{L}\\d])', 'iu')
+const PHASE_WORDS = { one: 1, ein: 1, eins: 1, three: 3, drei: 3 }
+
+function fuseAmps(raw) {
+  if (/^\d+$/.test(raw)) return Number(raw)
+  const words = raw.toLowerCase().split(/[\s-]+/)
+  const english = words.every((w) => w in EN_UNITS || ['hundred', 'thousand', 'and'].includes(w))
+  return english ? englishWords(raw.toLowerCase()) : germanWords(raw)
+}
+
+/**
+ * Read a main fuse rating from a transcript line or photo text, e.g.
+ * "drei mal fünfunddreißig Ampere" or "3x35A" → { phases: 3, amps: 35 }.
+ * Needs a phase count (1 or 3), a separator (x, ×, *, mal, by, times) and an amp unit, in that order.
+ * Returns null otherwise (no unit, other phase counts, cable sizes like "4x35 mm²", 0 A). First rating wins.
+ */
+export function fuseRating(text) {
+  const match = String(text ?? '').match(FUSE_RATING)
+  if (!match) return null
+  const phases = PHASE_WORDS[match[1].toLowerCase()] ?? Number(match[1])
+  const amps = fuseAmps(match[2])
+  return Number.isInteger(amps) && amps > 0 ? { phases, amps } : null
 }
