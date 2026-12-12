@@ -50,7 +50,7 @@ export function localSurveyStore(directory) {
 
 export function supabaseSurveyStore({ url, key, bucket = 'survey-snapshots', fetcher = fetch }) {
   const base = url.replace(/\/$/, '')
-  const headers = { apikey: key, Authorization: 'Bearer ' + key }
+  const headers = { apikey: key, ...(key.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + key }) }
   const checked = async (path, options = {}) => {
     const response = await fetcher(base + path, { ...options, headers: { ...headers, ...options.headers }, signal: AbortSignal.timeout(30000) })
     if (!response.ok) throw Object.assign(new Error('Cloud storage request failed (HTTP ' + response.status + '). Check the server configuration and retry.'), { status: 502 })

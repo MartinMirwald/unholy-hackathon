@@ -17,7 +17,7 @@ The server defaults to `.data/surveys/` for durable local snapshots. This is a d
 
 1. In your own Supabase account create a project, preferably in an EU region.
 2. Run [supabase/survey.sql](../supabase/survey.sql) in its SQL editor. This creates the private `survey-snapshots` bucket, RLS-protected metadata table and compare-and-swap RPC. No anonymous table or bucket policies are required.
-3. Copy the project URL and **server-only service-role key** into the deployment environment. Never put the service-role key in frontend code or commit it.
+3. Copy the project URL and an existing **server-only Secret key** (`sb_secret_…`) into `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in the deployment environment. Legacy JWT credentials remain supported through `SUPABASE_SERVICE_ROLE_KEY`. Never put either server key in frontend code or commit it. Modern secret keys use the `apikey` header, not a JWT bearer header; see [Supabase API key guidance](https://supabase.com/docs/guides/getting-started/api-keys).
 4. Compressed image/audio attachments are stored separately under content hashes. Snapshots contain references; the client verifies and hydrates attachments before saving an offline copy. Each attachment data URI is limited to 27 MB. Postgres stores only version, name and the private object path. Each save publishes a new snapshot pointer atomically; stale versions conflict and retries are idempotent.
 5. The free quota is shared by this project. There is no automated retention job. Do not remove a current snapshot, or any attachment referenced by a retained snapshot. Keep an exported local backup before manual cleanup.
 
@@ -35,7 +35,7 @@ The [render.yaml](../render.yaml) Blueprint configures one Node web service in F
    | `BIND_HOST` | `0.0.0.0` |
    | `SURVEY_ACCESS_PASSPHRASE` | A long, unique team passphrase |
    | `SUPABASE_URL` | Your project URL |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Server-only service-role key |
+   | `SUPABASE_SECRET_KEY` | Existing backend Secret key (`sb_secret_…`); legacy JWTs can instead use `SUPABASE_SERVICE_ROLE_KEY` |
    | `REONIC_VISION_API_KEY` | A project API key with text/image model access |
    | `OPENAI_MODEL` | A vision-capable Responses model available to your project; the repository default is inherited |
 

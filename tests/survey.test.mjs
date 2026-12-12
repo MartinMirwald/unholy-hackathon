@@ -128,6 +128,17 @@ test('cloud adapter writes a private snapshot before publishing its version poin
   assert.equal(calls[1].options.headers.Authorization, 'Bearer server-key')
 })
 
+test('modern Supabase secret keys use apikey without pretending to be bearer JWTs', async () => {
+  let headers
+  const store = supabaseSurveyStore({ url: 'https://example.test', key: 'sb_secret_fixture', fetcher: async (_, options) => {
+    headers = options.headers
+    return new Response('[]', { status: 200 })
+  } })
+  await store.list()
+  assert.equal(headers.apikey, 'sb_secret_fixture')
+  assert.equal(headers.Authorization, undefined)
+})
+
 test('photo checks refuse a missing serial and hold two individually readable but disagreeing serials', async () => {
   const full = { role: 'meter', clarity: 'clear', markers: ['electricity_meter','consumption_180_and_value','separately_readable_meter_serial'], issues: [], serial: '001ABC', reading: '123.4' }
   let calls = 0

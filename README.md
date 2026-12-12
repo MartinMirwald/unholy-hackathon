@@ -97,7 +97,7 @@ Create a private `.env` file next to `server.mjs`, or set environment variables 
 | `SURVEY_ACCESS_PASSPHRASE` | Shared workspace passphrase. Required in production; optional for local development. |
 | `SURVEY_DATA_DIR` | `.data/surveys/`; local snapshot directory when Supabase is not configured. |
 | `SUPABASE_URL` | Supabase project URL. Set together with the service-role key to enable cloud storage. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only credential for private Storage objects and the survey metadata RPC. |
+| `SUPABASE_SECRET_KEY` | Recommended server-only `sb_secret_…` credential for private Storage and the survey metadata RPC. Legacy JWTs remain supported through `SUPABASE_SERVICE_ROLE_KEY`. |
 
 In production, protected API actions require a configured workspace passphrase. Survey sync also requires Supabase; it refuses to save to the deployment's temporary filesystem.
 
@@ -161,7 +161,7 @@ The repository includes a [Render Blueprint](render.yaml) and [Supabase SQL setu
 
 1. Create a Supabase project and run `supabase/survey.sql` in its SQL editor. The script creates the private `survey-snapshots` bucket, the RLS-protected `survey_visits` table and the `save_survey` RPC.
 2. In Render, create a Blueprint from this repository's `main` branch. The Blueprint defines a Node.js web service named `ai-site-survey-copilot`, with build command `npm ci --omit=dev`, start command `npm start` and health path `/api/survey/config`.
-3. Supply `SURVEY_ACCESS_PASSPHRASE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `REONIC_VISION_API_KEY` in Render's environment settings. Set `OPENAI_MODEL` to a compatible model available to your project. The Blueprint already sets `NODE_ENV=production`, `BIND_HOST=0.0.0.0` and Node.js 22.
+3. Supply `SURVEY_ACCESS_PASSPHRASE`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY` in Render's environment settings. The OpenAI key enables text, vision and realtime; separate `REONIC_VISION_API_KEY` / `REONIC_REALTIME_API_KEY` overrides are optional. Set `OPENAI_MODEL` to a compatible model available to your project. The Blueprint already sets `NODE_ENV=production`, `BIND_HOST=0.0.0.0` and Node.js 22.
 4. Deploy and open `https://<your-render-host>/survey`. Unlock the workspace, create a survey and verify that **Sync now** succeeds.
 5. Open the shared visit on a second device, then test offline capture and reconnection on the actual target phone or tablet.
 

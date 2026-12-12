@@ -449,8 +449,9 @@ const staticFiles = {
   '/photo-labels.mjs': ['public/photo-labels.mjs','text/javascript; charset=utf-8'],
 }
 
-const surveyStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
-  ? supabaseSurveyStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY })
+const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+const surveyStore = process.env.SUPABASE_URL && supabaseKey
+  ? supabaseSurveyStore({ url: process.env.SUPABASE_URL, key: supabaseKey })
   : localSurveyStore(process.env.SURVEY_DATA_DIR || join(root, '.data', 'surveys'))
 const spatial = surveyRoutes({ store: surveyStore, ai: surveyAI(structured, photoKey), visionAvailable: Boolean(photoKey),
   passphrase: process.env.SURVEY_ACCESS_PASSPHRASE, production: process.env.NODE_ENV === 'production', readBody, send })
