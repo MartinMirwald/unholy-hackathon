@@ -214,10 +214,12 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   // More sources: public data about the address. The monument register is a hint, never a ruling,
   // so its answer is prefilled below the confidence a person would not have to confirm.
   const monument = ['listed', 'ensemble', 'none'].includes(openData?.status) ? openData : null
-  if (monument) {
-    const hit = monument.hits?.find(item => item.kind === 'listed') || monument.hits?.[0]
-    const label = 'Bavarian monument register · ' + (monument.status === 'none' ? 'no entry at ' + monument.label : [hit?.name, hit?.id].filter(Boolean).join(', ') + (monument.status === 'ensemble' ? ' (protected ensemble)' : ''))
-    add('listed', candidate([monument.status === 'none' ? 'No' : 'Yes'], source('opendata', label), .6))
+  const monumentHit = monument?.hits?.find(item => item.kind === 'listed') || monument?.hits?.[0]
+  if (monument && monument.status !== 'none') {
+    // A listed building prefills "Yes" below the threshold. An ensemble is weaker: the building itself
+    // is not listed. No entry prefills nothing: the register lists known monuments only.
+    const label = 'Bavarian monument register · ' + [monumentHit?.name, monumentHit?.id].filter(Boolean).join(', ') + (monument.status === 'ensemble' ? ' (protected ensemble, the building itself is not listed)' : '')
+    add('listed', candidate(['Yes'], source('opendata', label), monument.status === 'listed' ? .6 : .5))
   }
 
   // Electrical and building rules (ported from the Python prototype). They add answers with the
@@ -481,10 +483,14 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       'Das Foto zeigt 1.8.0 = ' + fmtDe(photoValue.values[0]) + ' kWh, vorgelesen wurde ' + fmtDe(said.values[0]) + ' (' + said.evidence.label + '). Anderer Zähler oder verlesen?'),
       { when: 'now', icon: 'triangle-alert', level: photoValue.confidence >= .65 ? 'high' : 'medium', evidence: photoValue.evidence, also: said.evidence })
   }
-  if (monument && monument.status !== 'none') addAction('heritage-register', 1, bilingual('Heritage protection: permit needed','Denkmalschutz: Erlaubnis nötig'),
-    bilingual((monument.status === 'listed' ? 'The address is a listed building in the Bavarian monument register' : 'The address lies in a protected ensemble in the Bavarian monument register') + ' (' + [monument.hits[0]?.name, monument.hits[0]?.id].filter(Boolean).join(', ') + '). Solar on the roof needs a permit from the monument authority. Clarify before the offer.',
-      (monument.status === 'listed' ? 'Die Adresse ist als Einzeldenkmal in der Bayerischen Denkmalliste eingetragen' : 'Die Adresse liegt in einem geschützten Ensemble der Bayerischen Denkmalliste') + ' (' + [monument.hits[0]?.name, monument.hits[0]?.id].filter(Boolean).join(', ') + '). PV auf dem Dach braucht eine denkmalrechtliche Erlaubnis. Vor dem Angebot klären.'),
-    { when: 'planner', icon: 'landmark', level: 'high', evidence: all.get('listed')?.find(item => item.evidence.kind === 'opendata')?.evidence })
+  if (monument && monument.status !== 'none') {
+    const named = ' (' + [monumentHit?.name, monumentHit?.id].filter(Boolean).join(', ') + ')'
+    addAction('heritage-register', 1, monument.status === 'listed' ? bilingual('Heritage protection: permit needed','Denkmalschutz: Erlaubnis nötig') : bilingual('Protected ensemble: a permit may be needed','Ensembleschutz: Erlaubnis kann nötig sein'),
+      monument.status === 'listed'
+        ? bilingual('The address is a listed building in the Bavarian monument register' + named + '. Solar on the roof needs a permit from the monument authority. Clarify before the offer.', 'Die Adresse ist als Einzeldenkmal in der Bayerischen Denkmalliste eingetragen' + named + '. PV auf dem Dach braucht eine denkmalrechtliche Erlaubnis. Vor dem Angebot klären.')
+        : bilingual('The address lies in a protected ensemble in the Bavarian monument register' + named + '. The building itself is not listed. Work that changes how the ensemble looks may need a permit. Ask the monument authority before the offer.', 'Die Adresse liegt in einem geschützten Ensemble der Bayerischen Denkmalliste' + named + '. Das Gebäude selbst ist kein Einzeldenkmal. Maßnahmen, die das Erscheinungsbild verändern, können erlaubnispflichtig sein. Vor dem Angebot bei der Denkmalbehörde klären.'),
+      { when: 'planner', icon: 'landmark', level: monument.status === 'listed' ? 'high' : 'medium', evidence: all.get('listed')?.find(item => item.evidence.kind === 'opendata')?.evidence })
+  }
   const halfTimbered = photoFact('halfTimbered', /yes/i)
   if (halfTimbered && !same(value('listed'), 'No') && !(monument && monument.status !== 'none')) addAction('heritage', 1, bilingual('Check heritage protection','Denkmalschutz prüfen'), bilingual('Half-timbered building in the photos. Ask whether it is listed before planning work on the roof or facade.', 'Fachwerkhaus auf den Fotos. Vor der Planung am Dach oder an der Fassade klären, ob es denkmalgeschützt ist.'), { when: 'planner', icon: 'house', level: 'high', evidence: halfTimbered.evidence })
   const heatPump = segments.some(segment => /heat pump|wärmepumpe/i.test(segment.text))

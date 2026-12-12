@@ -8,7 +8,7 @@
 
 const PHOTON = 'https://photon.komoot.io/api/'
 const MONUMENTS = 'https://geoservices.bayern.de/od/wms/gdi/v1/denkmal'
-const WINDOW = 0.0002 // degrees around the point; with 81 pixels one pixel is about 30 cm
+const WINDOW = 0.0002 // degrees around the point: about 44 m north-south, 30 m east-west at 48° N; the centre pixel is queried
 
 /** Parse the plain-text GetFeatureInfo answer of the monument service into hits. */
 export function parseMonumentInfo(text) {
@@ -39,7 +39,9 @@ export async function lookupAddress(address, fetchers = { get }) {
   const p = feature.properties
   const [lon, lat] = feature.geometry.coordinates
   const label = [[p.street, p.housenumber].filter(Boolean).join(' ') || p.name, [p.postcode, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')
-  if (p.state !== 'Bayern') return { status: 'outside', label, hits: [], note: 'The monument register used here covers Bavaria only.' }
+  // A street or a town without a house number is a point somewhere on it, not this building.
+  if (!p.housenumber) return { status: 'unknown', label, hits: [], note: 'House number not found. Enter street, number and town.' }
+  if (p.state !== 'Bayern' || p.countrycode && p.countrycode !== 'DE') return { status: 'outside', label, hits: [], note: 'The monument register used here covers Bavaria only.' }
   const info = await fetchers.get(MONUMENTS + '?' + new URLSearchParams({
     SERVICE: 'WMS', VERSION: '1.1.1', REQUEST: 'GetFeatureInfo', LAYERS: 'einzeldenkmalO,bauensembleO', QUERY_LAYERS: 'einzeldenkmalO,bauensembleO',
     SRS: 'EPSG:4326', BBOX: [lon - WINDOW, lat - WINDOW, lon + WINDOW, lat + WINDOW].join(','), WIDTH: '81', HEIGHT: '81', X: '40', Y: '40',
@@ -47,5 +49,7 @@ export async function lookupAddress(address, fetchers = { get }) {
   }), 'text')
   const hits = parseMonumentInfo(info)
   const status = hits.some(hit => hit.kind === 'listed') ? 'listed' : hits.length ? 'ensemble' : 'none'
-  return { status, label, hits, precise: Boolean(p.housenumber) }
+  // The register lists known monuments only: no entry is weak evidence, never a ruling.
+  return { status, label, hits, precise: true, ...(status === 'none' ? { note: 'No entry at this point. The register lists known monuments only.' } : {}),
+    attribution: 'Monuments: © Bayerisches Landesamt für Denkmalpflege, CC BY-ND 4.0 · Address: Photon, © OpenStreetMap contributors (ODbL)' }
 }

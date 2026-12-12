@@ -317,3 +317,20 @@ test('asbestos said out loud raises the flag without a photo', () => {
   const result = review(fields, { segments: talk([H, 'The garage roof is corrugated Eternit from 1975.'], [C, 'Okay.']) })
   assert.ok(ids(result).includes('roofRisk'))
 })
+
+test('open data stays a hint: no house number is unknown, no entry prefills nothing, an ensemble is weaker than a listing', async () => {
+  const { lookupAddress } = await import('../opendata.mjs')
+  const street = { features: [{ properties: { street: 'Maximilianstraße', postcode: '86150', city: 'Augsburg', state: 'Bayern' }, geometry: { coordinates: [10.899, 48.365] } }] }
+  assert.equal((await lookupAddress('Maximilianstraße, Augsburg', { get: async () => street })).status, 'unknown')
+  const none = review(fields, { segments: talk([C, 'Is the building listed?'], [H, 'No, it is not listed.']), openData: { status: 'none', label: 'Musterweg 1, 80331 München', hits: [] } })
+  const listed = item(none, 'Is the building listed (heritage protection)?')
+  assert.ok(!listed.evidence.some(source => source.kind === 'opendata'))
+  assert.ok(!ids(none).includes('heritage-register'))
+  const ensemble = review(fields, { openData: { status: 'ensemble', label: 'Maximilianstraße 40, 86150 Augsburg', hits: [{ kind: 'ensemble', id: 'E-7-61-000-1', name: 'Altstadt Augsburg' }] } })
+  assert.equal(item(ensemble, 'Is the building listed (heritage protection)?').status, 'needs human')
+  const flag = ensemble.actions.find(action => action.id === 'heritage-register')
+  assert.equal(flag.level, 'medium')
+  assert.match(flag.description.en, /not listed/)
+  const both = review(fields, { openData: { status: 'listed', label: 'x', hits: [{ kind: 'ensemble', id: 'E-1', name: 'Altstadt' }, { kind: 'listed', id: 'D-7-61-000-649', name: 'Schaezler-Palais' }] } })
+  assert.match(both.actions.find(action => action.id === 'heritage-register').description.en, /Schaezler-Palais/)
+})

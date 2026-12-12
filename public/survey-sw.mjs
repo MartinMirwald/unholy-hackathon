@@ -1,4 +1,4 @@
-const CACHE = 'field-atlas-v5'
+const CACHE = 'field-atlas-v6'
 const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/screen-share.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs']
 SHELL.push('/survey-assets.mjs')
 // The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
@@ -19,8 +19,13 @@ self.addEventListener('fetch', event => {
     return
   }
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || !SHELL.includes(url.pathname)) return
+  // Network first, so a new version of the app is never hidden behind an old cache. The cache is the offline copy.
   event.respondWith((async () => {
-    const cached = await caches.match(url.pathname)
-    return cached || fetch(event.request)
+    const cache = await caches.open(CACHE)
+    try {
+      const response = await fetch(event.request)
+      if (response.ok) await cache.put(url.pathname, response.clone())
+      return response
+    } catch { return await cache.match(url.pathname) || Response.error() }
   })())
 })

@@ -38,7 +38,11 @@ const photoKey = process.env.REONIC_VISION_API_KEY || apiKey || (process.env.REO
 const realtimeModel = process.env.REONIC_REALTIME_MODEL || 'gpt-realtime-2.1-mini'
 const realtimeSeconds = Math.max(30, Math.min(1800, Number(process.env.REONIC_REALTIME_SECONDS) || 180))
 const realtimeCalls = new Map()
-const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini'
+// gpt-4.1-mini is deprecated by OpenAI (shutdown 14 January 2027). If the configured model is not
+// available to the key, the server moves on to the next one in this list and says so in the log.
+let model = process.env.OPENAI_MODEL || 'gpt-4.1-mini'
+const fallbackModels = (process.env.OPENAI_MODEL_FALLBACK || 'gpt-6.2-astra,gpt-6-luna').split(',').map(name => name.trim()).filter(Boolean)
+const openAITimeout = Math.max(10_000, Number(process.env.OPENAI_TIMEOUT_MS) || 120_000)
 const venvPython = process.platform === 'win32' ? join(root, '.venv', 'Scripts', 'python.exe') : join(root, '.venv', 'bin', 'python')
 const localPython = process.env.REONIC_WHISPER_PYTHON || (existsSync(venvPython) ? venvPython : null)
 const transcription = localPython ? 'local' : apiKey ? 'openai' : null
@@ -104,17 +108,34 @@ function imageSlots(list) {
 
 async function openAI(path, body, key = apiKey) {
   if (!key) throw Object.assign(new Error('Configure an OpenAI API key to use this action.'), { status: 503 })
-  const response = await fetch(openAIBase + '/' + path, {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + key,
-      ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-    },
-    body: body instanceof FormData ? body : JSON.stringify(body),
-    signal: AbortSignal.timeout(120000),
-  })
-  if (!response.ok) throw new Error('OpenAI returned HTTP ' + response.status + '. Check the server API configuration and try again.')
-  return response.json()
+  // Rate limits and server errors are retried twice. Every failure is logged with what OpenAI said,
+  // and the message for the user names the cause instead of a bare status.
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(openAIBase + '/' + path, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + key,
+        ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body instanceof FormData ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(openAITimeout),
+    })
+    if (response.ok) return response.json()
+    const detail = (await response.text().catch(() => '')).slice(0, 300)
+    console.error('OpenAI ' + path + ' HTTP ' + response.status + ' (attempt ' + (attempt + 1) + '): ' + detail.replace(/\s+/g, ' '))
+    if ((response.status === 429 || response.status >= 500) && attempt < 2 && !(body instanceof FormData) && !/insufficient_quota/.test(detail)) {
+      const wait = Math.min(8, Number(response.headers.get('retry-after')) || 1.5 * (attempt + 1))
+      await new Promise(resolve => setTimeout(resolve, wait * 1000))
+      continue
+    }
+    const unknownModel = response.status === 404 || /model_not_found|does not exist|do not have access to (?:the )?model/i.test(detail)
+    const reason = response.status === 401 ? 'The OpenAI API key was rejected. Check OPENAI_API_KEY on the server.'
+      : /insufficient_quota/.test(detail) ? 'The OpenAI project has no credits left.'
+        : response.status === 429 ? 'OpenAI rate limit reached. Wait a moment and try again.'
+          : unknownModel ? 'The model "' + (body?.model || '') + '" is not available to this API key. Set OPENAI_MODEL on the server.'
+            : 'OpenAI returned HTTP ' + response.status + '. Check the server API configuration and try again.'
+    throw Object.assign(new Error(reason), { status: 502, unknownModel })
+  }
 }
 
 async function endRealtimeSession(id) {
@@ -198,14 +219,23 @@ async function structured(step, name, format, prompt, content, key, metadata) {
     { role: 'user', content },
   ]
   return observe(step, { asType: 'generation', model, input, metadata: { schema: name, ...metadata } }, async generation => {
-    const response = await openAI('responses', {
-      model, store: false, input,
-      text: { format: { type: 'json_schema', name, schema: format, strict: true } },
-    }, key)
+    let response
+    for (;;) {
+      try {
+        response = await openAI('responses', { model, store: false, input, text: { format: { type: 'json_schema', name, schema: format, strict: true } } }, key)
+        break
+      } catch (error) {
+        const next = error.unknownModel && fallbackModels.shift()
+        if (!next) throw error
+        console.error('Model "' + model + '" is not available. Switching to "' + next + '".')
+        model = next
+      }
+    }
     generation.update({ model: response.model || model, usageDetails: usageDetails(response.usage) })
     const output = response.output?.flatMap(item => item.content ?? []).find(item => item.type === 'output_text')
     if (response.status !== 'completed' || !output) throw new Error('The model did not return a complete analysis.')
-    const result = JSON.parse(output.text)
+    let result
+    try { result = JSON.parse(output.text) } catch { throw Object.assign(new Error('The model returned an answer that could not be read. Try again.'), { status: 502 }) }
     generation.update({ output: result })
     return result
   })
@@ -638,7 +668,7 @@ async function handle(request, response) {
         return send(response, { segments: output.text?.trim() ? [{ timeSeconds: null, speaker: 'Unidentified speaker', text: output.text.trim() }] : [] })
       }
       if (path === '/api/model-evaluation') return send(response, await modelSuite())
-      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}') ?? {}
       // A visit may bring its own checklist built from the same blocks; the example checklist is the default.
       const custom = Array.isArray(body.checklist?.blocks) ? flattenChecklist(body.checklist) : null
       const list = custom && fillable(custom).length ? fillable(custom) : activeFields
@@ -673,6 +703,6 @@ if (process.argv.includes('--evaluate')) {
   await shutdownTracing()
 } else {
   const port = Number(process.env.PORT || 4173)
-  server.listen(port, process.env.BIND_HOST || '127.0.0.1', () => console.log('Site Visit Copilot at http://localhost:' + port + (tracing ? ' (Langfuse tracing on)' : '')))
+  server.listen(port, process.env.BIND_HOST || '127.0.0.1', () => console.log('Site Visit Copilot at http://localhost:' + port + ' · model ' + model + (apiKey ? '' : ' · no OPENAI_API_KEY: local rules and photo labels only') + (tracing ? ' · Langfuse tracing on' : '')))
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await flushTracing(); await shutdownTracing(); process.exit(0) })
 }

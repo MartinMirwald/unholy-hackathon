@@ -304,8 +304,8 @@ function openDataPanel() {
   return '<section class="panel open-data">' + cardHead('Address check', 'Open data: Bavarian monument register.') +
     '<form id="open-data-form"><label class="field"><span class="sr-only">Street address</span><input name="address" placeholder="Street, number, town" value="' + escape(found?.address || '') + '" required></label>' +
     '<button class="btn outline full" type="submit"' + (busy ? ' disabled' : '') + '>' + icon('landmark') + '<span>Check address</span></button></form>' +
-    (found ? '<div class="open-data-result ' + (['listed', 'ensemble'].includes(found.status) ? 'warn' : '') + '"><b>' + text[found.status] + '</b><small>' + escape([found.label, ...(found.hits || []).slice(0, 2).map(hit => [hit.name, hit.id].filter(Boolean).join(' · ')), found.note].filter(Boolean).join(' — ')) + '</small>' +
-      (['listed', 'ensemble', 'none'].includes(found.status) ? '<small>Prefilled in the checklist as a hint. A person confirms it.</small>' : '') + '</div>' : '') + '</section>'
+    (found ? '<div class="open-data-result ' + (['listed', 'ensemble'].includes(found.status) ? 'warn' : '') + '"><b>' + text[found.status] + '</b><small>' + escape([found.label, ...(found.hits || []).slice(0, 2).map(hit => [hit.name, hit.id].filter(Boolean).join(' · ')), found.note].filter(Boolean).join(' · ')) + '</small>' +
+      (['listed', 'ensemble'].includes(found.status) ? '<small>Prefilled in the checklist as a hint. A person confirms it.</small>' : '') + (found.attribution ? '<small class="attribution">' + escape(found.attribution) + '</small>' : '') + '</div>' : '') + '</section>'
 }
 
 function recordingCard(capture) {
@@ -1223,7 +1223,7 @@ async function addPhoto(file, expected, slot = '', quiet = false) {
         image.review = await request('/api/analyze-photo', { image: url, expected: expected || null, ...visitContext() })
         image.role = image.review.role || expected
         if (image.review.findings?.caption) image.name = image.review.findings.caption
-      } catch (error) { console.warn('Photo analysis failed:', error.message) }
+      } catch (error) { console.warn('Photo analysis failed:', error.message); notify(error.message) }
     }
     // Added from a checklist item: the consultant chose the slot, unless the photo has to be retaken.
     if (slot && !reviewedPhotoSlots(image).length && image.review?.status !== 'retake' && !(image.sample && image.quality?.length)) image.confirmedSlots = [slot]
@@ -1567,7 +1567,7 @@ document.addEventListener('submit', async event => {
     try {
       const found = await request('/api/open-data?address=' + encodeURIComponent(address))
       if (state.id === visitId) state.openData = { ...found, address }
-    } catch (error) { notify(error.message) }
+    } catch (error) { if (state.id === visitId) state.openData = null; notify(error.message) }
     busy = ''
     save()
     render()
