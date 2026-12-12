@@ -468,7 +468,7 @@ export function caseChecks(fields, visit) {
   ]
 }
 
-function scoreCases(fields, cases) {
+export function scoreCases(fields, cases) {
   return summarize(visitsOf(cases), cases.flatMap(visit => caseChecks(fields, visit)))
 }
 const visitsOf = list => list.length

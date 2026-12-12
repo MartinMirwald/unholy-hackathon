@@ -1,8 +1,18 @@
 # 本轮交付核验与未完成事项
 
-本地检查：34 个模块语法检查、55 项单元测试通过；10 条完整 Chromium 浏览器回归通过。新增音频导入校验后另定向复验录音恢复与完整演示。新式 Supabase Secret key 认证回归已通过：修复前错误发送 `Bearer sb_secret_fixture`，现改用 `apikey`，兼容旧 JWT。离线评估：脚本访问 120/120、手写访问 19/20、官方长转写与团队选图 9/18；这些是规则检查结果，不是模型准确率。
+本地集成检查：`npm run check` 检查 36 个模块，`npm test` 的 63 项单元测试通过，`E2E_PORT=4299 npm run test:e2e` 的 10 条 Chromium 浏览器回归通过。新式 Supabase Secret key 认证回归已通过：修复前错误发送 `Bearer sb_secret_fixture`，现改用 `apikey`，兼容旧 JWT。清空 AI 与 Langfuse 密钥后运行 `npm run evaluate`，脚本访问为 120/120、手写访问为 19/20、官方长转写与团队选图为 9/18、新增合成案例为 22/24。这些是离线规则检查结果，不是模型准确率。
 
 2026-12-12，Europe/Berlin。当前版本具备可重复的集成演示与本地回归证据，**尚未完成正式生产验收**。公网部署、真实 Supabase 保存/恢复和 iPhone/iPad 验收仍需完成。Android 真机不可用，不能标为通过。
+
+## Worktree 集成
+
+本次集成基于 `11a9bf9`，开发远程为 `yujieyang0225-prog/ai-site-survey-copilot`。
+
+- `agents/fuse-rating` 的 `fuseRating(text)` 已加入 `public/numbers.mjs`，支持德语、英语和数字形式的规格解析。函数由独立测试验证，尚未新增应用调用入口。
+- `agents/eval-cases` 的 13 个合成案例已接入离线评测接口与命令，保留现有各组结果。新增案例明确标为虚构。
+- 合成案例仍有两个已知遗漏，均在 `synthetic-cabinet-full-de`，涉及电表柜更换和电表更换。预期结果未为提高得分而修改。
+- 默认 Git 推送远程为个人仓库 `origin`。`ci` 和 `browser-test` 已取消对团队仓库分支的旧跟踪关系。Orca 新 worktree 的默认基线为 `origin/main`。
+- GitHub CI 和云端演示需要在集成提交推送后核验。此前基线的 CI 通过不代表这次集成提交已经通过云端 CI。
 
 ## 对比基准与已实现内容
 

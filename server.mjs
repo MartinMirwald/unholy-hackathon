@@ -13,6 +13,7 @@ import { runLangfuseExperiment } from './scripts/langfuse-experiment.mjs'
 import { surveyAI } from './survey-ai.mjs'
 import { localSurveyStore, supabaseSurveyStore } from './survey-store.mjs'
 import { surveyRoutes } from './survey-routes.mjs'
+import { withSyntheticSuite } from './public/synthetic-cases.mjs'
 import { hangUpRealtimeCall } from './realtime-hangup.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -489,7 +490,7 @@ async function handle(request, response) {
     if (request.method === 'GET' && /^\/api\/transcript\/[123]$/.test(path)) {
       return send(response, archive('transcript-' + path.at(-1) + '.json'))
     }
-    if (request.method === 'GET' && path === '/api/evaluation') return send(response, await runSuite(fields, undefined, undefined, undefined, realCases()))
+    if (request.method === 'GET' && path === '/api/evaluation') return send(response, withSyntheticSuite(await runSuite(fields, undefined, undefined, undefined, realCases()), fields))
     if (request.method === 'POST') {
       if (path === '/api/realtime/session') {
         const offer = JSON.parse((await readBody(request, 65_536)).toString('utf8'))
@@ -555,7 +556,7 @@ async function handle(request, response) {
 
 if (process.argv.includes('--evaluate')) {
   const model = process.argv.includes('--model')
-  console.log(JSON.stringify(await (model ? modelSuite() : runSuite(fields, undefined, undefined, undefined, realCases())), null, 2))
+  console.log(JSON.stringify(await (model ? modelSuite() : withSyntheticSuite(await runSuite(fields, undefined, undefined, undefined, realCases()), fields)), null, 2))
   if (tracing && !model) {
     try {
       const run = await runLangfuseExperiment({ fields, realCases: realCases() })

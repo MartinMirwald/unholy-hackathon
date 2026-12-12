@@ -211,6 +211,8 @@ Use `--url http://localhost:4173` to select the server. The script does not auth
 
 Automated tests use controlled model responses and storage adapters. They do not establish real-model accuracy, a working Supabase deployment or iOS camera/PWA reliability.
 
+**Synthetic evaluation cases:** `public/synthetic-cases.mjs` adds invented German and English transcripts, labelled `synthetic: true`, paired with labelled challenge photos. `npm run evaluate` reports them separately from real visits. See [the data collection checklist](docs/EVAL_DATA_WANTED.md) for the real evidence still needed.
+
 ## Architecture and source map
 
 ```mermaid
