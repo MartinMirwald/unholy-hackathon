@@ -197,7 +197,7 @@ async function startCall(ctx) {
   const list = open(state, agenda(ctx.result()))
   call = { stream, used: -1 }
   call.voice = realtimeVoice({
-    stream, language: 'auto', visitId: state.id, speaks: true, extra: { mode: 'customer', customer: state.name, agenda: list.map(item => ({ id: item.id, kind: item.kind, title: item.title, type: item.type, options: item.options, words: item.words })) },
+    stream, language: 'en', visitId: state.id, speaks: true, extra: { mode: 'customer', customer: state.name, agenda: list.map(item => ({ id: item.id, kind: item.kind, title: item.title, type: item.type, options: item.options, words: item.words })) },
     onEvent: event => callEvent(ctx, event),
     onClose: reason => { for (const track of stream.getTracks()) track.stop(); call = null; const current = ctx.state().customer; if (current) { current.calling = null; if (reason && !current.finished && !current.callDone) ctx.notify(reason + ' You can continue by typing.') } ctx.save(); ctx.render() },
     onSpeakerBlocked: () => ctx.notify('Tap the screen once so the assistant can be heard.'),

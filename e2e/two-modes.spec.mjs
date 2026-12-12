@@ -72,7 +72,6 @@ test('customer call: the voice model leads, answers are checked against the opti
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.getByRole('button', { name: 'Talk instead' }).click()
   await expect.poll(() => offer?.mode).toBe('customer')
-  expect(offer.language).toBe('auto')
   expect(offer.agenda.length).toBeGreaterThan(10)
   await emit({ type: 'session.created' })
   await expect(page.locator('.customer-live')).toContainText('On a call')
