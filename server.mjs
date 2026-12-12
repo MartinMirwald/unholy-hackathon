@@ -9,7 +9,7 @@ import AdmZip from 'adm-zip'
 import { caseVisit, demo, flattenChecklist, guide, reonicCases, review, runSuite, simulatedVisits } from './public/visit.mjs'
 import { findingCodes, finishPhotoReview, photoFindings, photoMarkers, photoQualityCodes, photoReadingChoices, photoReadings, photoRoles, planPhotoReview } from './public/photo-review.mjs'
 import { activeTraceId, flushTracing, initTracing, observe, score, shutdownTracing, usageDetails, withTraceAttributes } from './langfuse.mjs'
-import { lookupAddress } from './opendata.mjs'
+import { lookupSite } from './opendata.mjs'
 import { runLangfuseExperiment } from './scripts/langfuse-experiment.mjs'
 import { surveyAI } from './survey-ai.mjs'
 import { localSurveyStore, supabaseSurveyStore } from './survey-store.mjs'
@@ -602,9 +602,9 @@ async function handle(request, response) {
       return send(response, archive('transcript-' + path.at(-1) + '.json'))
     }
     if (request.method === 'GET' && path === '/api/open-data') {
-      // Public data about the address (Bavarian monument register). A hint for the checklist, confirmed by a person.
+      // Public data about the address (Bavarian monument register, OpenStreetMap building outlines). Hints for the checklist, confirmed by a person.
       try {
-        return send(response, await lookupAddress(url.searchParams.get('address')))
+        return send(response, await lookupSite(url.searchParams.get('address')))
       } catch (error) {
         console.warn('Open data lookup failed:', error.message)
         return send(response, { error: 'The open data services did not answer. Try again, or ask the homeowner.' }, 'application/json', 502)

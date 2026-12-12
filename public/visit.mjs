@@ -104,7 +104,7 @@ const titleToKey = {
 }
 const virtual = new Set(['annual','desired','wallbox','wallboxLocation','customer','house','timeline','roofRisk','material','tile','meterReading','dob','buildYear','obstacles','wallboxPresent','fuseRating','fuseType','board','meterType','halfTimbered','heating'])
 // When sources disagree, show the answer from the most direct source first; the disagreement stays a conflict.
-const rank = { manual: 4, photo: 3, rule: 2, opendata: 2, transcript: 1 }
+const rank = { manual: 4, photo: 3, rule: 2, opendata: 2, transcript: 1, map: .5 }
 // A model's reading of a photo is not a direct source: it ranks like the conversation and its confidence decides.
 const kindRank = item => item.evidence?.ai ? 1 : (rank[item.evidence?.kind] || 0)
 const byPrecedence = (a, b) => kindRank(b) - kindRank(a) || b.confidence - a.confidence
@@ -222,6 +222,14 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     add('listed', candidate(['Yes'], source('opendata', label), monument.status === 'listed' ? .6 : .5))
   }
 
+  // The building map: house wall to the nearest neighbouring building. Ranked below everything said or
+  // measured on site, and never enough to fill the answer on its own or to push another source over the line.
+  const map = openData?.neighbours?.status === 'found' ? openData.neighbours : null
+  if (map) {
+    add('distance', candidate([map.bucket], source('map', 'OpenStreetMap building outlines · nearest building ' + (map.metres ?? 'more than 70') + ' m from this house wall'), .5))
+    if (map.propertyType) add('propertyType', candidate([map.propertyType], source('map', 'OpenStreetMap · building tagged as ' + map.propertyType.toLowerCase()), .5))
+  }
+
   // Electrical and building rules (ported from the Python prototype). They add answers with the
   // deciding photo as evidence, so the planner sees why, and they never overrule a correction.
   const photoFact = (key, pattern) => (all.get(key) || []).find(item => item.evidence?.kind === 'photo' && pattern.test(String(item.values[0])))
@@ -287,6 +295,12 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
         note = [note, 'On site this was left as “Not sure” (' + unsure[0].evidence.label + '). Confirm the answer.'].filter(Boolean).join(' ')
       }
     }
+    // The building map never argues with what was said or measured on site. It is named, not counted.
+    const hints = live.filter(item => item.evidence?.kind === 'map')
+    if (hints.length && hints.length < live.length) {
+      live = live.filter(item => !hints.includes(item))
+      if (!live.some(item => key(item) === key(hints[0]))) note = [note, 'The building map suggests “' + hints[0].values.join(', ') + '” (' + hints[0].evidence.label + ').'].filter(Boolean).join(' ')
+    }
     const sorted = [...live].sort(byPrecedence)
     const firmPhotos = field.type === 'Image' ? sorted.filter(item => !item.suggested) : []
     const best = firmPhotos[0] || sorted[0]
@@ -312,7 +326,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     } else if (field.type !== 'Image') {
       // 3b. Two independent kinds of source that agree (photo and conversation) raise the confidence.
       const support = sorted.filter(item => key(item) === key(best))
-      const kinds = new Set(support.map(item => item.evidence?.kind))
+      const kinds = new Set(support.map(item => item.evidence?.kind).filter(kind => kind !== 'map'))
       confidence = Math.max(...support.map(item => item.confidence))
       if (kinds.size > 1) confidence = Math.min(.98, confidence + .08)
     }
@@ -512,7 +526,9 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     { when: 'planner', icon: 'house', level: 'low', evidence: all.get('obstacles')?.[0]?.evidence })
   const distanceItem = visible.find(item => titleToKey[item.title] === 'distance')
   if (distanceItem?.values[0] === '< 5 m' && distanceItem.status !== 'conflict') addAction('noise-distance', 4, bilingual('Outdoor unit is close to the neighbours','Außengerät steht nah am Nachbarhaus'),
-    bilingual('Less than 5 m to the neighbouring building. Check the noise limits and the exact position before the offer.', 'Weniger als 5 m zum Nachbargebäude. Schallgrenzwerte und genaue Position vor dem Angebot prüfen.'),
+    distanceItem.evidence[0]?.kind === 'map'
+      ? bilingual('The map shows a neighbouring building about ' + map?.metres + ' m from this house. The outdoor unit may stand closer: measure on site and check the noise limits before the offer.', 'Laut Karte steht ein Nachbargebäude etwa ' + map?.metres + ' m vom Haus entfernt. Das Außengerät kann näher stehen: vor Ort messen und Schallgrenzwerte vor dem Angebot prüfen.')
+      : bilingual('Less than 5 m to the neighbouring building. Check the noise limits and the exact position before the offer.', 'Weniger als 5 m zum Nachbargebäude. Schallgrenzwerte und genaue Position vor dem Angebot prüfen.'),
     { when: 'planner', icon: 'house', evidence: distanceItem.evidence[0] })
   const passage = (all.get('passage') || [])[0]
   const passageWidth = Number(String(passage?.values[0] || '').match(/(\d{2,3})\s*cm wide/)?.[1])

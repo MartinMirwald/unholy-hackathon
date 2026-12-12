@@ -334,3 +334,34 @@ test('open data stays a hint: no house number is unknown, no entry prefills noth
   const both = review(fields, { openData: { status: 'listed', label: 'x', hits: [{ kind: 'ensemble', id: 'E-1', name: 'Altstadt' }, { kind: 'listed', id: 'D-7-61-000-649', name: 'Schaezler-Palais' }] } })
   assert.match(both.actions.find(action => action.id === 'heritage-register').description.en, /Schaezler-Palais/)
 })
+
+test('open data: building outlines give the distance to the neighbour as a hint below what was measured on site', async () => {
+  const { parseNeighbours, lookupSite } = await import('../opendata.mjs')
+  const LAT = 48.137, LON = 11.575
+  const mLat = m => m / 111320, mLon = m => m / (111320 * Math.cos(LAT * Math.PI / 180))
+  const box = (id, building, x0, y0, x1, y1) => ({ type: 'way', id, tags: { building }, geometry: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(([x, y]) => ({ lat: LAT + mLat(y), lon: LON + mLon(x) })) })
+  const home = box(1, 'detached', -6, -5, 6, 5)
+  const near = parseNeighbours({ elements: [home, box(2, 'house', 9, -5, 21, 5), box(3, 'garage', 7, -2, 8.5, 2)] }, LAT, LON)
+  assert.equal(near.bucket, '< 5 m')
+  assert.ok(Math.abs(near.metres - 3) < .2)
+  assert.equal(near.propertyType, 'Single-family house')
+  assert.equal(parseNeighbours({ elements: [box(5, 'house', 20, 20, 30, 30)] }, LAT, LON).status, 'unknown')
+  // One source failing leaves the other standing.
+  const site = await lookupSite('Musterweg 1, München', {
+    get: async (url, type) => type === 'json' ? { features: [{ properties: { street: 'Musterweg', housenumber: '1', postcode: '80331', city: 'München', state: 'Bayern', countrycode: 'DE' }, geometry: { coordinates: [LON, LAT] } }] } : 'GetFeatureInfo results:\n',
+    post: async () => { throw new Error('HTTP 504') } })
+  assert.equal(site.status, 'none')
+  assert.equal(site.neighbours.status, 'unknown')
+
+  const alone = review(fields, { openData: { status: 'none', hits: [], neighbours: near } })
+  const distance = item(alone, "How far is the heat pump's location from neighbouring buildings?")
+  assert.deepEqual(distance.values, ['< 5 m'])
+  assert.equal(distance.status, 'needs human')
+  assert.match(alone.actions.find(action => action.id === 'noise-distance').description.en, /map shows/)
+  const measured = review(fields, { segments: talk([C, 'How far is it to the neighbour? Let me measure.'], [C, 'Seven forty. Seven metres forty to the neighbour\'s wall.']), openData: { status: 'none', hits: [], neighbours: near } })
+  const onSite = item(measured, "How far is the heat pump's location from neighbouring buildings?")
+  assert.deepEqual(onSite.values, ['5-10 m'])
+  assert.equal(onSite.evidence[0].kind, 'transcript')
+  assert.notEqual(onSite.status, 'conflict')
+  assert.match(onSite.note, /building map suggests/)
+})

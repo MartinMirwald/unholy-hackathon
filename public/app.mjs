@@ -301,11 +301,12 @@ function changeBanner() {
 function openDataPanel() {
   const found = state.openData
   const text = { listed: 'Listed building', ensemble: 'Inside a protected ensemble', none: 'No entry in the monument register', outside: 'Outside Bavaria', unknown: 'Address not found' }
-  return '<section class="panel open-data">' + cardHead('Address check', 'Open data: Bavarian monument register.') +
+  return '<section class="panel open-data">' + cardHead('Address check', 'Open data the homeowner may not know: monument register, building map.') +
     '<form id="open-data-form"><label class="field"><span class="sr-only">Street address</span><input name="address" placeholder="Street, number, town" value="' + escape(found?.address || '') + '" required></label>' +
     '<button class="btn outline full" type="submit"' + (busy ? ' disabled' : '') + '>' + icon('landmark') + '<span>Check address</span></button></form>' +
     (found ? '<div class="open-data-result ' + (['listed', 'ensemble'].includes(found.status) ? 'warn' : '') + '"><b>' + text[found.status] + '</b><small>' + escape([found.label, ...(found.hits || []).slice(0, 2).map(hit => [hit.name, hit.id].filter(Boolean).join(' · ')), found.note].filter(Boolean).join(' · ')) + '</small>' +
-      (['listed', 'ensemble'].includes(found.status) ? '<small>Prefilled in the checklist as a hint. A person confirms it.</small>' : '') + (found.attribution ? '<small class="attribution">' + escape(found.attribution) + '</small>' : '') + '</div>' : '') + '</section>'
+      (found.neighbours?.status === 'found' ? '<small><b>Nearest neighbouring building on the map: ' + escape(String(found.neighbours.metres ?? 'more than 70')) + ' m</b> from this house wall. The outdoor unit may stand closer.</small>' : '') +
+      (['listed', 'ensemble'].includes(found.status) || found.neighbours?.status === 'found' ? '<small>Prefilled in the checklist as a hint. A person confirms it.</small>' : '') + (found.attribution ? '<small class="attribution">' + escape(found.attribution) + '</small>' : '') + '</div>' : '') + '</section>'
 }
 
 function recordingCard(capture) {
@@ -400,7 +401,7 @@ function checklist() {
   for (const item of result.items) {
     if (filter === 'review' && !['conflict', 'needs human'].includes(item.status) || filter !== 'all' && item.type === 'Signature') continue
     if (filter === 'missing' && item.status !== 'missing' || filter === 'filled' && item.status !== 'filled' || filter === 'conflict' && item.status !== 'conflict') continue
-    const name = item.block + ' · ' + item.section
+    const name = item.section.startsWith(item.block) ? item.section : item.block + ' · ' + item.section
     sections.set(name, [...(sections.get(name) || []), item])
   }
   const answer = item => item.values.join(', ') || (item.type === 'Signature' ? 'Left empty: a person signs' : item.mentioned ? 'Photo mentioned, not uploaded' : 'No answer yet')
@@ -408,7 +409,7 @@ function checklist() {
     const first = item.evidence.find(source => !source.superseded)
     if (!first || item.type === 'Signature') return ''
     const from = first.kind === 'photo' ? 'Photo' + (first.ai ? ' (read by the model)' : '') : first.kind === 'transcript' ? (first.label.includes('Email') ? 'Email' : 'Conversation') + (first.quote ? ' · “' + first.quote.slice(0, 54) + (first.quote.length > 54 ? '…' : '') + '”' : '')
-      : first.kind === 'manual' ? 'Consultant' : first.kind === 'opendata' ? 'Monument register' : 'Rule'
+      : first.kind === 'manual' ? 'Consultant' : first.kind === 'opendata' ? 'Monument register' : first.kind === 'map' ? 'Building map' : 'Rule'
     const more = item.evidence.filter(source => !source.superseded).length - 1
     const sure = item.confidence != null && item.type !== 'Image' && item.status !== 'conflict' ? ' · ' + Math.round(item.confidence * 100) + '%' : ''
     return '<em class="proof">' + icon(first.kind === 'photo' ? 'camera' : first.kind === 'manual' ? 'pencil' : 'message-circle') + '<span>' + escape(from + (more > 0 ? ' +' + more : '') + sure) + '</span></em>'
