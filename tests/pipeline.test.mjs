@@ -60,7 +60,7 @@ function answer(name, body) {
     readings: { tile: { value: null, confidence: 0 }, material: { value: null, confidence: 0 }, fuseType: { value: null, confidence: 0 }, board: { value: null, confidence: 0 }, meterReading: { value: null, confidence: 0 } } }
   if (name === 'photo_findings' && door) {
     const { requested_slot: requested } = JSON.parse(user.find(part => part.type === 'input_text').text)
-    return { verdict: { subject: 'a front door', subjectMatchesSlot: requested ? false : null, quality: [], confidence: .9, action: 'wrong' },
+    return { verdict: { subject: 'a front door', subject_de: 'eine Haustür', subjectMatchesSlot: requested ? false : null, quality: [], confidence: .9, action: 'wrong' },
       slot: 'none', caption: 'Front door', confidence: .9, fuses: 'not_visible', meter_board: 'not_visible', meter: 'not_visible', register: 'not_visible', reading: '', serial: '', fuse_rating: '',
       roof_covering: 'not_visible', roof_features: [], building: 'not_visible', heating: 'not_visible', hot_water: 'not_visible', wallbox: false, issues: [] }
   }
@@ -69,7 +69,7 @@ function answer(name, body) {
   if (name === 'photo_findings') {
     const { slots } = JSON.parse(user.find(part => part.type === 'input_text').text)
     return {
-      verdict: { subject: 'a meter cabinet', subjectMatchesSlot: null, quality: [], confidence: .85, action: 'accept' },
+      verdict: { subject: 'a meter cabinet', subject_de: 'ein Zählerschrank', subjectMatchesSlot: null, quality: [], confidence: .85, action: 'accept' },
       slot: slots.find(slot => slot.title === 'Photos of the meter cabinet').code, caption: 'Old meter cabinet', confidence: .8,
       fuses: 'screw_in', meter_board: 'wooden', meter: 'ferraris', register: 'not_visible', reading: '', serial: '', fuse_rating: '',
       roof_covering: 'not_visible', roof_features: [], building: 'not_visible', heating: 'not_visible', hot_water: 'not_visible', wallbox: false, issues: [],
@@ -158,7 +158,7 @@ test('photo step: two strict checks attach the photo, the reading step reports w
   assert.equal(result.verdict.action, 'accept')
   assert.equal(result.verdict.slot, 'Photos of the meter cabinet')
   assert.match(result.verdict.message.en, /^Meter cabinet, accepted\. Read: /)
-  assert.equal(result.observation.subject, 'a meter cabinet')
+  assert.deepEqual(result.observation.subject, { en: 'a meter cabinet', de: 'ein Zählerschrank' })
 })
 
 test('photo step: a front door for the meter slot is named and refused, not filed', async () => {
@@ -166,6 +166,8 @@ test('photo step: a front door for the meter slot is named and refused, not file
   assert.equal(result.verdict.action, 'wrong')
   assert.equal(result.verdict.subjectMatchesSlot, false)
   assert.equal(result.verdict.message.en, 'This looks like a front door, not the electricity meter (confidence 90 %). Please take a photo of the electricity meter.')
+  // German names the subject from the model's German words, never from its English ones.
+  assert.equal(result.verdict.message.de, 'Das ist vermutlich eine Haustür, nicht der Stromzähler (Sicherheit 90 %). Bitte fotografieren Sie den Stromzähler.')
   assert.equal(result.verdict.modelAction, 'wrong')
   assert.deepEqual(result.slots, [])
 })

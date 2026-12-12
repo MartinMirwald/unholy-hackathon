@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
-import { imageMeasures, labelObservation, measuredIssues, modelObservation, photoVerdict, reviewedPhotoSlots, photoReviewReason, verdictStatus } from '../public/photo-review.mjs'
+import { imageMeasures, labelObservation, measuredIssues, measureLimits, modelObservation, photoVerdict, reviewedPhotoSlots, photoReviewReason, slotName, uncheckedPhoto, verdictStatus } from '../public/photo-review.mjs'
 import { photoLabels } from '../public/photo-labels.mjs'
 import { flattenChecklist, guide, review, exportChecklist } from '../public/visit.mjs'
 
@@ -70,7 +70,8 @@ test('good photo: accepted with what was read; a free photo goes to the open slo
 test('unsure: never assigned silently, the person names the slot', () => {
   const unknown = photoVerdict({}, null, slots)
   assert.equal(unknown.action, 'confirm')
-  assert.equal(unknown.message.en, 'Not sure what this photo shows. Which photo is it?')
+  // The move form asks "Which photo is it?"; the message does not repeat it.
+  assert.equal(unknown.message.en, 'Not sure what this photo shows.')
   const unmatched = photoVerdict(label(36), null, slots)
   assert.equal(unmatched.action, 'confirm')
   assert.match(unmatched.message.en, /^A garage with wallbox and car: no needed photo matches it/)
@@ -149,7 +150,60 @@ test('offline image measures: a rotated grid reads as tilted, an upright one doe
     return imageMeasures(gray, width, height)
   }
   assert.deepEqual(measuredIssues(grid(0)), [])
-  assert.deepEqual(measuredIssues(grid(12)), ['tilted'])
-  assert.ok(Math.abs(grid(12).tilt - 12) <= 2)
-  assert.deepEqual(measuredIssues({ mean: 20, detail: 100, tilt: 0, tiltShare: 1 }), ['dark'])
+  // Moderate tilt counts too, either way round: 8, 12 and 20 degrees.
+  for (const degrees of [8, 12, 20, -8, -12, -20]) {
+    assert.deepEqual(measuredIssues(grid(degrees)), ['tilted'], degrees + ' degrees')
+    assert.ok(Math.abs(grid(degrees).tilt - degrees) <= 2, degrees + ' degrees reads ' + grid(degrees).tilt)
+  }
+  assert.ok(grid(12).straight >= measureLimits.straight)
+  assert.deepEqual(measuredIssues({ mean: 20, detail: 100, tilt: 0, straight: 1 }), ['dark'])
+  // Edges that agree on no direction (foliage, gravel) never read as tilted, whatever their mean angle.
+  assert.deepEqual(measuredIssues({ mean: 120, detail: 100, tilt: 12, straight: .2 }), [])
+})
+
+test('German never repeats English words for a subject: model words, label notes and slot titles', () => {
+  // A model answer in English only: German names the subject from its role, else "ein anderes Motiv".
+  const free = photoVerdict({ subject: 'a front door', confidence: .9, source: 'model' }, slotFor('meter'), slots)
+  assert.equal(free.message.en, 'This looks like a front door, not the electricity meter (confidence 90 %). Please take a photo of the electricity meter.')
+  assert.equal(free.message.de, 'Das ist vermutlich ein anderes Motiv, nicht der Stromzähler (Sicherheit 90 %). Bitte fotografieren Sie den Stromzähler.')
+  const roof = photoVerdict({ role: 'roof', subject: 'a red tiled roof from the street', confidence: .9, source: 'model' }, slotFor('meter'), slots)
+  assert.match(roof.message.en, /^This looks like a red tiled roof from the street, not/)
+  assert.match(roof.message.de, /^Das ist vermutlich ein Dach, nicht der Stromzähler/)
+  // The model's own German words (subject_de) are used as given.
+  const both = modelObservation({ status: 'confirm' }, { verdict: { subject: 'a front door', subject_de: 'eine Haustür', confidence: .9 } }, { role: 'unknown', issues: [] })
+  assert.deepEqual(both.subject, { en: 'a front door', de: 'eine Haustür' })
+  assert.match(photoVerdict(both, slotFor('meter'), slots).message.de, /^Das ist vermutlich eine Haustür, nicht der Stromzähler/)
+  // Our label notes: the two that name no guide subject have a German name.
+  assert.match(photoVerdict(label(36), null, slots).message.de, /^Eine Garage mit Wallbox und Auto: kein benötigtes Foto passt dazu/)
+  assert.match(photoVerdict(label(37), null, slots).message.de, /^Ein Kellerflur: kein benötigtes Foto passt dazu/)
+  // A slot without a guide subject is named by its German checklist title when one is given.
+  const scaffold = { title: 'Scaffolding area', titleDe: 'Stellfläche für das Gerüst', role: '', ids: ['x'] }
+  assert.deepEqual(slotName(scaffold).title, { en: 'Scaffolding area', de: 'Stellfläche für das Gerüst' })
+  assert.equal(slotName(scaffold).the.de, 'das Foto „Stellfläche für das Gerüst“')
+})
+
+test('a photo nothing checked (offline, no label) fills its slot only as "needs human" until a person confirms it', () => {
+  const chosen = photoVerdict({}, slotFor('tile'), slots)
+  const photo = { id: 'u1', name: 'IMG_0001.jpg', file: 'IMG_0001.jpg', url: 'data:image/jpeg;base64,AA', role: 'tile', verdict: chosen, status: verdictStatus(chosen) }
+  assert.equal(photo.status, 'accepted')
+  assert.equal(uncheckedPhoto(photo), true)
+  const slot = item(review(fields, { photos: [photo] }), guide.tile.field)
+  assert.equal(slot.status, 'needs human')
+  assert.match(slot.evidence[0].label, /slot chosen by you, not checked/)
+  // One confirmation by the person, and it counts.
+  const confirmed = { ...photo, confirmedSlots: chosen.slotIds }
+  assert.equal(uncheckedPhoto(confirmed), false)
+  assert.equal(item(review(fields, { photos: [confirmed] }), guide.tile.field).status, 'filled')
+  // A checked photo (our label) is not "unchecked".
+  assert.equal(uncheckedPhoto(stored(19, photoVerdict(label(19), slotFor('cabinet'), slots))), false)
+})
+
+test('the export lists pending photos next to rejected ones', () => {
+  const pending = stored(36, photoVerdict(label(36), null, slots))
+  const wrong = stored(15, photoVerdict(label(15), slotFor('meter'), slots))
+  assert.equal(pending.status, 'pending')
+  const exported = exportChecklist(review(fields, { photos: [pending, wrong] }), { photos: [pending, wrong] })
+  assert.equal(exported.rejected_photos.length, 1)
+  assert.deepEqual(exported.pending_photos, [{ file: pending.file, for_slot: null, suggested_slot: null, shows: 'a garage with wallbox and car',
+    reason: pending.verdict.message.en, confidence: .9 }])
 })

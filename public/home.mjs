@@ -12,15 +12,20 @@ let cache = []
 /** A demo (sample visit, Reonic case, or the consultant's demo check-in): shown, never saved as a record. */
 export const isDemo = state => Boolean(state?.sample || state?.caseId || state?.demoCheckIn)
 
-// ---- One way to count, used on every screen (Guide, Overview, Checklist, Customers). ----
+// ---- One way to count, used on every screen (Review, Overview, Checklist, Customers, pipeline). ----
+// The rule: every checklist FIELD counts once (signatures are left to people). A question that appears in two blocks
+// is two fields and counts twice, exactly as the Checklist lists it, so the numbers on every screen agree.
 const fillable = result => result.items.filter(item => item.type !== 'Signature')
-/** Answers a person has to look at: a conflict or "needs human". A question asked in two blocks counts once. */
-export function toCheckItems(result) {
-  const seen = new Set()
-  return fillable(result).filter(item => (item.status === 'conflict' || item.status === 'needs human') && !seen.has(item.title) && seen.add(item.title))
-}
-/** Checklist answers: how many are filled, out of how many fields (signatures are left to people). */
+/** Fields a person has to look at: a conflict or "needs human". */
+export const toCheckItems = result => fillable(result).filter(item => item.status === 'conflict' || item.status === 'needs human')
+/** Checklist answers: how many fields are filled, out of how many. */
 export const answered = result => ({ filled: fillable(result).filter(item => item.status === 'filled').length, total: fillable(result).length })
+/** All the counts the screens show, by the one rule: total, answered (filled), to check, still open (missing). */
+export function counts(result) {
+  const fields = fillable(result)
+  const of = status => fields.filter(item => item.status === status).length
+  return { total: fields.length, filled: of('filled'), toCheck: toCheckItems(result).length, open: of('missing'), conflicts: of('conflict') }
+}
 /** Photos of the visit: each distinct picture once. */
 export const photoCount = state => new Set((state?.photos || []).map(photo => photo.url || photo.id)).size
 /** An address worth showing: placeholders from older visits are not addresses. */

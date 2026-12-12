@@ -4,8 +4,9 @@
 // review as the record pages, in the order a visit actually happens.
 import { visitQuestions } from './visit.mjs'
 import { toYou } from './customer-agenda.mjs'
-import { toCheckItems } from './home.mjs'
+import { counts, toCheckItems } from './home.mjs'
 import { fieldTitle, getLanguage, t } from './i18n.mjs'
+import { uncheckedPhoto } from './photo-review.mjs'
 
 /** One plain sentence for a recording that has no transcript yet, the same in the guide and in the record.
  *  Stored in English on the recording; shown through t('rec.notTranscribed'). */
@@ -41,13 +42,6 @@ function intro(ctx, state) {
     ctx.action('guide-go', t('g.start'), 'arrow-right', 'primary big guide-appear', 'data-step="1" style="--i:3"') + '</div>'
 }
 
-// The conversation's language is the app's language (one switch for both, see i18n.mjs).
-function languageSwitch() {
-  const current = getLanguage()
-  return '<div class="guide-lang-row"><span id="guide-lang-label">' + t('g.convLang') + '</span><div class="guide-lang segmented" role="group" aria-labelledby="guide-lang-label">' +
-    [['en', 'English'], ['de', 'Deutsch']].map(([code, label]) => '<button type="button" data-action="guide-lang" data-lang="' + code + '" lang="' + code + '" aria-pressed="' + (current === code) + '"' + (current === code ? ' class="active"' : '') + '>' + label + '</button>').join('') + '</div></div>'
-}
-
 function talk(ctx, state) {
   const { icon } = ctx
   const latest = state.recordings?.[0]
@@ -69,7 +63,7 @@ function talk(ctx, state) {
       '<div class="guide-more">' + ctx.action('start-mic', t('g.recordMore'), 'mic', 'outline') + '</div>'
   }
   const option = (index, action, glyph, title, text) => '<button type="button" class="guide-option guide-appear" style="--i:' + index + '" data-action="' + action + '">' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span></button>'
-  return '<h1>' + t('g.convTitle') + '</h1><p class="guide-lead">' + t('g.how') + '</p>' + languageSwitch() +
+  return '<h1>' + t('g.convTitle') + '</h1><p class="guide-lead">' + t('g.how') + '</p>' +
     '<div class="guide-options">' +
     option(0, 'start-mic', 'mic', t('g.recordNow'), t('g.recordNowSub')) +
     option(1, 'import-audio', 'upload', t('g.uploadRec'), t('g.uploadRecSub')) +
@@ -88,8 +82,11 @@ function photos(ctx, state) {
   const forRole = (image, role) => (image.verdict && !image.movedBy ? image.verdict.slotRole : image.role) === role
   const card = ([role, entry]) => {
     const slot = result.items.find(item => item.type === 'Image' && item.title === entry.field)
-    const taken = state.photos.filter(image => image.status !== 'rejected' && image.status !== 'pending' && (forRole(image, role) || slot?.evidence.some(source => source.url === image.url)))
-    const done = Boolean(slot?.values.length) || taken.length > 0
+    // A photo nothing checked (offline, no label, slot chosen by the person) is in its slot but not done: a person confirms it.
+    const waiting = state.photos.filter(image => uncheckedPhoto(image) && (forRole(image, role) || slot?.evidence.some(source => source.url === image.url)))
+    const taken = state.photos.filter(image => image.status !== 'rejected' && image.status !== 'pending' && !waiting.includes(image) && (forRole(image, role) || slot?.evidence.some(source => source.url === image.url)))
+    const done = (Boolean(slot?.values.length) && !waiting.length) || taken.length > 0
+    const unchecked = !done && waiting.length > 0
     const refused = !done && state.photos.find(image => image.status === 'rejected' && forRole(image, role))
     const lang = getLanguage()
     const legacy = !refused && taken.map(image => image.review?.status === 'retake' && (ctx.photoReason(image)?.[lang] || ctx.photoReason(image)?.en)).find(Boolean)
@@ -97,10 +94,10 @@ function photos(ctx, state) {
     const button = refused
       ? '<button type="button" class="btn primary" data-action="photo-retake" data-id="' + escape(refused.id) + '" aria-label="' + escape(t('g.takeAgainAria', { title: entry.title })) + '">' + icon('camera') + '<span>' + t('ph.takeAgain') + '</span></button>'
       : '<button type="button" class="btn ' + (done && !problem ? 'outline' : 'primary') + '" data-action="photo" data-role="' + role + '" data-slot="' + escape(slot?.id || '') + '" aria-label="' + escape(t(problem ? 'g.retakeAria' : done ? 'g.againAria' : 'g.takeAria', { title: entry.title })) + '">' + icon(problem ? 'camera' : done ? 'check' : 'camera') + '<span>' + t(problem ? 'g.retake' : done ? 'g.again' : 'g.take') + '</span></button>'
-    return '<li class="guide-photo ' + (problem ? 'warn' : done ? 'done' : '') + '"><img src="/photo/' + entry.image + '" alt="' + escape(t('g.example', { title: entry.title })) + '" loading="lazy">' +
-      '<div><b>' + escape(entry.title) + '</b><small>' + escape(problem || (done ? t('g.done') : entry.hint.split('. ')[0] + '.')) + '</small></div>' + button + '</li>'
+    return '<li class="guide-photo ' + (problem || unchecked ? 'warn' : done ? 'done' : '') + '"><img src="/photo/' + entry.image + '" alt="' + escape(t('g.example', { title: entry.title })) + '" loading="lazy">' +
+      '<div><b>' + escape(entry.title) + '</b><small>' + escape(problem || (done ? t('g.done') : unchecked ? t('g.notChecked') : entry.hint.split('. ')[0] + '.')) + '</small></div>' + button + '</li>'
   }
-  const count = Object.entries(guide).filter(([role, entry]) => state.photos.some(image => image.status !== 'rejected' && image.status !== 'pending' && forRole(image, role)) || result.items.find(item => item.type === 'Image' && item.title === entry.field)?.values.length).length
+  const count = Object.entries(guide).filter(([role, entry]) => state.photos.some(image => image.status !== 'rejected' && image.status !== 'pending' && !uncheckedPhoto(image) && forRole(image, role)) || (result.items.find(item => item.type === 'Image' && item.title === entry.field)?.values.length && !state.photos.some(image => uncheckedPhoto(image) && forRole(image, role)))).length
   // Any photo, in any order: the app finds its slot, shows where it went, and the person can move it.
   const latest = ctx.lastPhoto?.()
   return '<h1>' + t('g.photosTitle') + '</h1><p class="guide-lead">' + t('g.photosLead', { n: count, total: Object.keys(guide).length }) + '</p>' +
@@ -149,20 +146,26 @@ export function worthAsking(ctx, state) {
   return list
 }
 
+// Before finishing: photos still waiting for a person (pending or rejected), and photos nothing checked. One line each, to the Photos page.
+function photoLines(ctx) {
+  const decide = ctx.photoDecisions?.() || 0, unchecked = ctx.photosUnchecked?.() || 0
+  const line = text => '<p class="guide-photo-line">' + ctx.icon('images') + '<a href="#photos">' + text + '</a></p>'
+  return (decide ? line(t('g.photosDecide', { n: decide })) : '') + (unchecked ? line(t('g.photosUnchecked', { n: unchecked })) : '')
+}
+
 function review(ctx, state) {
   const { icon, escape } = ctx
   const result = ctx.result()
-  const items = result.items.filter(item => item.type !== 'Signature')
-  const filled = items.filter(item => item.status === 'filled').length
-  // Counted like everywhere else: a question asked in two blocks is one decision.
+  // Counted like everywhere else (home.mjs counts): fields, as the Checklist lists them.
+  const { filled, open } = counts(result)
   const need = toCheckItems(result)
-  const open = new Set(items.filter(item => item.status === 'missing').map(item => item.title)).size
   const ask = worthAsking(ctx, state)
   const stat = (value, label, tone) => '<div class="guide-stat ' + tone + '"><b>' + value + '</b><small>' + label + '</small></div>'
   return '<h1>' + t('g.reviewTitle') + '</h1><p class="guide-lead">' + (need.length ? t('g.needCheck', { n: need.length }) : open ? t('g.noConflicts') : t('g.allAnswered')) + '</p>' +
     '<div class="guide-stats">' + stat(filled, t('g.answered'), 'good') + stat(need.length, t('g.toCheck'), need.length ? 'warn' : '') + stat(open, t('g.stillOpen'), '') + '</div>' +
     (ask.length ? '<h2>' + t('g.worth') + '</h2><ul class="guide-list guide-ask">' + ask.slice(0, 5).map(([glyph, text, tone]) => '<li class="' + tone + '">' + icon(glyph) + '<span>' + escape(text) + '</span></li>').join('') +
       (ask.length > 5 ? '<li class="more"><a href="#checklist">' + t('g.more', { n: ask.length - 5 }) + '</a></li>' : '') + '</ul>' : '') +
+    photoLines(ctx) +
     '<div class="guide-end">' + (need.length ? ctx.action('guide-review', need.length === 1 ? t('g.checkOne') : t('g.checkN', { n: need.length }), 'list-checks', 'primary big') : '') +
     ctx.action('guide-finish', t('g.finish'), 'check', (need.length ? 'outline' : 'primary') + ' big') + '</div>'
 }

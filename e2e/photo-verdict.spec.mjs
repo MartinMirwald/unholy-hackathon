@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { startVisit } from './helpers.mjs'
+import { guide } from '../public/visit.mjs'
 
 // The verdict on every photo in the guided visit, offline: our hand labels (matched by file name) say what
 // a challenge photo shows, the browser's image measures add dark, blur and tilt. A person decides on every
@@ -147,4 +148,156 @@ test('"Take again" replaces the refused photo', async ({ page }) => {
   await page.goto('/#photos')
   await expect(page.getByRole('region', { name: 'Rejected photos' })).toHaveCount(0)
   await expect(page.locator('.photo-grid .verdict')).toHaveCount(1)
+})
+
+// A challenge photo under another file name: offline, nothing can check what it shows.
+const renamed = (index, name) => ({ name, mimeType: 'image/jpeg', buffer: images.readFile(entries[index]) })
+// A plain grey photo: no detail at all, so the image measures call it blurred. No label, no slot.
+async function blank(page) {
+  const data = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 300 })
+    const context = canvas.getContext('2d'); context.fillStyle = '#888'; context.fillRect(0, 0, 400, 300)
+    return canvas.toDataURL('image/jpeg', .9)
+  })
+  return { name: 'blank.jpeg', mimeType: 'image/jpeg', buffer: Buffer.from(data.split(',')[1], 'base64') }
+}
+
+test('"Take again" on a wrong-subject photo keeps it, so it can still be moved where it belongs', async ({ page }) => {
+  await photoStep(page, 'Wrong then right')
+  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), photoFile(15))
+  await expect(card(page)).toContainText('Wrong subject')
+  await take(page, card(page).getByRole('button', { name: 'Take again' }), photoFile(11))
+  await expect(card(page)).toContainText('Accepted')
+  await expect(row(page, 'Electricity meter')).toHaveClass(/done/)
+  await page.goto('/#photos')
+  const rejected = page.getByRole('region', { name: 'Rejected photos' })
+  await expect(rejected.locator('h2')).toHaveText('Rejected (1)')
+  await expect(rejected).toContainText('This looks like a roof')
+  await expect(rejected.getByRole('button', { name: 'Move to Roof overview' })).toBeVisible()
+})
+
+test('"Use anyway" needs a slot: a refused photo with none offers the slot choice instead', async ({ page }) => {
+  await photoStep(page, 'No slot')
+  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Take photo' }), await blank(page))
+  await expect(card(page)).toContainText('Needs a new photo')
+  await expect(card(page)).toContainText('No slot yet')
+  await expect(card(page).getByRole('button', { name: 'Use anyway' })).toHaveCount(0)
+  await card(page).getByLabel('Use it for').selectOption({ label: 'Roof overview' })
+  await card(page).getByRole('button', { name: 'Use', exact: true }).click()
+  await expect(card(page)).toContainText('Used anyway')
+  await expect(card(page)).toContainText('In: Roof overview')
+  await expect(row(page, 'Roof overview')).toHaveClass(/done/)
+})
+
+test('reassigning an accepted photo in the photo dialog moves it everywhere: card, guide row and slot board', async ({ page }) => {
+  await photoStep(page, 'Reassign')
+  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Take photo' }), photoFile(19))
+  await expect(card(page)).toContainText('In: Meter cabinet')
+  await card(page).locator('.verdict-thumb').click()
+  const form = page.locator('#photo-form')
+  const roof = await form.locator('select[name=slot] option', { hasText: guide.roof.field }).first().getAttribute('value')
+  await form.locator('select[name=slot]').selectOption(roof)
+  await form.locator('input[name=confirmed]').check()
+  await form.getByRole('button', { name: 'Confirm and assign' }).click()
+  await expect(card(page)).toContainText('Placed by you')
+  await expect(card(page)).toContainText('In: Roof overview')
+  await expect(row(page, 'Roof overview')).toHaveClass(/done/)
+  await expect(row(page, 'Meter cabinet')).not.toHaveClass(/done/)
+  await page.goto('/#photos')
+  await expect(page.locator('.slot').filter({ hasText: guide.roof.field })).toHaveClass(/filled/)
+  await expect(page.locator('.slot').filter({ hasText: guide.cabinet.field })).not.toHaveClass(/filled/)
+})
+
+test('offline, a renamed photo is not checked: it waits for a person in the guide, the review and the handover', async ({ page }) => {
+  await photoStep(page, 'Unchecked')
+  await take(page, page.getByRole('button', { name: 'Take photo: Roof tile' }), renamed(0, 'IMG_1234.jpeg'))
+  await expect(card(page)).toContainText('Added, not checked')
+  await expect(row(page, 'Roof tile')).toHaveClass(/warn/)
+  await expect(row(page, 'Roof tile')).toContainText('Added, not checked')
+  await expect(page.locator('.guide-lead')).toContainText('0 of 6 needed photos done')
+  // The latest photo's card survives a reload.
+  await page.reload()
+  await expect(card(page)).toContainText('Added, not checked')
+  // Review: one line, to the Photos page.
+  await page.getByRole('button', { name: 'Continue to review' }).click()
+  await expect(page.locator('.guide-photo-line a')).toHaveText('1 photo is not checked')
+  await expect(page.locator('.guide-photo-line a')).toHaveAttribute('href', '#photos')
+  await page.goto('/#handover')
+  await expect(page.locator('.unchecked-photos')).toContainText('IMG_1234.jpeg')
+  await expect(page.locator('.unchecked-photos')).toContainText('not checked')
+  // One tap confirms it.
+  await page.goto('/#guide/2')
+  await card(page).getByRole('button', { name: 'Yes, it shows this' }).click()
+  await expect(card(page)).toContainText('Accepted')
+  await expect(row(page, 'Roof tile')).toHaveClass(/done/)
+  await page.goto('/#handover')
+  await expect(page.locator('.unchecked-photos')).toHaveCount(0)
+})
+
+test('Review: photos that still need a decision get one line to the Photos page', async ({ page }) => {
+  await photoStep(page, 'Decide')
+  await take(page, page.getByRole('button', { name: 'Take photo: Electricity meter' }), photoFile(15))
+  await take(page, page.locator('.guide-free').getByRole('button', { name: 'Choose from gallery' }), photoFile(36))
+  await expect(card(page)).toContainText('Please confirm')
+  await expect(card(page).locator('.verdict-msg')).not.toContainText('Which photo is it?')
+  await page.getByRole('button', { name: 'Continue to review' }).click()
+  await expect(page.locator('.guide-photo-line a')).toHaveText('2 photos need your decision')
+  await page.locator('.guide-photo-line a').click()
+  await expect(page.getByRole('region', { name: 'Rejected photos' })).toBeVisible()
+})
+
+test('German: the override reason, the slot names and the move list are German', async ({ page }) => {
+  await photoStep(page, 'Deutsch')
+  await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
+  await take(page, page.locator('.guide-photo [data-role="meter"]'), await tilted(page, 11))
+  await expect(card(page).locator('.verdict-msg')).toHaveText('Das ist der Stromzähler, gut, aber es ist schief aufgenommen. Bitte noch einmal fotografieren.')
+  await card(page).locator('[data-action="photo-use-anyway"]').click()
+  await expect(card(page).locator('.verdict-msg')).toHaveText('Von Ihnen bestätigt trotz: es ist schief aufgenommen.')
+  await take(page, page.locator('.guide-photo [data-role="cabinet"]'), photoFile(15))
+  await expect(card(page).locator('.verdict-msg')).toHaveText('Das ist vermutlich ein Dach, nicht der Zählerschrank (Sicherheit 90 %). Es passt zu „Dachübersicht“.')
+  // The move list: guide subjects by their short name, other slots by their German checklist title.
+  const options = await card(page).locator('select[name=slot] option').allTextContents()
+  expect(options).toContain('Dachübersicht')
+  expect(options).toContain('Stellfläche für das Gerüst')
+  expect(options.filter(text => /[A-Z][a-z]+ [a-z]+ /.test(text) && /\b(the|of|and)\b/.test(text))).toEqual([])
+  // The handover in German: the slot is named in German, the override reason too.
+  await page.goto('/#handover')
+  await page.locator('.segmented').getByRole('button', { name: 'Deutsch' }).click()
+  await expect(page.locator('.rejected-photos')).toContainText('Für: Zählerschrank. Das ist vermutlich ein Dach')
+  await expect(page.locator('.rejected-photos')).toContainText('Von Ihnen bestätigt trotz: es ist schief aufgenommen.')
+})
+
+test('tilt: every straight-on challenge photo reads upright, and turned by 8, 12 or 20 degrees reads tilted', async ({ page }) => {
+  await offline(page)
+  await page.goto('/')
+  // Cabinets, connection boxes and meters with a hand label (the dark connection box, 45, reads as dark first).
+  const straight = [2, 5, 11, 16, 18, 19, 20, 22, 29, 30, 34, 35, 42, 44]
+  const found = await page.evaluate(async list => {
+    const { imageMeasures, measuredIssues, measureSide } = await import('/photo-review.mjs')
+    const out = {}
+    for (const index of list) {
+      const image = new Image(); image.src = '/photo/' + index; await image.decode()
+      out[index] = {}
+      for (const degrees of [0, 8, -8, 12, -12, 20, -20]) {
+        // The photo turned, zoomed so no blank corner shows, as a phone held at an angle would take it.
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height })
+        const context = canvas.getContext('2d')
+        const r = degrees * Math.PI / 180, zoom = Math.abs(Math.cos(r)) + Math.max(image.width / image.height, image.height / image.width) * Math.abs(Math.sin(r))
+        context.translate(image.width / 2, image.height / 2); context.rotate(r); context.scale(zoom, zoom); context.drawImage(image, -image.width / 2, -image.height / 2)
+        // The same small grey copy as the app reads (app.mjs photoData).
+        const shrink = Math.min(1, measureSide / Math.max(image.width, image.height))
+        const width = Math.round(image.width * shrink), height = Math.round(image.height * shrink)
+        const small = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d', { willReadFrequently: true })
+        small.drawImage(canvas, 0, 0, width, height)
+        const pixels = small.getImageData(0, 0, width, height).data
+        const measures = imageMeasures(Array.from({ length: width * height }, (_, i) => .2126 * pixels[i * 4] + .7152 * pixels[i * 4 + 1] + .0722 * pixels[i * 4 + 2]), width, height)
+        out[index][degrees] = measuredIssues(measures).join()
+      }
+    }
+    return out
+  }, straight)
+  for (const index of straight) {
+    expect(found[index][0], 'photo ' + index + ' as taken').toBe('')
+    for (const degrees of [8, -8, 12, -12, 20, -20]) expect(found[index][degrees], 'photo ' + index + ' turned ' + degrees).toBe('tilted')
+  }
 })

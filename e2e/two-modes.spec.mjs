@@ -22,15 +22,12 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await expect(page.getByRole('button', { name: /Record now/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Upload a recording/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Upload a transcript/ })).toBeVisible()
-  // The spoken language is kept on the visit (English by default).
-  await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Deutsch' }).click()
-  await expect(page.getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true')
-  // One language for the app: the conversation language and the whole screen switch together.
-  await expect(page.getByText('Sprache des Gesprächs')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'DE', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'English' }).click()
-  await expect(page.getByText('Language of the conversation')).toBeVisible()
+  // One language switch on the screen: the top bar's EN | DE sets the app and the conversation together.
+  await expect(page.getByRole('button', { name: 'Deutsch', exact: true })).toHaveCount(0)
+  await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Jetzt aufnehmen/ })).toBeVisible()
+  await page.locator('.lang-switch').getByRole('button', { name: 'EN', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Record now/ })).toBeVisible()
   // The experimental voice panel and its wording are not part of the guided visit.
   await expect(page.getByText(/next pause|WebRTC/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Skip for now' }).click()
@@ -69,7 +66,7 @@ test('an unfinished visit opens as a record with one way to continue', async ({ 
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: /Let’s start/ }).click()
   // A German conversation makes a German record: its tabs follow.
-  await page.getByRole('button', { name: 'Deutsch' }).click()
+  await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
   await page.goto('/#customers')
   await expect(page.getByRole('button', { name: /New site visit/ })).toHaveCount(0)
   await page.locator('table.records tr', { hasText: 'Bauer' }).click()

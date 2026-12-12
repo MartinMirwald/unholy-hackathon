@@ -44,7 +44,7 @@ test('the switch is on every screen and German leaves no English chrome', async 
   await expect(page.getByRole('heading', { name: 'Checkliste', exact: true })).toBeVisible()
   await expect(page.locator('.check-item summary b', { hasText: 'Gewünschte Anlagengröße in kWp' })).toBeVisible()
   await expect(page.locator('.check-item summary b', { hasText: 'Wie wird das Warmwasser bereitet?' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Fehlt/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Noch offen/ })).toBeVisible()
   expect(await leaks(page)).toEqual([])
   // A correction offers German options and files the canonical English value.
   const water = page.locator('details.check-item', { hasText: 'Wie wird das Warmwasser bereitet?' }).first()
@@ -88,7 +88,7 @@ test('switching mid-visit keeps the visit; the homeowner check-in follows the sa
   await expect(page.locator('.guide-dots [aria-current="step"]')).toContainText('Fotos')
   await switchTo(page, 'EN')
   await expect(page.locator('.guide-dots [aria-current="step"]')).toContainText('Photos')
-  // The homeowner's check-in: the top switch and its own buttons are one state.
+  // The homeowner's check-in: only the top switch, no second English/Deutsch pair on the intro.
   await page.goto('/#home')
   await signOut(page)
   await signIn(page, 'homeowner')
@@ -96,8 +96,8 @@ test('switching mid-visit keeps the visit; the homeowner check-in follows the sa
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await switchTo(page, 'DE')
   await expect(page.getByRole('heading', { name: 'So funktioniert es' })).toBeVisible()
-  await expect(page.locator('.customer-lang').getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true')
-  await page.locator('.customer-lang').getByRole('button', { name: 'English' }).click()
-  await expect(page.locator('.lang-switch').getByRole('button', { name: 'EN', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.customer-lang')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(English|Deutsch)$/ })).toHaveCount(0)
+  await switchTo(page, 'EN')
   await expect(page.getByRole('heading', { name: 'Here is how it works' })).toBeVisible()
 })

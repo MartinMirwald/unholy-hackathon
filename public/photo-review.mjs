@@ -274,15 +274,25 @@ const slotSubjects = {
   'Wall penetration, inside': { the: message('the wall penetration inside', 'die Wanddurchführung innen'), a: message('an inside wall', 'eine Innenwand') },
   'Photos of the solar thermal system': { the: message('the solar thermal system', 'die Solarthermieanlage'), a: message('solar thermal collectors', 'Solarthermie-Kollektoren') },
 }
+// What a photo shows when only English words for it are known (a free model answer, a label note): German never repeats the English.
+const otherSubject = message('another subject', 'ein anderes Motiv')
+// The two label notes that name no guide subject and no known slot, in German.
+const noteSubjects = { 'garage with wallbox and car': 'eine Garage mit Wallbox und Auto', 'basement corridor': 'ein Kellerflur' }
 const cap = text => text.charAt(0).toUpperCase() + text.slice(1)
 const percent = value => Math.round(value * 100) + ' %'
 const joinWords = (list, and) => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' ' + and + ' ' + list[list.length - 1]
 
-/** How a slot is named: { the, title } in both languages. slot = { title, role }. */
+/** How a slot is named: { the, title } in both languages. slot = { title, role, titleDe? } (titleDe: the checklist's German title). */
 export function slotName(slot) {
   if (!slot) return null
   const known = subjectNames[slot.role] || slotSubjects[slot.title]
-  return { the: known?.the || message('the photo “' + slot.title + '”', 'das Foto „' + slot.title + '“'), title: subjectNames[slot.role]?.title || message(slot.title, slot.title) }
+  const de = slot.titleDe || slot.title
+  return { the: known?.the || message('the photo “' + slot.title + '”', 'das Foto „' + de + '“'), title: subjectNames[slot.role]?.title || message(slot.title, de) }
+}
+
+/** An accepted photo that nothing checked and no person confirmed: it shows in its slot, but a person still has to look. */
+export function uncheckedPhoto(image) {
+  return Boolean(image?.verdict && image.status === 'accepted' && !image.verdict.checked && !image.confirmedSlots?.length && !image.movedBy && !image.override)
 }
 
 /** The issue codes as words, joined: "it is tilted and part of it is cut off". */
@@ -307,9 +317,11 @@ export function photoVerdict(observation = {}, target = null, slots = []) {
   const obs = { role: '', slotTitles: [], issues: [], confidence: 0, read: [], ...observation }
   const known = Boolean(obs.role || obs.slotTitles.length || obs.subject)
   const confidence = known ? clamp(obs.confidence) : 0
-  // The subject in words. A string from the model is used in both languages.
-  const said = typeof obs.subject === 'string' ? message(obs.subject, obs.subject) : obs.subject
-  const subject = said?.en ? said : subjectNames[obs.role]?.a || slotSubjects[obs.slotTitles[0]]?.a || null
+  // The subject in words. English words alone (a model's answer, a label note) are not shown in German:
+  // there the subject is named from its role or slot when one is known, else "ein anderes Motiv".
+  const named = subjectNames[obs.role]?.a || slotSubjects[obs.slotTitles[0]]?.a || null
+  const said = typeof obs.subject === 'string' ? { en: obs.subject } : obs.subject
+  const subject = said?.en ? message(said.en, said.de && said.de !== said.en ? said.de : (named || otherSubject).de) : named
   const home = slots.find(slot => fits(obs, slot)) || null
   const slot = target || home
   // The strict role check wins; the model's own yes/no on the requested slot counts when no role fits.
@@ -347,7 +359,8 @@ export function photoVerdict(observation = {}, target = null, slots = []) {
     return result('retake', lead + wrong.en + '. Please take it again.', leadDe + wrong.de + '. Bitte noch einmal fotografieren.')
   }
   if (!slot) {
-    if (!known) return result('confirm', 'Not sure what this photo shows. Which photo is it?', 'Unklar, was dieses Foto zeigt. Welches Foto ist es?')
+    // The form under the message asks "Which photo is it?"; the message does not ask it again.
+    if (!known) return result('confirm', 'Not sure what this photo shows.', 'Unklar, was dieses Foto zeigt.')
     return result('confirm', cap(subject?.en || 'this photo') + ': no needed photo matches it ' + sure + '. Choose where it belongs or delete it.',
       cap(subject?.de || 'dieses Foto') + ': kein benötigtes Foto passt dazu ' + sicher + '. Wählen Sie das passende Feld oder löschen Sie es.')
   }
@@ -374,7 +387,7 @@ export function issueCodesFromText(list = []) {
 export function labelObservation(label) {
   if (!label) return null
   const note = String(label.note || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/:.*$/, '').trim()
-  const subject = subjectNames[label.role]?.a || slotSubjects[label.slots?.[0]]?.a || (note ? message('a ' + note.replace(/^(a|an|the) /i, ''), note) : null)
+  const subject = subjectNames[label.role]?.a || slotSubjects[label.slots?.[0]]?.a || (note ? { en: 'a ' + note.replace(/^(a|an|the) /i, ''), de: noteSubjects[note] } : null)
   // Our labels were written by people who looked at the photo, so the subject is sure; the score says so.
   return { role: label.role || '', subject, slotTitles: label.slots || [], issues: issueCodesFromText(label.quality), confidence: .9,
     read: Object.values(label.facts || {}), source: 'labels' }
@@ -388,7 +401,9 @@ export function modelObservation(review = {}, described = null, first = null) {
   const role = Object.hasOwn(photoRequirements, seen) ? seen : ''
   const issues = [...(verdict.quality || []), ...(described?.issues || []), ...(first?.issues || [])].map(code => code === 'occluded' ? 'finger' : code)
   if (review.status === 'retake' && !issues.length) issues.push('incomplete')
-  return { role, subject: verdict.subject || review.findings?.caption || null, slotTitles: review.slotTitles || [],
+  // The reading step names the subject in both languages (subject, subject_de); older answers only in English.
+  const words = verdict.subject || review.findings?.caption || null
+  return { role, subject: words && verdict.subject_de ? { en: words, de: verdict.subject_de } : words, slotTitles: review.slotTitles || [],
     issues, confidence: clamp(verdict.confidence ?? review.findings?.confidence ?? (role ? .8 : 0)), matchesTarget: verdict.subjectMatchesSlot ?? null, verified: review.status === 'accepted',
     read: Object.values(review.findings?.facts || {}), source: 'model' }
 }
@@ -402,46 +417,50 @@ export function verdictStatus(verdict) {
 // They work on any photo without a model, but they only measure pixels: they cannot tell whether a label
 // is readable or whether the subject is complete. Tilt is a guess from the dominant straight edges, so it
 // is only applied to subjects that are photographed straight on (cabinet, connection box, meter).
-export const measureLimits = { dark: 35, detail: 16, tiltMin: 6, tiltMax: 35 }
+// Tuned on the straight-on challenge photos (6 cabinets, 3 connection boxes, 4 meters), each also rotated by
+// 8, 12 and 20 degrees: the originals read within 2.2 degrees of upright, every rotation of 8 or more reads 5.5 or more.
+export const measureLimits = { dark: 35, detail: 16, tiltMin: 4, tiltMax: 35, straight: .35 }
+/** The longest side of the grey copy the measures read. Bigger photos are shrunk first, so a panorama costs no more. */
+export const measureSide = 256
 
-/** gray: luminance values 0..255, row by row, width × height. Returns { mean, detail, tilt, tiltShare }. */
+/** gray: luminance values 0..255, row by row, width × height.
+ *  Returns { mean, detail, tilt, straight }: tilt in degrees off upright (-45..45), straight 0..1 (how much the strong edges agree on one direction). */
 export function imageMeasures(gray, width, height) {
   const n = width * height
   let sum = 0
   for (let i = 0; i < n; i++) sum += gray[i]
   const mean = n ? sum / n : 0
   let edges = 0
-  const hist = new Float64Array(90)
-  const magnitudes = []
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const i = y * width + x
     edges += (4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width]) ** 2
-    const gx = gray[i - width + 1] + 2 * gray[i + 1] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - 1] - gray[i + width - 1]
-    const gy = gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - width] - gray[i - width + 1]
-    magnitudes.push([Math.hypot(gx, gy), gx, gy])
+  }
+  // A light blur first: on a small copy a thin line at a few degrees is a staircase, and the edge filter reads its steps as upright.
+  const soft = Float64Array.from(gray)
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x
+    soft[i] = (gray[i - width - 1] + 2 * gray[i - width] + gray[i - width + 1] + 2 * gray[i - 1] + 4 * gray[i] + 2 * gray[i + 1] + gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1]) / 16
+  }
+  const magnitudes = []
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x
+    const gx = soft[i - width + 1] + 2 * soft[i + 1] + soft[i + width + 1] - soft[i - width - 1] - 2 * soft[i - 1] - soft[i + width - 1]
+    const gy = soft[i + width - 1] + 2 * soft[i + width] + soft[i + width + 1] - soft[i - width - 1] - 2 * soft[i - width] - soft[i - width + 1]
+    magnitudes.push([Math.hypot(gx, gy), Math.atan2(gy, gx)])
   }
   // Only the strongest fifth of the edges vote: straight cabinet sides, label borders, door frames.
+  // Upright and level edges are the same direction here (angles count modulo 90 degrees), so the vote is a mean of 4 × angle.
   const sorted = magnitudes.map(item => item[0]).sort((a, b) => a - b)
   const floor = Math.max(40, sorted[Math.floor(sorted.length * .8)] || 0)
-  let total = 0
-  for (const [magnitude, gx, gy] of magnitudes) {
+  let c = 0, s = 0, total = 0
+  for (const [magnitude, angle] of magnitudes) {
     if (magnitude < floor) continue
-    const degrees = Math.atan2(gy, gx) * 180 / Math.PI
-    const folded = ((Math.round(degrees) % 90) + 135) % 90 // 0..89, 45 = upright
-    hist[folded] += magnitude
+    c += magnitude * Math.cos(4 * angle)
+    s += magnitude * Math.sin(4 * angle)
     total += magnitude
   }
-  const smooth = Array.from(hist, (_, k) => [-2, -1, 0, 1, 2].reduce((acc, d) => acc + hist[(k + d + 90) % 90], 0))
-  let peak = 0
-  for (let k = 1; k < 90; k++) if (smooth[k] > smooth[peak]) peak = k
-  const tilt = peak - 45 // -45..44 degrees off upright
-  const upright = smooth[45]
-  return {
-    mean, detail: n ? edges / n : 0, tilt,
-    // How much more the tilted direction dominates than upright edges (1 = equal).
-    tiltShare: upright > 0 ? smooth[peak] / upright : (smooth[peak] > 0 ? 99 : 0),
-    edgeMass: total,
-  }
+  const tilt = total ? Math.round(Math.atan2(s, c) / 4 * 1800 / Math.PI) / 10 : 0
+  return { mean, detail: n ? edges / n : 0, tilt, straight: total ? Math.hypot(c, s) / total : 0 }
 }
 
 /** The quality codes the offline measures can support. Tilt counts only for straight-on subjects. */
@@ -450,7 +469,7 @@ export function measuredIssues(measures) {
   if (measures.mean < measureLimits.dark) return ['dark']
   if (measures.detail < measureLimits.detail) return ['blur']
   const off = Math.abs(measures.tilt)
-  return off >= measureLimits.tiltMin && off <= measureLimits.tiltMax && measures.tiltShare >= 1.6 ? ['tilted'] : []
+  return off >= measureLimits.tiltMin && off <= measureLimits.tiltMax && measures.straight >= measureLimits.straight ? ['tilted'] : []
 }
 
 // Values a person confirmed (or typed) for this photo. Only these feed the checklist rules.

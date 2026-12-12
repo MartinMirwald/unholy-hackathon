@@ -308,7 +308,7 @@ async function transcriptFacts(segments, descriptors = activeFields, metadata) {
 // The verdict the reading step must give, in the same shape as photoVerdict() in photo-review.mjs.
 // subject is required: the model always says what the photo shows, in plain words.
 const photoVerdictSchema = schema({
-  subject: string, subjectMatchesSlot: { type: ['boolean', 'null'] },
+  subject: string, subject_de: string, subjectMatchesSlot: { type: ['boolean', 'null'] },
   quality: array(choice(photoIssueCodes)), confidence: number, action: choice(photoActions),
 })
 
@@ -332,6 +332,7 @@ function describePhoto(image, slots, metadata, requested = null) {
     'heating: the fuel or type of the main heat generator when identifiable. hot_water: storage_tank when a hot water cylinder is visible, instantaneous_heater for a small point-of-use or wall-hung instantaneous heater. wallbox: true when an EV charge point is visible.',
     'issues: blur, dark, glare, finger (a finger or object in front of the lens) or cropped, only when it hides what the photo is meant to show. caption: at most six words naming the subject. confidence: 0 to 1 for the whole reading.',
     'verdict.subject: always say what the photo actually shows, in at most six plain words with an article, such as "a front door", "a meter cabinet", "a roof seen from the street". Never leave it empty and never name the requested slot unless that is what is visible.',
+    'verdict.subject_de: the same subject in German, at most six plain words with an article, such as "eine Haustür", "ein Zählerschrank", "ein Dach von der Straße aus".',
     'verdict.subjectMatchesSlot: true when the subject is what the requested slot in the user message asks for, false when it is something else, null when no slot was requested.',
     'verdict.quality: problems that hide what the slot needs: tilted (a box, meter or label shot clearly at an angle, not straight on), cropped (part of the subject cut off), blur, dark, glare, finger, unreadable (a label, display or number the slot needs cannot be read), incomplete (a required detail is outside the photo). Empty when the photo is usable.',
     'verdict.confidence: 0 to 1, how sure you are about the subject. verdict.action: accept (right subject, usable photo), retake (right subject, poor photo), wrong (another subject than requested), confirm (you are unsure what it shows or no slot was requested and none fits).',

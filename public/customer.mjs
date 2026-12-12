@@ -45,7 +45,7 @@ const UI = {
     sideQuestion: 'Good question. Your consultant will answer that at the visit. ',
     confirm: label => 'Just to check: ' + label + '. Is that right?', which: list => 'Just to check, is that ' + list + '? Tap the one that fits.', corrected: 'Okay, thank you for correcting me. ',
     thanks: 'Thanks. ', noted: 'Thanks, noted. ', photoHint: 'Tap “Take photo” below, or “Skip” if you cannot take it right now.',
-    photoFail: 'That file could not be opened. Please try again with the camera.', photoRetake: problem => 'Thank you. One thing: ' + problem + '. Could you take it once more? If it is not possible, tap “Skip”.',
+    photoFail: 'That file could not be opened. Please try again with the camera.', photoRetake: problem => 'Thank you. One thing: ' + problem.charAt(0).toLowerCase() + problem.slice(1) + '. Could you take it once more? If it is not possible, tap “Skip”.',
     photoGood: 'Perfect, thank you. ', skipped: 'No problem, your consultant will take care of it. ',
     leaveOpen: 'Let’s leave that one open, your consultant will check it on site. ',
   },
@@ -74,19 +74,23 @@ const UI = {
     sideQuestion: 'Gute Frage. Das beantwortet Ihnen Ihr Berater beim Termin. ',
     confirm: label => 'Nur zur Sicherheit: ' + label + '. Stimmt das?', which: list => 'Nur zur Sicherheit: Meinen Sie ' + list + '? Tippen Sie auf das Passende.', corrected: 'Gut, danke für die Korrektur. ',
     thanks: 'Danke. ', noted: 'Danke, notiert. ', photoHint: 'Tippen Sie unten auf „Foto aufnehmen“ oder auf „Überspringen“, wenn es gerade nicht geht.',
-    photoFail: 'Die Datei ließ sich nicht öffnen. Bitte versuchen Sie es noch einmal mit der Kamera.', photoRetake: problem => 'Danke. Eine Sache: ' + problem + '. Können Sie es noch einmal aufnehmen? Wenn das nicht geht, tippen Sie auf „Überspringen“.',
+    photoFail: 'Die Datei ließ sich nicht öffnen. Bitte versuchen Sie es noch einmal mit der Kamera.', photoRetake: problem => 'Danke. Eine Sache: ' + problem.charAt(0).toLowerCase() + problem.slice(1) + '. Können Sie es noch einmal aufnehmen? Wenn das nicht geht, tippen Sie auf „Überspringen“.',
     photoGood: 'Super, danke. ', skipped: 'Kein Problem, darum kümmert sich Ihr Berater. ',
     leaveOpen: 'Das lassen wir offen, Ihr Berater prüft es vor Ort. ',
   },
 }
 const words = lang => UI[language(lang)]
 UI.en.interrupted = 'Interrupted'; UI.de.interrupted = 'Unterbrochen'
+UI.en.viewSent = 'View what you sent'; UI.de.viewSent = 'Ansehen, was Sie gesendet haben'
+UI.en.langLocked = 'End the call to change the language'; UI.de.langLocked = 'Legen Sie auf, um die Sprache zu wechseln'
 
 // ---- Word by word: the assistant's bubble grows one word at a time, at about the pace it is spoken. ----
 // Pure and clock-injectable, so tests/customer-reveal.test.mjs can drive it without a browser.
 const tokens = text => String(text ?? '').match(/\S+\s*/g) || []
 /** Speech pace of the live voice (about 2.8 words a second) with short breaths at commas and sentence ends. */
 export const SPEECH = { msPerWord: 330, pauseMs: 260 }
+/** The browser voice: without a word boundary for this long, the bubble stops waiting for the voice and catches up. */
+export const BOUNDARY_WATCHDOG_MS = 1500
 /** Typewriter pace for typed text: about 34 ms a word, faster for long text (at most ~1.4 s in all), instant with reduced motion. */
 export const typePace = (text, reduced = false) => reduced ? { instant: true } : { msPerWord: Math.max(12, Math.min(34, Math.round(1400 / Math.max(1, tokens(text).length)))), pauseMs: 0 }
 
@@ -189,10 +193,29 @@ function paint(message) {
 const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 const dots = '<span class="customer-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
 
+/**
+ * The live region lives outside #main, on <body>, so a render that replaces the page cannot swap it for an empty
+ * copy between clearing it and writing the message (with reduced motion or a fast tap that happens every time).
+ */
+function announcer() {
+  if (typeof document.querySelector !== 'function' || typeof document.createElement !== 'function' || !document.body) return null
+  let region = document.querySelector('#customer-announce')
+  if (region && region.parentElement !== document.body) { region.remove(); region = null }
+  if (!region) {
+    region = document.createElement('p')
+    region.id = 'customer-announce'; region.className = 'sr-only'
+    region.setAttribute('role', 'status'); region.setAttribute('aria-live', 'polite')
+    document.body.append(region)
+  }
+  return region
+}
+
 /** Screen readers hear each assistant message once, whole, when it is finished, never word by word. */
 function announce(text) {
-  const region = typeof document.querySelector === 'function' && document.querySelector('#customer-announce')
-  if (region && text) { region.textContent = ''; setTimeout(() => { region.textContent = text }, 60) }
+  if (!text || !announcer()) return
+  announcer().textContent = ''
+  // Looked up again when the timer fires: the node is the same persistent one, never a replaced copy.
+  setTimeout(() => { const region = announcer(); if (region) region.textContent = text }, 60)
 }
 
 function finishReveal(message) {
@@ -265,16 +288,24 @@ function speak(ctx, text, message = null) {
   const spoken = text.replace(/[“”„]/g, '')
   const voice = new SpeechSynthesisUtterance(spoken)
   voice.lang = state.customer.lang === 'de' ? 'de-DE' : 'en-US'
+  // Once the bubble follows the voice's word boundaries it waits for them; if they stop coming (the speech stalled
+  // or died without 'end'), it catches up on its own after BOUNDARY_WATCHDOG_MS.
+  let watchdog = null, over = false
+  const catchUp = () => { clearTimeout(watchdog); watchdog = null; const reveal = message && reveals.get(message); if (reveal) { reveal.queue.hurry(); pump() } }
   // The bubble follows the browser's voice word by word when the voice reports its word boundaries.
   voice.onboundary = event => {
     const reveal = message && reveals.get(message)
-    if (!reveal || (event.name && event.name !== 'word')) return
+    if (over || !reveal || (event.name && event.name !== 'word')) return
     reveal.queue.pace(1e9).reach(tokens(spoken.slice(0, event.charIndex)).length + 1); pump()
+    clearTimeout(watchdog); watchdog = setTimeout(catchUp, BOUNDARY_WATCHDOG_MS)
   }
-  // After the question is spoken the assistant listens, so it works like a call.
-  voice.onend = () => {
-    const reveal = message && reveals.get(message)
-    if (reveal) { reveal.queue.hurry(); pump() }
+  // After the question is spoken the assistant listens, so it works like a call. An error ends the speech too:
+  // the bubble is shown whole either way. Cancelled speech (a newer message, voice off) does not start listening.
+  voice.onend = voice.onerror = event => {
+    if (over) return
+    over = true
+    catchUp()
+    if (event?.type === 'error' && ['interrupted', 'canceled'].includes(event.error)) return
     if (state.customer.voice && !state.customer.pendingPhoto && !state.customer.finished) listen(ctx)
   }
   speechSynthesis.cancel(); speechSynthesis.speak(voice)
@@ -406,7 +437,13 @@ async function photo(ctx, file) {
   customer.thinking = false
   const image = verdict ? ctx.state().photos.find(item => item.id === verdict.photoId) || ctx.state().photos[0] : null
   const de = customer.lang === 'de'
-  const text = verdict ? ((de && verdict.message?.de) || verdict.message?.en || '') : ''
+  // Homeowner wording: no confidence figure and no internal slot name, only what is wrong with the picture.
+  const pick = value => (value && ((de && value.de) || value.en)) || ''
+  const issues = verdict ? (verdict.quality || []).map(pick).filter(Boolean).join(de ? ' und ' : ' and ') : ''
+  const seen = verdict ? pick(verdict.subjectText) : ''
+  const text = !verdict ? '' : verdict.action === 'wrong'
+    ? (de ? 'das Foto zeigt ' + (seen || 'etwas anderes') + ', gebraucht wird aber ein anderes Motiv' : 'the photo shows ' + (seen || 'something else') + ', but we need a different view')
+    : issues || (de ? 'das Foto ist schwer zu erkennen' : 'the photo is hard to read')
   customer.messages.push({ from: 'you', text: L.photoTaken, photo: image?.url })
   const live = call && customer.calling === 'live'
   const bad = verdict && (verdict.action === 'retake' || verdict.action === 'wrong')
@@ -414,10 +451,11 @@ async function photo(ctx, file) {
   else if (bad && !customer.retried) {
     // Not accepted: the photo is kept as rejected for the consultant, the slot stays open and the homeowner is asked once more.
     customer.retried = true
-    live ? tellCall('The photo arrived but is not usable: ' + (verdict.message?.en || '') + ' Ask them kindly to take it once more, or to say so if that is not possible.') : say(ctx, L.photoRetake(text.replace(/\.$/, '')))
+    live ? tellCall('The photo arrived but is not usable: ' + text + '. Ask them kindly to take it once more, or to say so if that is not possible.') : say(ctx, L.photoRetake(text.replace(/\.$/, '')))
   } else {
     const open = bad || verdict.action === 'confirm'
-    customer.retried = false; customer.answered.push(slot)
+    customer.retried = false
+    if (open) customer.skipped.push(slot); else customer.answered.push(slot)
     const next = advance(ctx)
     live ? tellCall((open ? 'The photo is saved for the consultant to check. ' : 'The photo arrived and is fine. ') + (next ? 'Continue with the next item: ' + JSON.stringify(brief(next)) : 'Nothing is open any more: thank them, tell them to tap the send button on the screen, and call finish.')) : say(ctx, (open ? (de ? 'Danke, das Foto prüft später der Berater. ' : 'Thanks, the consultant will check this photo later. ') : L.photoGood) + ask(next, customer.lang))
   }
@@ -439,10 +477,28 @@ function tellCall(text) {
 }
 
 // Ended on purpose (hang up, pause, send, finish). Any other close is a dropped call that can be reconnected.
-function endCall() {
+// quiet: the homeowner is leaving the chat, so nothing is said after the call.
+function endCall({ quiet = false } = {}) {
   if (!call) return
   call.ended = true
+  call.quiet = quiet
   call.voice.close()
+}
+
+/**
+ * After a call the chips and the input belong to the open question, which the call may have moved on to without the
+ * last bubble asking it. The question is shown (and saved) once, unless the last assistant bubble already asks it.
+ */
+function askAgainAfterCall(ctx) {
+  const state = ctx.state()
+  const customer = state.customer
+  if (!customer || customer.finished) return
+  const item = agenda(ctx.result(), customer.lang).find(entry => entry.id === customer.focus)
+  if (!item) return
+  const question = ask(item, customer.lang)
+  const last = [...customer.messages].reverse().find(message => message.from === 'copilot')
+  if (last && String(last.text).trim().endsWith(question.trim())) return
+  say(ctx, question)
 }
 
 async function startCall(ctx) {
@@ -468,9 +524,11 @@ async function startCall(ctx) {
     extra: { mode: 'customer', customer: state.name, resumed, agenda: list.map(item => ({ id: item.id, title: item.title })) },
     onEvent: event => callEvent(ctx, event),
     onClose: () => {
-      const ended = call?.ended
+      const ended = call?.ended, quiet = call?.quiet
       for (const waiter of call?.waiting || []) clearTimeout(waiter.timer)
-      if (call?.turn) settleTurn(ctx, call.turn, true)
+      // A sentence whose audio was still playing was not heard to the end: it keeps only the words shown so far,
+      // like a barge-in. A sentence whose audio had finished (or never started) is shown whole.
+      if (call?.turn) call.turn.audio === 'playing' ? interruptTurn(ctx, call.turn) : settleTurn(ctx, call.turn, true)
       for (const track of stream.getTracks()) track.stop()
       call = null
       const current = ctx.state().customer
@@ -478,6 +536,7 @@ async function startCall(ctx) {
         current.calling = null; current.heardLine = ''
         // A call that ends without the homeowner hanging up can be picked up again; nothing is lost.
         if (!ended && !current.finished && !current.callDone) { current.dropped = true; ctx.notify(words(current.lang).droppedTyping) }
+        if (!quiet) askAgainAfterCall(ctx)
       }
       ctx.save(); ctx.render()
     },
@@ -769,7 +828,7 @@ export function customerPage(ctx) {
   const phase = customer.finished || !focus ? 2 : focus.kind === 'photo' ? 1 : 0
   const stepper = '<ol class="customer-steps" aria-label="' + L.progress + '">' + L.stepNames.map((name, index) => '<li class="' + (index < phase ? 'done' : index === phase ? 'now' : '') + '"' + (index === phase ? ' aria-current="step"' : '') + '><i></i>' + name + '</li>').join('') + '</ol>'
   const shown = value => value.map(text => escape(text)).join(', ')
-  const reviewList = '<details class="customer-review"><summary>' + L.review + '</summary><ul>' + list.map(item => {
+  const reviewList = '<details class="customer-review' + (customer.finished ? ' customer-sent-review' : '') + '"><summary>' + (customer.finished ? L.viewSent : L.review) + '</summary><ul>' + list.map(item => {
     const fact = state.extracted.facts.find(entry => entry.id === item.id)
     const value = item.kind === 'photo' ? (customer.answered.includes(item.id) ? L.photoAdded : L.open) : fact ? shown(item.options.length ? fact.values.map(value => labelFor(item, value)) : fact.values) : L.open
     return '<li><span>' + escape(item.kind === 'photo' ? item.words.split(/[,.]/)[0] : item.ask) + '</span><b>' + value + '</b></li>'
@@ -777,7 +836,8 @@ export function customerPage(ctx) {
   const dropped = customer.dropped && !customer.calling && ctx.realtime() ? '<div class="customer-dropped" role="status">' + icon('wifi-off') + '<span>' + L.dropped + '</span><button type="button" class="btn primary" data-action="customer-call">' + icon('phone') + L.reconnect + '</button></div>' : ''
   const heardLine = customer.calling === 'live' ? '<p class="customer-heard" aria-live="polite"' + (customer.heardLine ? '' : ' hidden') + '><span>' + L.heard + ': </span><q class="customer-heard-text">' + escape(customer.heardLine || '') + '</q><small>' + L.notRight + '</small></p>' : ''
   const controls = customer.finished
-    ? '<div class="customer-done">' + icon('circle-check') + '<div><b>' + L.sentTitle + '</b><p>' + L.sentText(customer.skipped.length) + '</p></div></div>'
+    // Read-only: the same list as before sending, now under "View what you sent". Nothing in it can be changed.
+    ? '<div class="customer-done">' + icon('circle-check') + '<div><b>' + L.sentTitle + '</b><p>' + L.sentText(customer.skipped.length) + '</p></div></div>' + reviewList
     : !focus ? reviewList + ctx.action('customer-finish', L.sendInstaller, 'send', 'primary customer-send')
       : customer.calling && !customer.pendingPhoto ? heardLine + '<div class="customer-live">' + icon('audio-lines') + '<span>' + (customer.calling === 'live' ? L.onCall : L.connecting) + '</span></div>'
       : focus.kind === 'photo'
@@ -791,9 +851,8 @@ export function customerPage(ctx) {
         : '<button type="button" class="btn outline customer-voice ' + (customer.voice ? 'on' : '') + '" data-action="customer-voice">' + icon(customer.voice ? 'volume-2' : 'volume-x') + (customer.voice ? L.voiceOn : L.voiceOff) + '</button>') + '</header>' +
     stepper +
     '<div class="customer-progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + list.length + '" aria-valuenow="' + done + '"><i style="width:' + Math.round(100 * done / Math.max(1, list.length)) + '%"></i></div><small class="customer-count">' + L.count(done, list.length) + '</small>' +
-    // The chat is not a live region: it would read every new word. #customer-announce reads each finished message once.
+    // The chat is not a live region: it would read every new word. #customer-announce (on <body>, see announcer) reads each finished message once.
     '<div class="customer-chat" id="customer-chat" aria-live="off">' + customer.messages.map(bubble).join('') + (customer.thinking ? '<div class="bubble them typing waiting"><p>' + dots + '</p></div>' : '') + '</div>' +
-    '<p class="sr-only" id="customer-announce" role="status" aria-live="polite"></p>' +
     '<div class="customer-controls">' + controls + '</div></section>'
 }
 
@@ -802,6 +861,15 @@ export function customerShown() {
   const chat = document.querySelector('#customer-chat')
   if (chat) chat.scrollTop = chat.scrollHeight
   document.querySelector('#customer-form input')?.focus({ preventScroll: true })
+  // The live region exists before the first message is written into it, so the first message is read too.
+  announcer()
+  // A call speaks one language for its whole length: the top bar's EN | DE waits until the call has ended.
+  const customer = (customerContext || pumpCtx)?.state()?.customer
+  const locked = Boolean(customer?.calling)
+  for (const button of document.querySelectorAll('[data-action="set-lang"], [data-action="customer-lang"]')) {
+    button.disabled = locked
+    if (locked) button.title = words(customer.lang).langLocked
+  }
 }
 
 export async function customerAction(kind, button, ctx) {
@@ -844,7 +912,9 @@ export function customerLeave(ctx) {
   finishTyping()
   window.speechSynthesis?.cancel()
   try { recognition?.abort() } catch {}
-  endCall()
+  endCall({ quiet: true })
+  const region = typeof document.querySelector === 'function' && document.querySelector('#customer-announce')
+  if (region) region.textContent = ''
   if (customer) { customer.confirm = null; customer.thinking = false; ctx.save() }
 }
 
@@ -860,3 +930,13 @@ document.addEventListener('change', event => {
 })
 let customerContext
 export const bindCustomer = ctx => { customerContext = ctx }
+
+/** After an EN/DE switch (app.mjs): the open question again, in the new language, when the homeowner has not answered it
+ *  yet (the copilot spoke last, nothing is being worked out, no call). True when a message was added. */
+export function reaskOpenQuestion(ctx) {
+  const customer = ctx.state()?.customer
+  if (!customer?.started || customer.finished || customer.calling || customer.thinking || customer.messages.at(-1)?.from !== 'copilot') return false
+  const before = customer.messages.length
+  askAgainAfterCall(ctx)
+  return customer.messages.length > before
+}

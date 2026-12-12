@@ -20,7 +20,9 @@ test('the intro explains the steps first, then the chat runs strict and ends wit
   await expect(page.locator('.customer-howto')).toContainText('Talk with the assistant')
   await expect(page.locator('.customer-howto')).toContainText('Share photos right here')
   await expect(page.getByText('Everything is saved as you go. You can pause any time.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
+  // One language switch: the top bar's EN | DE (no second English/Deutsch pair on the intro).
+  await expect(page.locator('.lang-switch').getByRole('button', { name: 'EN', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'English', exact: true })).toHaveCount(0)
   await expect(page.locator('.bubble')).toHaveCount(0)
   await page.getByRole('button', { name: /Let’s get started/ }).click()
   const last = page.locator('.bubble.them').last()
@@ -57,6 +59,11 @@ test('the intro explains the steps first, then the chat runs strict and ends wit
   await expect(page.locator('.customer-review')).toContainText('open, checked on site')
   await page.getByRole('button', { name: /Send to my installer/ }).click()
   await expect(page.locator('.customer-done')).toContainText('Sent')
+  // What was sent stays readable, and nothing in it can be changed.
+  await page.locator('.customer-sent-review summary', { hasText: 'View what you sent' }).click()
+  await expect(page.locator('.customer-sent-review')).toContainText('7-10 kWp')
+  await expect(page.locator('.customer-sent-review')).toContainText('open, checked on site')
+  await expect(page.locator('.customer-sent-review').locator('input, button, select, textarea')).toHaveCount(0)
   await page.goto('/#checklist')
   const size = page.locator('.check-item', { hasText: 'Desired system size' }).first()
   await expect(size).toContainText('about 8 kWp')
@@ -64,7 +71,7 @@ test('the intro explains the steps first, then the chat runs strict and ends wit
 
 test('German end to end: intro, questions, chips and strictness, and the language survives a pause', async ({ page }) => {
   await startCheckIn(page, 'Weber')
-  await page.getByRole('button', { name: 'Deutsch' }).click()
+  await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'So funktioniert es' })).toBeVisible()
   await expect(page.locator('.customer-howto')).toContainText('Fotos direkt hier teilen')
   await page.getByRole('button', { name: /Los geht’s/ }).click()
@@ -187,7 +194,7 @@ test('a German call asks the model for German, with German wording next to the o
   await page.route('**/api/realtime/session', async route => { offer = route.request().postDataJSON(); await route.fulfill({ json: { sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n', seconds: 900, id: '00000000-0000-4000-8000-000000000009' } }) })
   await page.route('**/api/realtime/session/*/end', route => route.fulfill({ json: { closed: true } }))
   await startCheckIn(page, 'Weber')
-  await page.getByRole('button', { name: 'Deutsch' }).click()
+  await page.locator('.lang-switch').getByRole('button', { name: 'DE', exact: true }).click()
   await page.getByRole('button', { name: /Los geht’s/ }).click()
   await page.getByRole('button', { name: 'Lieber sprechen' }).click()
   await expect.poll(() => offer?.language).toBe('de')
@@ -344,9 +351,10 @@ test('live call: the answer bubble grows word by word at speech pace and ends as
   await emit({ type: 'response.output_audio_transcript.delta', response_id: 'resp_4', delta: 'No problem, take your time. ' })
   await emit({ type: 'response.output_audio_transcript.done', response_id: 'resp_4', transcript: 'No problem, take your time.' })
   await page.getByRole('button', { name: 'End call' }).click()
-  await expect(page.locator('.bubble.them').last().locator('p')).toHaveText('No problem, take your time.')
+  await expect(page.locator('.bubble.them').nth(before + 2).locator('p')).toHaveText('No problem, take your time.')
   await expect(page.locator('.bubble.speaking')).toHaveCount(0)
-  await expect(page.locator('.bubble.them')).toHaveCount(before + 3)
+  // After the call the open question is asked once more, so the chips below belong to the last bubble.
+  await expect(page.locator('.bubble.them')).toHaveCount(before + 4)
 })
 
 test('typed mode: the reply types out word by word, and tapping a chip finishes it at once', async ({ page }) => {
@@ -383,4 +391,87 @@ test('typed mode with reduced motion shows each reply at once', async ({ page })
   await page.locator('#customer-form button.primary').click()
   const reply = page.locator('.bubble.them').last()
   expect(await reply.locator('p').innerText()).toContain('The choices are')
+  // The render right after the reply does not swallow the announcement: the live region sits outside the page.
+  await expect(page.locator('#customer-announce')).toContainText('The choices are')
+  await expect(page.locator('#customer-announce')).toHaveCount(1)
+  expect(await page.locator('#customer-announce').evaluate(node => node.parentElement === document.body)).toBe(true)
+  // A fast tap right after: the next reply is announced too.
+  await page.getByRole('button', { name: 'I don’t know' }).click()
+  await expect(page.locator('#customer-announce')).toContainText('your consultant will check it on site')
+})
+
+// The browser's own voice (no live call): a stand-in speechSynthesis that the test drives by hand.
+async function browserVoice(page) {
+  await page.addInitScript(() => {
+    window.__spoken = []
+    class Utterance { constructor(text) { this.text = text } }
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: Utterance, configurable: true, writable: true })
+    Object.defineProperty(window, 'speechSynthesis', { value: { speak: utterance => window.__spoken.push(utterance), cancel() {} }, configurable: true })
+    // Nothing to listen with: the check-in then asks to type, which is fine here.
+    delete window.SpeechRecognition; delete window.webkitSpeechRecognition
+  })
+  await startCheckIn(page)
+  await page.getByRole('button', { name: /Let’s get started/ }).click()
+  await page.getByRole('button', { name: 'Voice off' }).click()
+  await page.locator('#customer-form input').fill('what do you mean?')
+  await page.locator('#customer-form button.primary').click()
+  const reply = page.locator('.bubble.them').last()
+  await expect(reply).toHaveClass(/speaking/)
+  const text = await page.evaluate(() => window.__spoken.at(-1).text)
+  expect(text).toContain('The choices are')
+  return { reply, text }
+}
+
+test('browser voice: when word boundaries stop without an end event, the bubble catches up on its own', async ({ page }) => {
+  const { reply } = await browserVoice(page)
+  // Two words are spoken, then the voice goes silent: no more boundaries, no 'end'.
+  await page.evaluate(() => { const voice = window.__spoken.at(-1); voice.onboundary({ name: 'word', charIndex: 0 }); voice.onboundary({ name: 'word', charIndex: 3 }) })
+  await page.waitForTimeout(600)
+  await expect(reply).toHaveClass(/speaking/)
+  expect((await reply.locator('.shown').innerText()).split(/\s+/).length).toBeLessThan(4)
+  // The watchdog (about 1.5 s) lets the words catch up.
+  await expect(reply).not.toHaveClass(/speaking/, { timeout: 4000 })
+  await expect(reply.locator('p')).toContainText('The choices are')
+})
+
+test('browser voice: a speech error ends the bubble like the end of speech', async ({ page }) => {
+  const { reply } = await browserVoice(page)
+  await page.evaluate(() => { const voice = window.__spoken.at(-1); voice.onboundary({ name: 'word', charIndex: 0 }); voice.onerror({ type: 'error', error: 'synthesis-failed' }) })
+  await expect(reply).not.toHaveClass(/speaking/, { timeout: 2000 })
+  await expect(reply.locator('p')).toContainText('The choices are')
+})
+
+test('hanging up mid-sentence keeps only the words heard, asks the open question again, and EN | DE waits for the call to end', async ({ page }) => {
+  const emit = await liveCall(page)
+  // During the call the language cannot be switched: the call speaks one language.
+  await expect(page.locator('[data-action="set-lang"]')).toHaveCount(2)
+  for (const button of await page.locator('[data-action="set-lang"]').all()) await expect(button).toBeDisabled()
+  const before = await page.locator('.bubble.them').count()
+  const long = 'Great. And do you already know if you would like a battery storage system, so you can use your own power in the evening?'
+  await emit({ type: 'response.created', response: { id: 'resp_h' } })
+  await emit({ type: 'output_audio_buffer.started', response_id: 'resp_h' })
+  for (const delta of long.match(/.{1,9}/g)) await emit({ type: 'response.output_audio_transcript.delta', response_id: 'resp_h', delta })
+  await emit({ type: 'response.output_audio_transcript.done', response_id: 'resp_h', transcript: long })
+  const cut = page.locator('.bubble.them').nth(before)
+  await expect.poll(async () => (await cut.locator('p').innerText()).split(/\s+/).length).toBeGreaterThan(2)
+  // The voice is still playing when the homeowner hangs up.
+  await page.getByRole('button', { name: 'End call' }).click()
+  await expect(cut).toHaveClass(/interrupted/)
+  const kept = await cut.locator('p').innerText()
+  expect(long.startsWith(kept)).toBe(true)
+  expect(kept.length).toBeLessThan(long.length)
+  await page.waitForTimeout(300)
+  await expect(cut.locator('p')).toHaveText(kept)
+  // The open question is asked once more, as the last bubble, so it matches the chips.
+  const again = page.locator('.bubble.them').last()
+  await expect(page.locator('.bubble.them')).toHaveCount(before + 2)
+  await expect(again).not.toHaveClass(/speaking/)
+  const hello = await page.locator('.bubble.them').first().locator('p').innerText()
+  expect(hello.endsWith((await again.locator('p').innerText()).trim())).toBe(true)
+  await expect(page.locator('.customer-chips')).toBeVisible()
+  for (const button of await page.locator('[data-action="set-lang"]').all()) await expect(button).toBeEnabled()
+  // The record keeps what was heard, not the full sentence.
+  await page.goto('/#conversation')
+  await expect(page.locator('main')).toContainText(kept)
+  await expect(page.locator('main')).not.toContainText('use your own power in the evening')
 })

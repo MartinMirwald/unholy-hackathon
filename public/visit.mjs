@@ -1,4 +1,4 @@
-import { confirmedPhotoReadings, photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
+import { confirmedPhotoReadings, photoReviewReason, reviewedPhotoSlots, uncheckedPhoto } from './photo-review.mjs'
 import { meterReading, parseNumber, sameReading } from './numbers.mjs'
 import { photoLabels } from './photo-labels.mjs'
 import { cabinetPrice, offlineTranscript, spokenSerial } from './transcript-rules.mjs'
@@ -189,13 +189,14 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     const file = image.file ? { file: image.file } : {}
     // "Use anyway" is a person's decision against the photo check: it ranks like a manual correction.
     const evidence = image.override
-      ? source('manual', image.name + ' · confirmed by you despite: ' + image.override.despite, { url: image.url, ...file })
+      ? source('manual', image.name + ' · confirmed by you despite: ' + (image.override.despite?.en ?? image.override.despite), { url: image.url, ...file })
       : source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : image.verdict && !image.verdict.checked ? ' · slot chosen by you, not checked' : ''), { url: image.url, ...file })
     const matching = decided ? decided : labeledExample && !image.confirmedSlots?.length
       ? fields.filter(field => field.type === 'Image' && (field.title === guide[image.role]?.field || image.slotTitles?.includes(field.title))).map(field => field.id)
       : reviewedPhotoSlots(image)
+    // A slot chosen by the person but checked by nothing fills it only as "needs human": a person still looks at it.
     for (const id of matching) {
-      if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], evidence, .95))
+      if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], evidence, uncheckedPhoto(image) ? .5 : .95))
     }
     if (labeledExample) for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
     // Live uploads: fuse type, board material and the 1.8.0 reading count only once a person confirmed them.
@@ -583,6 +584,10 @@ export function exportChecklist(result, meta = {}) {
     // Refused photos stay in the record: what was uploaded, for which slot, and why it was refused.
     rejected_photos: (meta.photos || []).filter(image => image.status === 'rejected').map(image => ({
       file: image.file || image.name, for_slot: image.verdict?.slot || null, verdict: image.verdict?.action || 'retake',
+      shows: image.verdict?.subject || null, reason: image.verdict?.message?.en || null, confidence: image.verdict?.confidence ?? null })),
+    // Photos waiting for a person to name their slot: kept, filling nothing yet.
+    pending_photos: (meta.photos || []).filter(image => image.status === 'pending').map(image => ({
+      file: image.file || image.name, for_slot: image.verdict?.slot || null, suggested_slot: image.verdict?.suggested || null,
       shows: image.verdict?.subject || null, reason: image.verdict?.message?.en || null, confidence: image.verdict?.confidence ?? null })),
     flags: result.actions.map(action => ({ id: action.id, level: action.level || 'medium', text: action.title.en + ': ' + action.description.en, for: action.when === 'now' ? 'consultant' : 'planner', ...(action.cost ? { quoted_cost_eur: action.cost } : {}) })),
   }

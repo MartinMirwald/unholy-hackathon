@@ -29,7 +29,7 @@ test('sign up, sign out, sign in again; wrong password and a taken email are ref
     open.onsuccess = () => { const read = open.result.transaction('accounts').objectStore('accounts').get('eva@solar.test'); read.onsuccess = () => resolve(read.result) }
   }))
   expect(JSON.stringify(row)).not.toContain('sonne-2026')
-  expect(row).toMatchObject({ role: 'consultant', company: 'Sonnen GmbH', iterations: 200000 })
+  expect(row).toMatchObject({ role: 'consultant', company: 'Sonnen GmbH', iterations: 600000 })
   await page.locator('.account-button').click()
   await expect(page.locator('.account-panel')).toContainText('Eva Weber')
   await expect(page.locator('.account-panel')).toContainText('Consultant · Sonnen GmbH')

@@ -45,7 +45,7 @@ export const initials = name => String(name || '?').split(/\s+/).filter(Boolean)
 
 function showError(form, error) {
   const line = form.querySelector('.auth-error')
-  line.textContent = error?.code ? t('auth.err.' + error.code) : String(error?.message || error)
+  line.textContent = error?.code === 'wrongRole' ? t('auth.err.wrongRole.' + roleOf(error.role)) : error?.code ? t('auth.err.' + error.code) : String(error?.message || error)
   line.hidden = false
 }
 
@@ -73,7 +73,8 @@ export function accountSubmit(form, data, ctx) {
   const credentials = { email: data.get('email'), password: data.get('password') }
   const work = form.dataset.mode === 'up'
     ? ctx.auth.signUp({ ...credentials, name: data.get('name'), company: data.get('company') || '', role })
-    : ctx.auth.signIn(credentials)
+    // The consultant page signs in consultants only, the homeowner page homeowners only.
+    : ctx.auth.signIn({ ...credentials, role })
   work.then(user => ctx.signedIn(user)).catch(error => { showError(form, error); submit.disabled = false })
   return true
 }
