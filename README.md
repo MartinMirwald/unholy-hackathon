@@ -185,7 +185,7 @@ The sizing check is a planner review hint for the demo scenario. Its thresholds 
 
 ## Field Atlas (spatial workspace)
 
-`/survey` is a second workspace by the team: room layouts in 3D, meter evidence per room, a departure check, offline use. It is outside Reonic's brief and not part of the checklist demo. Details: `docs/FIELD_ATLAS.md`. When the server runs with `NODE_ENV=production` and a passphrase, every `/api/*` route is locked until `/survey` is unlocked.
+`/survey` is a second workspace by the team: room layouts in 3D, meter evidence per room, a departure check, offline use. It is outside Reonic's brief and not part of the checklist demo. Details: `docs/FIELD_ATLAS.md`. The workspaces and API are public. Keep customer visits out of any Supabase project connected to a public demo.
 
 ## Documents
 

@@ -104,7 +104,7 @@ test.before(async () => {
   base = 'http://127.0.0.1:' + port
   app = spawn(process.execPath, ['server.mjs'], {
     cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
-    env: { ...process.env, PORT: String(port), BIND_HOST: '127.0.0.1', OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'http://127.0.0.1:' + standIn.address().port + '/v1',
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), BIND_HOST: '127.0.0.1', OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'http://127.0.0.1:' + standIn.address().port + '/v1',
       REONIC_VISION_API_KEY: '', REONIC_REALTIME_API_KEY: '', REONIC_WHISPER_PYTHON: '', LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '' },
   })
   await new Promise((resolve, reject) => {

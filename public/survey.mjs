@@ -8,7 +8,7 @@ const button = (action, text, cls = '', attrs = '') => `<button type="button" cl
 const dialog = $('#atlas-dialog')
 let envelope, database, floorId, roomId, deviceId, section = 'space', editing = false, drawing = false, placing = false
 let disposeScene = () => {}, running = false, syncing = false, storageError = '', syncTimer, captureTarget, drawingStart
-let config = { visionAvailable: false, storage: 'unknown', accessRequired: false }
+let config = { visionAvailable: false, storage: 'unknown' }
 let conversationFrame, conversationRecording = false, conversationReady = false
 const uploadedAttachments = new Set()
 const survey = () => envelope.document
@@ -109,7 +109,6 @@ async function api(path, data, method = 'POST') {
     body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(120000) })
   const output = await response.json().catch(() => ({ error: 'The server did not return a usable response. Try again.' }))
   if (!response.ok) {
-    if (response.status === 401) config.accessRequired = true
     throw Object.assign(new Error(output.error || 'The remote copy changed. Export your local work and review the cloud copy.'), { status: response.status })
   }
   return output
@@ -123,12 +122,12 @@ async function loadConfig() {
 }
 function connection() {
   if (!envelope) return
-  const status = storageError ? 'Local save failed' : !navigator.onLine ? 'Offline · saved on this device' : config.accessRequired ? 'Workspace locked' : syncing ? 'Syncing…' : envelope.conflict ? 'Cloud conflict · local copy kept' : envelope.dirty ? 'Saved locally · upload pending' : `Synced · version ${envelope.baseVersion}`
+  const status = storageError ? 'Local save failed' : !navigator.onLine ? 'Offline · saved on this device' : syncing ? 'Syncing…' : envelope.conflict ? 'Cloud conflict · local copy kept' : envelope.dirty ? 'Saved locally · upload pending' : `Synced · version ${envelope.baseVersion}`
   $('#connection').textContent = status
   $('#connection').className = 'connection ' + (storageError || envelope.conflict ? 'warning' : !navigator.onLine ? 'offline' : '')
 }
 async function sync({ force = false } = {}) {
-  if (syncing || !navigator.onLine || envelope.conflict || config.accessRequired || storageError || !envelope.dirty) return
+  if (syncing || !navigator.onLine || envelope.conflict || storageError || !envelope.dirty) return
   const target = envelope
   syncing = true; connection()
   try {
@@ -185,7 +184,7 @@ function render() {
   const allRooms = roomsOf(survey()), visited = allRooms.filter(item => item.walk === 'visited').length
   const confirmed = survey().devices.filter(item => deviceState(item) === 'complete').length
   $('#atlas').innerHTML = `<section class="visit-heading"><div><p class="eyebrow">Site survey / ${survey().completedAt ? 'Completed' : 'In progress'}</p><h1>${escape(survey().name)}</h1><p class="muted">Rooms, meter photos and checks for this visit.</p></div><div class="heading-actions">${button('sync', '↥ Sync now', 'subtle')}${button('departure', 'Departure check ↗', 'primary')}</div></section>
-    ${config.configured === false ? '<div class="notice warning">Cloud setup is incomplete. The server needs Supabase and a team passphrase. Capture stays local until setup is complete.</div>' : ''}
+    ${config.configured === false ? '<div class="notice warning">Cloud setup is incomplete. The server needs Supabase. Capture stays local until setup is complete.</div>' : ''}
     ${storageError || envelope.error ? `<div class="notice warning" role="alert">${escape(storageError || envelope.error)} ${envelope.conflict ? button('resolve', 'Review conflict', 'subtle') : ''}</div>` : ''}
     <section class="survey-metrics" aria-label="Survey progress"><div><b>${visited}<span> / ${allRooms.length}</span></b><small>Rooms walked</small></div><div><b>${survey().devices.length}</b><small>Meters located</small></div><div><b>${confirmed}<span> / ${survey().devices.length}</span></b><small>Evidence confirmed</small></div><div class="metric-note">${survey().layoutConfirmed ? '✓ Layout confirmed' : '◌ Layout needs your review'}<small>Schematic · not to scale</small></div></section>
     ${section === 'check' ? departurePage() : spacePage()}`
@@ -288,7 +287,6 @@ async function imageData(file, maxSize = 1800) {
 async function runPhotoChecks(only) {
   if (running) return
   if (!navigator.onLine) return toast('Reconnect to run photo checks. Your photos are saved locally.')
-  if (config.accessRequired) return unlock()
   const current = envelope
   current.document.checkRequested = true
   running = true; changed(); render()
@@ -314,16 +312,13 @@ function exportSurvey() {
   const url = URL.createObjectURL(blob), link = document.createElement('a')
   link.href = url; link.download = 'survey-' + survey().id + '.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-function unlock() {
-  modal('Unlock team workspace', `<p>Use the shared team passphrase. API keys stay on the server.</p><form data-form="unlock">${field('Team passphrase', 'passphrase', '', 'password', 'required autocomplete="current-password"')}<button class="button primary">Unlock</button></form>`)
-}
 async function workspace() {
   const records = await new Promise((resolve, reject) => {
     const request = database.transaction('visits').objectStore('visits').getAll()
     request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)
   })
   let cloud = [], cloudError = ''
-  if (navigator.onLine && !config.accessRequired) {
+  if (navigator.onLine) {
     try { cloud = (await api('/api/survey/visits')).visits } catch (error) { cloudError = error.message }
   }
   modal('Your field workspace', `<p class="fine">${escape(config.storage === 'supabase' ? 'Cloud: Supabase' : config.storage === 'local' ? 'Server disk storage · local development' : 'Cloud connection not checked')} · Offline edits remain on this device.</p>
@@ -425,7 +420,6 @@ document.addEventListener('click', async event => {
     }
     if (action === 'recognise-plan') {
       if (running) return
-      if (config.accessRequired) return unlock()
       const activeFloor = floor(), current = envelope
       running = true; render(); toast('Reading the plan. The proposal will wait for your review.')
       try {
@@ -443,8 +437,7 @@ document.addEventListener('click', async event => {
         activeFloor.rooms.push(...additions.map(r => ({ ...r, id: newId(), walk: 'unvisited' }))); floorId = activeFloor.id; editing = true; changed({ layout: true }); dialog.planProposal = null; dialog.close(); render()
       }
     }
-    if (action === 'sync') { if (config.accessRequired) return unlock(); await sync({ force: true }); render() }
-    if (action === 'unlock') unlock()
+    if (action === 'sync') { await sync({ force: true }); render() }
     if (action === 'export') exportSurvey()
     if (action === 'import') $('#survey-import').click()
     if (action === 'open-local') { const record = await dbGet('visits', id); if (record) await openEnvelope(record) }
@@ -501,7 +494,6 @@ document.addEventListener('submit', async event => {
       confirmEvidence(item, form.dataset.kind, { serial: data.get('serial'), reading: data.get('reading') })
       changed(); render()
     }
-    if (type === 'unlock') { await api('/api/survey/access', { passphrase: data.get('passphrase') }); config.accessRequired = false; dialog.close(); await loadConfig(); await sync(); const shared = new URL(location.href).searchParams.get('visit'); if (shared) await loadRemote(shared) }
     if (type === 'new-survey') {
       const document = newSurvey(String(data.get('name')).trim())
       await openEnvelope({ document, baseVersion: 0, change: 0, dirty: true, pending: null })
@@ -616,8 +608,7 @@ try {
   assertSurvey(survey()); await persist(); await loadConfig(); render()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/survey-sw.mjs', { type: 'module', scope: '/' }).then(() => navigator.serviceWorker.ready).then(() => toast('App ready for offline collection. Open your visit before going offline.')).catch(() => toast('Offline app installation failed. Stay online or export your work before leaving.'))
   const shared = new URL(location.href).searchParams.get('visit')
-  if (shared && !config.accessRequired) await loadRemote(shared)
-  if (config.accessRequired && navigator.onLine) unlock()
+  if (shared) await loadRemote(shared)
 } catch (error) {
   if (envelope) { render(); toast(error.message) }
   else $('#atlas').textContent = error.message

@@ -91,13 +91,12 @@ Create a private `.env` file next to `server.mjs`, or set environment variables 
 | --- | --- |
 | `PORT` | `4173`; HTTP port. Render supplies its own value. |
 | `BIND_HOST` | `127.0.0.1`; set to `0.0.0.0` on Render. |
-| `NODE_ENV` | Set to `production` on the deployed service to enforce access and cloud-storage requirements. |
-| `SURVEY_ACCESS_PASSPHRASE` | Shared workspace passphrase. Required in production; optional for local development. |
+| `NODE_ENV` | Set to `production` on the deployed service to enforce cloud-storage requirements. |
 | `SURVEY_DATA_DIR` | `.data/surveys/`; local snapshot directory when Supabase is not configured. |
 | `SUPABASE_URL` | Supabase project URL. Set together with the service-role key to enable cloud storage. |
 | `SUPABASE_SECRET_KEY` | Recommended server-only `sb_secret_…` credential for private Storage and the survey metadata RPC. Legacy JWTs remain supported through `SUPABASE_SERVICE_ROLE_KEY`. |
 
-In production, protected API actions require a configured workspace passphrase. Survey sync also requires Supabase; it refuses to save to the deployment's temporary filesystem.
+Production survey sync requires Supabase. It refuses to save to the deployment’s temporary filesystem.
 
 ### AI features
 
@@ -159,8 +158,8 @@ The repository includes a [Render Blueprint](render.yaml) and [Supabase SQL setu
 
 1. Create a Supabase project and run `supabase/survey.sql` in its SQL editor. The script creates the private `survey-snapshots` bucket, the RLS-protected `survey_visits` table and the `save_survey` RPC.
 2. In Render, create a Blueprint from this repository's `main` branch. The Blueprint defines a Node.js web service named `ai-site-survey-copilot`, with build command `npm ci --omit=dev`, start command `npm start` and health path `/api/survey/config`.
-3. Supply `SURVEY_ACCESS_PASSPHRASE`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY` in Render's environment settings. The OpenAI key enables text, vision and realtime; separate `REONIC_VISION_API_KEY` / `REONIC_REALTIME_API_KEY` overrides are optional. Set `OPENAI_MODEL` to a compatible model available to your project. The Blueprint already sets `NODE_ENV=production`, `BIND_HOST=0.0.0.0` and Node.js 22.
-4. Deploy and open `https://<your-render-host>/survey`. Unlock the workspace, create a survey and verify that **Sync now** succeeds.
+3. Supply `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY` in Render's environment settings. The OpenAI key enables text, vision and realtime; separate `REONIC_VISION_API_KEY` / `REONIC_REALTIME_API_KEY` overrides are optional. Set `OPENAI_MODEL` to a compatible model available to your project. The Blueprint already sets `NODE_ENV=production`, `BIND_HOST=0.0.0.0` and Node.js 22.
+4. Deploy and open `https://<your-render-host>/survey`. Create a survey and verify that **Sync now** succeeds.
 5. Open the shared visit on a second device, then test offline capture and reconnection on the actual target phone or tablet.
 
 The health endpoint reports configuration state; an HTTP 200 by itself does not prove database access or a successful model call. Verify an actual save/load and photo check after setup.
@@ -199,13 +198,13 @@ To run checklist evaluation without exporting to Langfuse, temporarily leave bot
 LANGFUSE_PUBLIC_KEY= LANGFUSE_SECRET_KEY= npm run evaluate
 ```
 
-For a smaller online photo evaluation against an unprotected local development server:
+For a smaller online photo evaluation against a local development server:
 
 ```sh
 npm run evaluate:photos -- --ids 2,11,19,20,35
 ```
 
-Use `--url http://localhost:4173` to select the server. The script does not authenticate to a passphrase-protected deployment. It evaluates the conversation photo endpoint, not the spatial departure workflow.
+Use `--url http://localhost:4173` to select the server. It evaluates the conversation photo endpoint, not the spatial departure workflow.
 
 Automated tests use controlled model responses and storage adapters. They do not establish real-model accuracy, a working Supabase deployment or iOS camera/PWA reliability.
 
@@ -247,12 +246,11 @@ See [spatial scope and module contracts](docs/SPATIAL_SURVEY.md) for the documen
 
 ## Spatial API
 
-Spatial endpoints use JSON. Protected endpoints require the workspace session cookie when a passphrase is configured. Obtain it by posting `{"passphrase":"your-passphrase"}` to `/api/survey/access` and retain the returned cookie.
+Spatial endpoints use JSON and are public. A Supabase project connected to a public demo should contain only demo data.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/survey/config` | Public feature, access and storage configuration |
-| `POST` | `/api/survey/access` | Unlock the workspace and set a session cookie |
+| `GET` | `/api/survey/config` | Public feature and storage configuration |
 | `POST` | `/api/survey/plan` | Propose rooms from `{ "image": "data:image/...;base64,..." }` |
 | `POST` | `/api/survey/inspect` | Review `{ "image": "data:image/...;base64,...", "kind": "meter" }`; kind may also be `cabinet` |
 | `GET` | `/api/survey/visits/:id` | Load a saved survey envelope |
@@ -260,7 +258,7 @@ Spatial endpoints use JSON. Protected endpoints require the workspace session co
 
 Use `expectedVersion: 0` for a new survey and the last loaded/saved version for subsequent writes. Keep the same `saveId` and payload when retrying one save operation; generate a new ID for the next edit. A stale version produces HTTP `409`; preserve the local document before resolving the conflict.
 
-Images must be JPEG, PNG or WebP data URLs. Invalid input returns an error, missing workspace access returns `401`, and unavailable required configuration can return `503`. The validation and response contracts are implemented in [survey-routes.mjs](survey-routes.mjs).
+Images must be JPEG, PNG or WebP data URLs. Invalid input returns `400`. Missing required configuration can return `503`. The validation and response contracts are implemented in [survey-routes.mjs](survey-routes.mjs).
 
 ## Troubleshooting
 
@@ -269,7 +267,6 @@ Images must be JPEG, PNG or WebP data URLs. Invalid input returns an error, miss
 | Startup fails while opening a ZIP | Restore the two tracked archives under `2026_12_11_munich_csse_Hackathon/`; do not extract and remove them. |
 | Port already in use | Stop the other server or change `PORT`. Use `E2E_PORT` for the test server. |
 | Plan/photo check unavailable | Configure a vision key and a compatible `OPENAI_MODEL`, restart the server and retry online. Saved photos remain pending. |
-| API returns `401` | Open `/survey` and unlock the workspace. In production, check that `SURVEY_ACCESS_PASSPHRASE` is set. |
 | Production sync returns `503` | Set both Supabase variables and run the SQL setup; local disk persistence is disabled for production sync. |
 | Cloud storage request fails | Verify the project URL, server service-role credential, bucket, table and RPC. Test a real save/load. |
 | Cloud conflict | Export local work, then choose deliberately whether to load the newer cloud copy. Automatic field-level merging is not implemented. |
@@ -280,6 +277,6 @@ Images must be JPEG, PNG or WebP data URLs. Invalid input returns an error, miss
 
 ## Scope and project background
 
-This is a prototype. Room layouts are schematic; walkthroughs use manual room controls. The app does not perform measured 3D reconstruction, indoor positioning or electrical safety certification. Spatial completion requires human verification, and workspace access currently uses a shared passphrase rather than individual customer accounts.
+This is a prototype. Room layouts are schematic; walkthroughs use manual room controls. The app does not perform measured 3D reconstruction, indoor positioning or electrical safety certification. Spatial completion requires human verification.
 
 The project builds on the [team's Reonic hackathon repository](https://github.com/MartinMirwald/unholy-hackathon), retaining its Git history, conversation workflow and challenge resources. This repository continues that work under the Field Atlas name. Existing `REONIC_*` environment variable names are retained for compatibility.
