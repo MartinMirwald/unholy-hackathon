@@ -27,7 +27,9 @@ function strictProblems(schema, path = 'schema') {
   }
   if (schema.type === 'array') return schema.items ? strictProblems(schema.items, path + '[]') : [path + ': array without items']
   if (schema.enum) return schema.enum.length ? [] : [path + ': empty enum']
-  return ['string', 'number', 'integer', 'boolean'].includes(schema.type) ? [] : [path + ': unsupported type ' + schema.type]
+  // A nullable value is written as a union with "null".
+  const types = [schema.type].flat().filter(type => type !== 'null')
+  return types.length === 1 && ['string', 'number', 'integer', 'boolean'].includes(types[0]) ? [] : [path + ': unsupported type ' + schema.type]
 }
 
 function mismatch(value, schema, path = 'answer') {
@@ -40,8 +42,10 @@ function mismatch(value, schema, path = 'answer') {
   }
   if (schema.type === 'array') return Array.isArray(value) ? value.flatMap((item, index) => mismatch(item, schema.items, path + '[' + index + ']')) : [path + ': not an array']
   if (schema.enum && !schema.enum.includes(value)) return [path + ': ' + JSON.stringify(value) + ' is not one of ' + schema.enum.join(', ')]
-  if (schema.type === 'integer') return Number.isInteger(value) ? [] : [path + ': not an integer']
-  return typeof value === (schema.type === 'integer' ? 'number' : schema.type) ? [] : [path + ': not a ' + schema.type]
+  if (value === null) return [schema.type].flat().includes('null') ? [] : [path + ': null is not allowed']
+  const type = [schema.type].flat().find(item => item !== 'null')
+  if (type === 'integer') return Number.isInteger(value) ? [] : [path + ': not an integer']
+  return typeof value === type ? [] : [path + ': not a ' + type]
 }
 
 const calls = []
@@ -49,7 +53,8 @@ const problems = []
 // What the stand-in "sees" in the photo: an old meter cabinet. And what it "reads" in the conversation.
 function answer(name, body) {
   const user = body.input.find(message => message.role === 'user').content
-  if (name === 'photo_observation') return { role: 'cabinet', clarity: 'clear', markers: ['cabinet_layout', 'installed_meter', 'breaker_or_fuse_layout'], issues: [] }
+  if (name === 'photo_observation') return { role: 'cabinet', clarity: 'clear', markers: ['cabinet_layout', 'installed_meter', 'breaker_or_fuse_layout'], issues: [],
+    readings: { tile: { value: null, confidence: 0 }, material: { value: null, confidence: 0 }, fuseType: { value: 'Screw-in fuses', confidence: .9 }, board: { value: 'Wooden board', confidence: .8 }, meterReading: { value: null, confidence: 0 } } }
   if (name === 'photo_findings') {
     const { slots } = JSON.parse(user.find(part => part.type === 'input_text').text)
     return {
@@ -132,6 +137,9 @@ test('photo step: two strict checks attach the photo, the reading step reports w
   assert.deepEqual(result.slots, [idOf('Photos of the meter cabinet')])
   assert.deepEqual(result.findings.facts, { fuseType: 'Screw-in fuses', board: 'Wooden board', meterType: 'Ferraris (rotating disc)' })
   assert.deepEqual(result.findings.suggested, [idOf('Photos of the meter cabinet')])
+  // The strict check's own readings (two passes agree) are suggestions a person confirms in the photo dialog.
+  assert.equal(result.readings.fuseType.value, 'Screw-in fuses')
+  assert.equal(result.readings.fuseType.confirmed, false)
   assert.deepEqual(calls.map(call => call.name).sort(), ['photo_findings', 'photo_observation', 'photo_observation'])
   assert.ok(calls.every(call => call.authorization === 'Bearer test-key'))
 })

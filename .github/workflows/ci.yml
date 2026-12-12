@@ -25,6 +25,13 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-test-results
+          path: test-results/
       - name: npm run evaluate (offline, no API keys)
         run: npm run evaluate
       - name: Browser tests (offline, stubbed model)

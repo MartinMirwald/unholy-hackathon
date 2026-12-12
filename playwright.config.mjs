@@ -1,4 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const port = Number(process.env.E2E_PORT || 4199)
 
@@ -27,10 +29,13 @@ export default defineConfig({
     url: 'http://127.0.0.1:' + port + '/api/bootstrap',
     reuseExistingServer: false,
     timeout: 30_000,
-    // Blank keys so a developer's private .env can never reach a paid API from this test.
+    // Blank keys so a developer's private .env can never reach a paid API or Langfuse from this test.
     env: {
       PORT: String(port), BIND_HOST: '127.0.0.1',
       OPENAI_API_KEY: '', REONIC_REALTIME_API_KEY: '', REONIC_VISION_API_KEY: '', REONIC_WHISPER_PYTHON: '',
+      LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '',
+      NODE_ENV: 'test', SURVEY_ACCESS_PASSPHRASE: '', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '', SUPABASE_SECRET_KEY: '',
+      SURVEY_DATA_DIR: join(tmpdir(), 'reonic-atlas-e2e'),
     },
   },
 })

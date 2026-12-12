@@ -148,3 +148,87 @@ export function photoReviewReason(image) {
   }
   return null
 }
+
+// The three technical values the photo model may report, besides the visibility markers above.
+// Each one stays a suggestion until a person confirms it in the photo dialog; only confirmed values
+// reach the checklist rules (cabinet replacement, spoken vs photographed 1.8.0 reading).
+export const photoReadingChoices = {
+  tile: ['Beaver tail', 'Frankfurt pan tile', 'Pantile', 'Flat tile'],
+  material: ['Clay appearance', 'Concrete appearance'],
+  fuseType: ['Screw-in fuses', 'Circuit breakers', 'Screw-in fuses and circuit breakers'],
+  board: ['Wooden board', 'Plastic or metal'],
+}
+export const photoReadingKeys = ['fuseType', 'board', 'meterReading', 'tile', 'material']
+// A reading only counts on a photo whose subject can show it, whatever the model returns.
+const readingRoles = { fuseType: ['cabinet', 'meter'], board: ['cabinet', 'meter'], meterReading: ['meter', 'cabinet'], tile: ['tile'], material: ['tile'] }
+export const photoReadingTitles = { fuseType: 'Fuse type', board: 'Board material', meterReading: 'Meter reading 1.8.0 (kWh)', tile: 'Suggested tile profile', material: 'Suggested material appearance' }
+// Below this confidence a reading is shown as uncertain and is not pre-filled in the dialog.
+export const confidentReading = 0.7
+
+const clamp = value => Math.min(1, Math.max(0, Number(value) || 0))
+
+// Normalises a suggested or typed value: a listed choice, or a 1.8.0 reading such as "48312,7" → "48312.7".
+export function readingValue(key, raw) {
+  if (raw == null) return null
+  const text = String(raw).trim()
+  if (!text) return null
+  if (key === 'meterReading') {
+    if (!/^\d[\d.,\s]*$/.test(text)) return null
+    const value = parseReading(text)
+    return value == null ? null : String(value)
+  }
+  return photoReadingChoices[key]?.find(choice => choice.toLowerCase() === text.toLowerCase()) || null
+}
+
+// Meter displays have no thousands grouping, so one separator is the decimal mark ("48312,7").
+// With both kinds ("48.312,7"), the last one is the decimal mark.
+function parseReading(text) {
+  let s = text.replace(/\s/g, '')
+  const comma = s.lastIndexOf(','), dot = s.lastIndexOf('.')
+  if (comma >= 0 && dot >= 0) s = comma > dot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')
+  else s = s.replace(',', '.')
+  const value = Number(s)
+  return Number.isFinite(value) && value >= 0 ? value : null
+}
+
+// Combine the first observation with the optional verification pass. A value the second pass does
+// not repeat is dropped, so only readings both passes agree on (or a single pass, when no second ran)
+// are suggested. Missing or invalid values are left out entirely.
+export function photoReadings(first, second) {
+  const readings = {}
+  for (const key of photoReadingKeys) {
+    if (!readingRoles[key].includes(first?.role)) continue
+    const a = first?.readings?.[key]
+    const value = readingValue(key, a?.value)
+    if (!value) continue
+    let confidence = clamp(a.confidence)
+    if (second) {
+      const b = second.readings?.[key]
+      if (readingValue(key, b?.value) !== value) continue
+      confidence = Math.min(confidence, clamp(b.confidence))
+    }
+    readings[key] = { value, confidence, level: confidence >= confidentReading ? 'confident' : 'low', confirmed: false }
+  }
+  return readings
+}
+
+// What the photo dialog offers: every suggested reading, pre-filled only when confident.
+export function photoReadingSuggestions(image) {
+  const readings = image?.review?.readings || {}
+  return photoReadingKeys.filter(key => readings[key]?.value).map(key => {
+    const reading = readings[key]
+    const confirmed = image.confirmedReadings?.[key]
+    return { key, title: photoReadingTitles[key], value: reading.value, confidence: reading.confidence, level: reading.level,
+      prefill: confirmed ?? (reading.level === 'confident' ? reading.value : '') }
+  })
+}
+
+// Values a person confirmed (or typed) for this photo. Only these feed the checklist rules.
+export function confirmedPhotoReadings(image) {
+  const confirmed = {}
+  for (const key of photoReadingKeys) {
+    const value = readingValue(key, image?.confirmedReadings?.[key])
+    if (value) confirmed[key] = value
+  }
+  return confirmed
+}

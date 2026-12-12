@@ -1,4 +1,4 @@
-import { photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
+import { confirmedPhotoReadings, photoReviewReason, reviewedPhotoSlots } from './photo-review.mjs'
 import { meterReading, parseNumber, sameReading } from './numbers.mjs'
 import { photoLabels } from './photo-labels.mjs'
 import { cabinetPrice, offlineTranscript, spokenSerial } from './transcript-rules.mjs'
@@ -183,13 +183,18 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], evidence, .95))
     }
     if (labeledExample) for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
+    // Live uploads: fuse type, board material and the 1.8.0 reading count only once a person confirmed them.
+    const readings = Object.entries(confirmedPhotoReadings(image))
+    const readingEvidence = source('photo', image.name + ' · Consultant confirmed reading', { url: image.url })
+    for (const [key, value] of readings) add(key, candidate([value], readingEvidence, .9))
     // What the photo step read from an uploaded photo. Its confidence is capped, so a reading that
     // nothing else supports asks for a human instead of looking certain.
     const findings = !image.sample ? image.review?.findings : null
+    const confirmedKeys = new Set(readings.map(([key]) => key))
     if (findings) {
       const reading = source('photo', image.name + ' · AI photo reading', { url: image.url, ai: true, ...file })
       const certainty = Math.min(.85, Math.max(.3, Number(findings.confidence) || .6))
-      for (const [key, value] of Object.entries(findings.facts || {})) if (value) add(key, candidate([value], reading, certainty))
+      for (const [key, value] of Object.entries(findings.facts || {})) if (value && !confirmedKeys.has(key)) add(key, candidate([value], reading, certainty))
       if (!matching.length) {
         const suggested = source('photo', image.name + ' · suggested slot, please confirm', { url: image.url, ai: true, ...file })
         for (const id of findings.suggested || []) if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], suggested, .5, { suggested: true }))
@@ -221,7 +226,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   if (ferraris) add('meterChange', candidate(['Yes'], ruled(ferraris, 'rotating-disc meters are replaced when PV or a heat pump is registered'), ruleConfidence(ferraris, .7)))
 
   const promiseIndices = extracted ? (extracted.promises || []).map(promise => promise.segment) : offline.promises
-  const promises = [...new Set(promiseIndices)].filter(index => segments[index]).map(index => transcriptSource(segments[index], index))
+  const promises = [...new Set(promiseIndices)].filter(index => segments[index] && segments[index].speaker !== 'Copilot').map(index => transcriptSource(segments[index], index))
   const key = item => item.values.map(normalized).sort().join('|')
   const explain = (field, candidates) => {
     const choices = field.parts?.map(option => option.text)
@@ -540,7 +545,7 @@ export function visitQuestions(result, { photos, segments, language, asked, incl
     .map(([id, , en, de]) => ({ id, text: language === 'de' ? de : en }))
 }
 
-const handWritten = [
+export const handWritten = [
   {
     id: 'manual-1', truth: { cabinet: 'Yes', tile: 'Beaver tail', hotWater: 'Instantaneous water heater', wallbox: 'Yes', timeline: null },
     photos: [oldCabinet, beaverTile, badMeter],
@@ -584,15 +589,17 @@ export function simulatedVisits() {
   })
 }
 
+// Field-by-field checks of one visit with a `truth` map (scripted and hand-written visits).
+export function visitChecks(fields, visit) {
+  const { facts } = review(fields, visit)
+  return Object.entries(visit.truth).map(([field, expected]) => ({
+    field, visit: visit.id, expected, actual: facts[field]?.value ?? null,
+    correct: same(facts[field]?.value ?? '', expected ?? ''), confidence: facts[field]?.value == null ? null : facts[field]?.confidence,
+  }))
+}
+
 function score(fields, visits) {
-  const checks = visits.flatMap(visit => {
-    const { facts } = review(fields, visit)
-    return Object.entries(visit.truth).map(([field, expected]) => ({
-      field, visit: visit.id, expected, actual: facts[field]?.value ?? null,
-      correct: same(facts[field]?.value ?? '', expected ?? ''), confidence: facts[field]?.value == null ? null : facts[field]?.confidence,
-    }))
-  })
-  return summarize(visits.length, checks)
+  return summarize(visits.length, visits.flatMap(visit => visitChecks(fields, visit)))
 }
 
 function summarize(visitCount, checks) {
@@ -717,22 +724,24 @@ function matches(item, expected) {
   return expected.contains.every(part => values.some(v => compact(v).includes(compact(part))))
 }
 
-function scoreCases(fields, cases) {
-  const checks = cases.flatMap(visit => {
-    const { items, actions } = review(fields, visit)
-    const ids = new Set(actions.map(action => action.id))
-    return [
-      ...Object.entries(visit.expected).map(([title, expected]) => {
-        const item = items.find(item => item.title === title && item.values.length) || items.find(item => item.title === title)
-        const correct = matches(item, expected)
-        return { field: title, visit: visit.id, expected: (expected.value ?? (expected.values || expected.contains).join(' + ')) + (expected.status ? ' [' + expected.status + ']' : ''),
-          actual: item?.values.length ? item.values.join(', ') + (expected.status ? ' [' + item.status + ']' : '') : null, correct, why: expected.why, confidence: item?.values.length ? item.confidence : null }
-      }),
-      ...visit.actions.map(id => ({ field: 'flag ' + id, visit: visit.id, expected: 'raised', actual: ids.has(id) ? 'raised' : null, correct: ids.has(id), confidence: null })),
-      ...visit.noActions.map(id => ({ field: 'no flag ' + id, visit: visit.id, expected: 'not raised', actual: ids.has(id) ? 'raised' : 'not raised', correct: !ids.has(id), confidence: null })),
-    ]
-  })
-  return summarize(visitsOf(cases), checks)
+// Checks of one real Reonic case: expected answers, flags that must fire and flags that must not.
+export function caseChecks(fields, visit) {
+  const { items, actions } = review(fields, visit)
+  const ids = new Set(actions.map(action => action.id))
+  return [
+    ...Object.entries(visit.expected).map(([title, expected]) => {
+      const item = items.find(item => item.title === title && item.values.length) || items.find(item => item.title === title)
+      const correct = matches(item, expected)
+      return { field: title, visit: visit.id, expected: (expected.value ?? (expected.values || expected.contains).join(' + ')) + (expected.status ? ' [' + expected.status + ']' : ''),
+        actual: item?.values.length ? item.values.join(', ') + (expected.status ? ' [' + item.status + ']' : '') : null, correct, why: expected.why, confidence: item?.values.length ? item.confidence : null }
+    }),
+    ...visit.actions.map(id => ({ field: 'flag ' + id, visit: visit.id, expected: 'raised', actual: ids.has(id) ? 'raised' : null, correct: ids.has(id), confidence: null })),
+    ...visit.noActions.map(id => ({ field: 'no flag ' + id, visit: visit.id, expected: 'not raised', actual: ids.has(id) ? 'raised' : 'not raised', correct: !ids.has(id), confidence: null })),
+  ]
+}
+
+export function scoreCases(fields, cases) {
+  return summarize(visitsOf(cases), cases.flatMap(visit => caseChecks(fields, visit)))
 }
 const visitsOf = list => list.length
 

@@ -1,0 +1,10 @@
+{
+  "id": "/survey", "name": "Reonic Field Atlas", "short_name": "Field Atlas",
+  "description": "Room-by-room site evidence, ready before you leave.",
+  "start_url": "/survey", "scope": "/", "display": "standalone",
+  "background_color": "#f7f8fa", "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/survey-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/survey-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

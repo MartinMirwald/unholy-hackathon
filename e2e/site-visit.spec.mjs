@@ -1,35 +1,5 @@
 import { test, expect } from '@playwright/test'
-
-// Replaces RTCPeerConnection with a scripted fake. The test reads what the app sends on the
-// data channel from window.__realtime.sent and plays OpenAI events with window.__realtime.emit.
-function fakeRealtime() {
-  const realtime = { sent: [], peers: 0, closed: 0, channel: null }
-  window.__realtime = realtime
-  class FakeChannel extends EventTarget {
-    constructor() { super(); this.readyState = 'connecting' }
-    send(text) { realtime.sent.push(JSON.parse(text)) }
-    close() {
-      if (this.readyState === 'closed') return
-      this.readyState = 'closed'
-      this.dispatchEvent(new Event('close'))
-    }
-  }
-  class FakePeer extends EventTarget {
-    constructor() { super(); realtime.peers++; this.connectionState = 'new'; this.localDescription = null }
-    createDataChannel() { realtime.channel = new FakeChannel(); return realtime.channel }
-    addTrack() {}
-    async createOffer() { return { type: 'offer', sdp: 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' } }
-    async setLocalDescription(description) { this.localDescription = description }
-    async setRemoteDescription() {
-      this.connectionState = 'connected'
-      realtime.channel.readyState = 'open'
-      realtime.channel.dispatchEvent(new Event('open'))
-    }
-    close() { this.connectionState = 'closed'; realtime.closed++ }
-  }
-  window.RTCPeerConnection = FakePeer
-  realtime.emit = event => realtime.channel.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
-}
+import { fakeRealtime } from './fake-realtime.mjs'
 
 async function stubNetwork(page) {
   const calls = { session: 0, ended: [], blocked: [] }
@@ -78,6 +48,97 @@ async function speak(page, transcript) {
   await emit(page, { type: 'output_audio_buffer.stopped', response_id: id })
   return { id, instructions: response.instructions }
 }
+
+test('human interruption stops copilot playback and preserves the human reply separately', async ({ page }) => {
+  await page.addInitScript(fakeRealtime)
+  await stubNetwork(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start recording' }).click()
+  await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
+  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await page.getByRole('button', { name: 'Connect live voice' }).click()
+  await page.waitForFunction(() => window.__realtime.channel?.readyState === 'open')
+  await emit(page, { type: 'session.created', session: { id: 'test' } })
+  await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
+  await page.waitForFunction(() => window.__realtime.sent.some(event => event.type === 'response.create'))
+  const metadata = await page.evaluate(() => window.__realtime.sent.find(event => event.type === 'response.create').response.metadata)
+  await emit(page, { type: 'response.created', response: { id: 'interrupted', metadata } })
+  await emit(page, { type: 'response.output_audio_transcript.delta', response_id: 'interrupted', delta: 'We include the cabinet for 2000 euros.' })
+  const before = (await sentTypes(page)).length
+  await emit(page, { type: 'input_audio_buffer.speech_started', item_id: 'human' })
+  expect((await sentTypes(page)).slice(before)).toEqual(['response.cancel', 'output_audio_buffer.clear'])
+  await emit(page, { type: 'input_audio_buffer.speech_stopped', item_id: 'human' })
+  await emit(page, { type: 'conversation.item.input_audio_transcription.completed', item_id: 'human', transcript: 'Please wait. We want installation in two to three months.' })
+  // A late completion from the interrupted response must not replace the person's answer.
+  await emit(page, { type: 'response.done', response: { id: 'interrupted', status: 'cancelled' } })
+  await panel(page).getByRole('button', { name: 'Leave live session' }).click()
+  await page.getByRole('button', { name: 'Stop recording' }).click()
+  await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible()
+  const saved = await page.evaluate(() => new Promise(resolve => {
+    const open = indexedDB.open('reonic-site-visit', 1)
+    open.onsuccess = () => { const r = open.result.transaction('visit').objectStore('visit').get('active'); r.onsuccess = () => resolve(r.result) }
+  }))
+  expect(saved.segments.some(s => s.speaker === 'Unidentified speaker' && s.text.startsWith('Please wait.'))).toBe(true)
+  expect(saved.segments.find(s => s.text.includes('2000 euros'))).toMatchObject({ speaker: 'Copilot', interrupted: true })
+  const promises = await page.evaluate(async state => {
+    const { review } = await import('/visit.mjs')
+    const boot = await (await fetch('/api/bootstrap')).json()
+    return review(boot.fields, state).promises
+  }, saved)
+  expect(promises.some(p => p.quote.includes('2000 euros'))).toBe(false)
+})
+
+test('a queued question is dropped when the homeowner answers before playback', async ({ page }) => {
+  await page.addInitScript(fakeRealtime)
+  await stubNetwork(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start recording', exact: true }).click()
+  await page.getByRole('button', { name: 'Everyone agrees. Start recording' }).click()
+  await panel(page).getByRole('button', { name: 'Join with WebRTC' }).click()
+  await page.getByRole('button', { name: 'Connect live voice' }).click()
+  await page.waitForFunction(() => window.__realtime.channel?.readyState === 'open')
+  await emit(page, { type: 'session.created' })
+  await emit(page, { type: 'input_audio_buffer.speech_started', item_id: 'early-answer' })
+  await panel(page).getByRole('button', { name: 'Ask at next pause' }).click()
+  await emit(page, { type: 'input_audio_buffer.speech_stopped', item_id: 'early-answer' })
+  await emit(page, { type: 'conversation.item.input_audio_transcription.completed', item_id: 'early-answer', transcript: 'Installation should be in two to three months.' })
+  await expect(status(page)).toHaveText('Listening for the next turn.')
+  expect(await sentTypes(page)).not.toContain('response.create')
+  await panel(page).getByRole('button', { name: 'Leave live session' }).click()
+  await page.getByRole('button', { name: 'Stop recording', exact: true }).click()
+})
+
+test('screen preview sends one frame only on request; leaving releases capture; screenshot works', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360
+      const c = canvas.getContext('2d'); c.fillStyle = '#2864f5'; c.fillRect(0,0,640,360)
+      window.__display = canvas.captureStream(5)
+      return window.__display
+    }
+  })
+  const images = []
+  await page.route('**/api/survey/ask-image', route => {
+    images.push(route.request().postDataJSON())
+    return route.fulfill({ json: { answer: 'Glare hides the meter reading. Move slightly left and retake.' } })
+  })
+  await page.goto('/')
+  const visual = page.getByRole('complementary', { name: 'Visual copilot' })
+  await visual.locator('summary').click()
+  await visual.getByRole('button', { name: 'Select window', exact: true }).click()
+  await expect(visual.locator('video')).toBeVisible()
+  expect(images).toHaveLength(0)
+  await visual.getByRole('button', { name: 'Send frame and ask', exact: true }).click()
+  await expect(visual.getByRole('status')).toContainText('Move slightly left')
+  expect(images).toHaveLength(1)
+  expect(images[0].image).toMatch(/^data:image\/jpeg;base64,/)
+  await visual.getByRole('button', { name: 'Leave screen share' }).click()
+  expect(await page.evaluate(() => window.__display.getTracks().every(track => track.readyState === 'ended'))).toBe(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await visual.getByLabel('Send screenshot').setInputFiles(new URL('../public/survey-icon-192.png', import.meta.url).pathname)
+  await expect.poll(() => images.length).toBe(2)
+  await expect(visual.getByRole('status')).toContainText('Move slightly left')
+})
 
 test('site visit: start, ask, answer, cancel and hang up with live voice', async ({ page }) => {
   const errors = []

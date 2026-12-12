@@ -11,6 +11,10 @@
   --lime: #c9f174;
   --white: #fff;
 }
+body.embedded-visit { --ink: #191c24; --green: #2864f5; --muted: #727884; --line: #e7e9ef; --lime: #edf2ff; color: #191c24; background: #f7f8fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+body.embedded-visit .hero { background: #2864f5; }
+body.embedded-visit h1, body.embedded-visit h2, body.embedded-visit h3 { font-family: inherit; }
+#visual-copilot { padding: 16px 24px 90px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }
@@ -336,3 +340,9 @@ dialog::backdrop { background: #10211bb3; }
 .open-data-result { display: grid; gap: 3px; margin: 0 16px 16px; padding: 10px; border-radius: 10px; background: #eef5ef; font-size: .85rem; }
 .open-data-result.warn { background: #fbe9e4; color: #7a2617; }
 .open-data-result small { color: inherit; opacity: .85; overflow-wrap: anywhere; }
+body.embedded-visit .sidebar, body.embedded-visit .mobile-nav, body.embedded-visit .top-new { display: none; }
+body.embedded-visit .layout { display: block; }
+body.embedded-visit .workspace { margin: 0; width: 100%; padding-bottom: 0; }
+.embedded-tabs { display: flex; gap: 14px; font-size: 13px; }
+.embedded-tabs a { color: #2864f5; white-space: nowrap; }
+body.embedded-visit .desktop-crumb, body.embedded-visit .mobile-brand { display: none; }
