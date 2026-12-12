@@ -1,6 +1,95 @@
 # Reonic Site Visit Copilot
 
-A phone-first web prototype for consultants who capture photos and conversations during a site visit, and planners who turn that evidence into an offer.
+Photos and the conversation from a home visit go in. The installer's Reonic checklist comes out filled, with the evidence for every answer and flags for what is missing, contradictory or easy to overlook. A phone-first web app for the consultant on site and the planner in the office.
+
+Reonic track · CSEE x OpenAI Hackathon, Munich, December 2026.
+
+## The 5-minute demo
+
+```sh
+npm ci
+npm start          # http://localhost:4173
+```
+
+1. **A visit happens.** *New visit → Visit 1*. A real Reonic conversation (30 minutes, anonymous speakers) and nine unsorted photos go in. The pipeline panel shows the four steps running.
+2. **The checklist fills itself.** *Checklist*: every answer shows its photo or its quote. *Photos*: each photo sits in its upload slot. Signatures stay empty.
+3. **Gaps and conflicts.** *Visit overview → Before you leave* lists the flags: old meter cabinet with the quoted €3,500, a meter reading that does not match the photo, photos the consultant took but did not upload, the account holder's date of birth. Add an email with another timeline (*Open transcript → Add email or message*): the field turns into a conflict, one tap settles it, the checklist updates and marks what changed.
+4. **How we know it works.** *Evaluation*: answer keys for all three Reonic conversations with their traps, 24 scripted visits, four hand-written ones, and the checks that still fail. `npm test`, `npm run test:e2e`, `npm run evaluate`.
+
+Without an API key everything above runs on local rules and our photo labels. With `OPENAI_API_KEY` in `.env` the same buttons run the model pipeline (see *Enable the OpenAI pipeline*).
+
+More to show: *Import photos* takes many photos at once (try the corrugated roof and the half-timbered house from the challenge images); *Checklist → Other checklist* fills a different checklist with conditional items; *Checklist → Export JSON* gives the output format from the challenge brief; *Address check* asks the Bavarian monument register whether the building is listed; *Start recording* is the live voice copilot.
+
+## Pipeline design
+
+Separate steps with one job each, not one giant prompt. Every step has its own input and output, its own test, and (with a model) its own trace.
+
+```mermaid
+flowchart LR
+  P[Unsorted photos] --> S1a[1a Sort: strict slot check, run twice]
+  P --> S1b[1b Read: coded findings + slot suggestion]
+  P --> Q[Quality: blur, glare, finger, dark]
+  T[Transcript, voice note, email] --> S2[2 Extract facts with segment, basis, revises]
+  T --> V[Verify: spelled-out meter numbers]
+  O[Address] --> S2b[Open data: monument register]
+  S1a --> X[3 Cross-check]
+  S1b --> X
+  Q --> X
+  S2 --> X
+  V --> X
+  S2b --> X
+  X --> F[4 Fill: value, status, evidence, confidence]
+  F --> FL[Flags for consultant and planner]
+  U[Correction, new photo, new message] --> X
+```
+
+| Step | What it does | Where |
+|---|---|---|
+| 0 Checklist | Flattens any Reonic checklist (blocks, segments, items) and keeps the show/hide conditions | `flattenChecklist` in `public/visit.mjs` |
+| 1a Sort photos | A strict check of six slots with hard visibility rules ("serial number and 1.8.0 reading in the same frame"). Runs twice; only two agreeing checks attach a photo on their own | `observePhoto`, `reviewPhoto` in `server.mjs`, rules in `public/photo-review.mjs` |
+| 1b Read photos | One call that answers in fixed codes only: fuse type, wooden board, meter type and reading, roof covering, obstacles, half-timbering, heating, hot water, wallbox. It also suggests a slot for the other ten upload slots. A closed cover is "not visible", never a guess | `describePhoto` in `server.mjs`, `photoFindings` in `public/photo-review.mjs` |
+| Quality | Brightness and detail in the browser before upload, then blur, glare, fingers and cropping from the model. Fills the checklist's own "Photo quality check" item | `photoData` in `public/app.mjs` |
+| 2 Extract facts | One call returns every statement that answers an item, with its segment index, who said it, how solid it is (`measured`, `document`, `stated`, `estimate`) and whether it corrects an earlier answer. It does not resolve contradictions. Without a key, `public/transcript-rules.mjs` does the same deterministically | `transcriptFacts` in `server.mjs` |
+| Verify | Deterministic parsers check what the model returned: a meter number spelled "one E S Y, one one six one…" must parse to the same digits, otherwise the field asks for a person | `spokenSerial`, `public/numbers.mjs` |
+| 3 Cross-check | First what was said: a measurement or a document beats an estimate, a later correction replaces the earlier answer, and the superseded quote stays visible. Then photo against conversation: agreement raises the confidence, disagreement is a conflict with one option per source. "Not sure" never overrules a definite photo, it keeps a person in the loop. A photo the consultant mentions but did not upload is told apart from a photo nobody took | `review` in `public/visit.mjs` |
+| 4 Fill | Radio: one option. Checkbox: all that apply. Free text: a short answer. Image: the photos. Signature: empty. Status is `filled`, `missing`, `conflict` or `needs human` (confidence below 65 %, personal data, hedged answers). Conditional items are filled only while shown | `review`, `exportChecklist` |
+| Flags | Rules of thumb from the brief: screw-in fuses or a wooden board → cabinet replacement; corrugated fibre cement → possible asbestos (with the year of construction against the 1993 ban); main fuse not readable → confirm, do not guess; rotating-disc meter → meter change; no tank with a heat pump → plan one; under 5 m to the neighbours; passage under 75 cm; existing PV, solar thermal, wallbox; spoken meter reading ≠ photographed one; the contract holder is another person | `review` |
+| Refine | A correction or a confirmation is the highest source. It stays in place when new evidence arrives, and the evidence is offered as a suggestion. Every change marks the fields it moved | `state.edits`, `changed` in `public/app.mjs` |
+
+Why two photo calls: the strict check is deliberately conservative (it attaches a meter photo only when number and reading are readable). The reading step is what spots the old cabinet or the asbestos roof. A reading that nothing else supports is capped at 85 % confidence, and below 65 % the answer is prefilled but waits for a person.
+
+## How we tested
+
+There is no hidden test set, so we built our own.
+
+| Suite | What it checks | Result offline (local rules, labelled photos) |
+|---|---|---|
+| Reonic transcripts 1 to 3 | Hand-written answer keys for the three real conversations plus our photo picks: 58 answers and 21 flag checks. The keys contain the traps: "as soon as possible" that becomes "in four to six months", a neighbour distance guessed at six metres and measured at 3.60, a forgotten second meter, a balcony kit the family forgot, the wife as contract holder | 75 of 79 |
+| Scripted variants | 24 generated visits over cabinet, tile, hot water, wallbox, timeline | 120 of 120 |
+| Hand-written visits | 4 short visits with indirect wording | 19 of 20 |
+| Model-written visits | `npm run evaluate -- --model`: the model writes 24 conversations from answer keys, then extracts them again; also scores the three real transcripts with the model | needs a key |
+
+`npm run evaluate` prints every miss with the expected answer and the reason. The same report is the *Evaluation* page, with a confidence calibration chart per suite.
+
+**Read the first number with care.** The local rules were written while reading these three transcripts, so 75 of 79 shows what the rules cover, not how they generalise. Generalisation is what the model path and the model-written visits measure.
+
+Automated checks:
+
+- `npm test`: 53 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
+- `npm run test:e2e`: 5 browser tests in headless Chromium, offline. The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
+- `npm run check`, and CI on every push.
+
+## Known limitations
+
+- **Not verified against the live API on this branch.** The photo-reading step (`photo_findings`), the richer transcript schema (`basis`, `revises`, `photoMentions`, `speakers`) and the Langfuse scores were built and tested against a local stand-in. Run one test visit with a key before the demo (see `docs/VERIFY_WITH_KEY.md`).
+- **The local rules are English and fitted to three conversations.** They are the offline fallback and a regression suite. German conversations need the model.
+- **Photo facts offline come from our hand-written labels**, matched by the original file name. With a vision key the model reads the photo.
+- **Ambiguous scenes need one tap.** A lawn or a wall cannot be told apart as "heat pump location" or "wall penetration" from one photo. The model suggests, the consultant confirms.
+- **Known misses** (shown on the Evaluation page): the desired size when it is only implied ("ten, eleven is plenty"), details of an existing system, the lowest point of the access route when it is measured in another sentence, "leave the charger off the quote".
+- **No speaker identification offline** beyond "who measures and photographs is the consultant". A played video or a phone call is ignored when it has three lines or fewer.
+- **Address check covers Bavaria** (monument register) and needs internet. It is a hint: only the monument authority decides.
+- **Single device, no accounts.** The visit lives in the browser (IndexedDB).
+- **Images:** only the AI-generated challenge photos are used. No public images.
 
 ## Run locally
 
@@ -13,28 +102,16 @@ npm start
 
 Open http://localhost:4173. To preview the phone layout on a computer, switch on the device toolbar in Chrome or Edge DevTools. Camera and microphone capture on a physical phone need HTTPS. The local server binds to 127.0.0.1 by default.
 
-## Try the demo
+Use **New visit** for a blank visit, a test visit, or the small demo. Import a Reonic JSON transcript or a plain-text transcript in **Conversation**, and photos with **Import photos**. The active visit, recorded audio, transcripts and photos are stored in this browser.
 
-1. Expand **Planner summary** in the example visit. Open the **Before you leave** reminders to inspect the quoted cabinet cost, unreadable meter photo and PV sizing review.
-2. Open **Retake the meter photo**, then **View photo guide** and **Use sample retake**. The second example has a readable 1.8.0 reading and still needs a serial number. The service connection box sample is a labelled demo fixture.
-3. Open **Checklist**, expand **Roof pitch**, and save a correction. The evidence becomes the consultant correction. Assign photos in **Photos** when needed.
-4. Open **Handover** and switch to **Deutsch**. Original transcript quotes remain in their source language. The demo cabinet quote comes from Reonic example transcript 1.
-5. Open **Evaluation** to see separate results for 24 scripted visits and four independently written visits, with a confidence chart for each. Run the same evaluation with `npm run evaluate`.
+## Offline browser tests
 
-Use **New visit** for a blank visit, or import a Reonic JSON transcript or a plain-text transcript in **Conversation**. The active visit, recorded audio, transcripts and photos are stored in this browser once capture finishes.
-
-## Offline browser test
-
-`npm run test:e2e` drives the site-visit flow in headless Chromium: start a recording, join the live copilot, have it ask a question, answer it, cancel a second question, leave the live session and stop the recording. Chromium supplies a fake microphone, and the test replaces the WebRTC connection and every OpenAI endpoint with scripted stand-ins, so it needs no API key and makes no paid calls, even with a private `.env`. It starts its own server on port 4199 (set `E2E_PORT` to change it).
-
-Install the browser once per machine:
+`npm run test:e2e` drives the app in headless Chromium: the demo story, batch import, another checklist, the photo step with a stubbed model, and the live voice flow (start a recording, join the live copilot, have it ask a question, answer it, cancel a second question, leave and stop). Chromium supplies a fake microphone, and the tests replace the WebRTC connection and every OpenAI endpoint with scripted stand-ins, so they need no API key and make no paid calls, even with a private `.env`. They start their own server on port 4199 (set `E2E_PORT` to change it).
 
 ```sh
 npx playwright install chromium
 npm run test:e2e
 ```
-
-The other checks are `npm run check`, `npm test` and `npm run evaluate`.
 
 ## Transcribe without an API key
 
@@ -73,9 +150,9 @@ Set `OPENAI_API_KEY` in the server environment before running `npm start`. The d
 
 ### Photo evidence
 
-Photo analysis can use its own project key via `REONIC_VISION_API_KEY`. If a project key is already configured for live voice, `REONIC_VISION_USE_REALTIME_KEY=1` enables it for photo analysis too. Restart the server after changing the setup. Adding a real photo with vision enabled makes one API call, followed by a second check only when the first finds enough evidence for automatic assignment.
+Photo analysis can use its own project key via `REONIC_VISION_API_KEY`. If a project key is already configured for live voice, `REONIC_VISION_USE_REALTIME_KEY=1` enables it for photo analysis too. Restart the server after changing the setup. Adding a real photo with vision enabled makes two API calls in parallel (the strict slot check and the reading step), followed by a second strict check only when the first finds enough evidence for automatic assignment.
 
-Automatic photo assignment requires two checks to agree on the subject and the visibility criteria for the same checklist slot. A meter close-up needs the serial number and the 1.8.0 register with its reading in the same frame. An electrical enclosure with a printed amperage still needs a label or human confirmation to establish its purpose. The photo model provides no technical field values. Numeric readings, roof material, fuse ratings, and replacement decisions stay open for human entry or separate evidence.
+Automatic photo assignment requires two checks to agree on the subject and the visibility criteria for the same checklist slot. A meter close-up needs the serial number and the 1.8.0 register with its reading in the same frame. An electrical enclosure with a printed amperage still needs a label or human confirmation to establish its purpose. The strict check itself returns no technical values. Those come from the separate reading step, in fixed codes and with capped confidence: fuse type, wooden board, meter type, a readable 1.8.0 value, roof covering, obstacles. The cross-check turns them into answers and flags (screw-in fuses → cabinet replacement, corrugated sheets → possible asbestos) and compares them with the conversation. Whatever is hidden or unreadable stays open: a closed cover is never guessed.
 
 The photo card and visit reminders explain why a photo needs a retake or confirmation. A consultant can confirm an appropriate slot after checking it, and that decision replaces any automatic assignment. Photos from previous versions remain in the visit and can be re-confirmed under the current rules. Here, two checks are deliberately conservative, and ambiguous room, yard, and wall photos can be assigned by the consultant.
 
@@ -83,17 +160,27 @@ Run `npm run evaluate:photos` against a running server with vision enabled. This
 
 The transcript pipeline extracts facts and commitments and reconciles the evidence against the actual Reonic checklist. It leaves unsupported fields open and marks signatures as awaiting a person. The local demo uses a small set of text rules, labelled challenge photos, and basic brightness/detail checks on new uploads.
 
-**Run model simulation** generates 24 transcripts from predefined answer keys and scores the model’s extraction on them and the four hand-written transcripts separately. This uses multiple API calls. To run it in the terminal, use `npm run evaluate -- --model`. Image labels are fixed for both groups. The reports cover five fields and do not measure vision performance or establish production calibration.
+**Run model simulation** generates 24 transcripts from predefined answer keys and scores the model’s extraction on them and the four hand-written transcripts separately. This uses multiple API calls. To run it in the terminal, use `npm run evaluate -- --model`. Image labels are fixed for both groups. The scripted and model-written reports cover five fields; the three Reonic transcripts are scored on their full answer keys. None of them measures vision performance (photos are labelled) or establishes production calibration. `npm run evaluate:photos` is the check for the photo step.
 
 The sizing check is a planner review hint for the demo scenario. Its thresholds are prototype heuristics. The cost list displays quoted amounts where a cabinet quote is present and uses relative impact for gaps without a quoted price. This is a single-device prototype with checklist-bound voice questions. Native app packaging is future work.
 
-## Rules, real test case and tracing
+## More sources and other checklists
 
-- **Rules** in `public/visit.mjs`: a meter cabinet with screw-in fuses or a wooden board → replacement Yes (citing the photo); rotating-disc meter → meter change; a 1.8.0 reading read aloud that differs from the photographed one → "check which meter"; half-timbered facade → heritage check; heat pump with only an instantaneous heater → plan a tank. When sources disagree the photo is shown before the conversation and a consultant correction overrides both, but the disagreement stays a conflict.
+- **Email or message** (*Open transcript → Add email or message*): read like the conversation, shown as "Email" in the evidence. A later message that disagrees with the visit is a conflict, not a silent overwrite.
+- **Address check**: the Bavarian monument register (Bayerisches Landesamt für Denkmalpflege, open WMS) through an address search (Photon, OpenStreetMap data). It prefills "Is the building listed?" at 60 % so a person confirms, and raises a planner flag for a listed building or a protected ensemble. `opendata.mjs`.
+- **Any checklist**: *Checklist → Other checklist* imports a Reonic checklist JSON or loads `examples/checklist.electrical.en.json`. Items are matched by id (model) and by title (rules), image slots are offered to the photo step by title, and `conditionalAction` (show or hide on a selected part) decides what is filled.
+- **Ask for what is missing**: the handover drafts an email to the homeowner in English or German with the open items they can answer. It is a draft; nothing is sent.
+
+## Rules, numbers and tracing
+
 - **Numbers** in `public/numbers.mjs`: German and English separators (48.312,7 / 48,312.7) and spoken numbers in both languages.
 - **Photo labels** in `public/photo-labels.mjs`: our hand-written labels for the 48 challenge photos. Offline, an uploaded challenge photo with its original file name uses these labels instead of the vision model.
-- **Real case**: Reonic transcript 1 with our photo picks and hand-checked answers (`reonicCases`), scored as its own suite. Offline it only shows what the local rules can do; run `npm run evaluate -- --model` for the model.
-- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST` to trace every model call (photos included).
-- **Tests**: `npm test` (all files in `tests/`).
+- **Answer keys** in `public/visit.mjs` (`reonicCases`): each expected answer names the segments or the photo it comes from.
+- **Langfuse**: set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and optionally `LANGFUSE_HOST`. Every model call is a trace (photos included), tagged with its pipeline step and grouped into one session per visit. `npm run evaluate -- --model` adds an evaluation trace with one accuracy score per suite and the missed checks.
 
-OpenAI setup references are available in the [quickstart](https://developers.openai.com/api/docs/quickstart), the [vision guide](https://developers.openai.com/api/docs/guides/images-vision), and the [transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).
+## Documents
+
+- `docs/SPEC.md`: what the challenge asks for, the team's merged ideas, and the status of each.
+- `docs/DEMO.md`: the demo script, the pitch outline and how to put numbers on the business impact.
+- `docs/VERIFY_WITH_KEY.md`: the checks to run once with an API key before the demo.
+- `PHOTO_EVALUATION.md`, `TEAM_HANDOFF.md`: earlier notes on the strict photo check and the voice work.

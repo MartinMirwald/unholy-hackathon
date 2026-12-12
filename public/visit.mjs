@@ -70,7 +70,7 @@ export function labelledPhoto(index) {
   const label = photoLabels[index]
   if (!label) return null
   return {
-    id: 'label-' + index, name: guide[label.role]?.title || label.slots[0] || 'Site photo', role: label.role,
+    id: 'label-' + index, name: guide[label.role]?.title || label.slots[0] || 'Site photo', role: label.role, file: label.file,
     url: '/photo/' + index, facts: label.facts, quality: label.quality, slotTitles: label.slots, sample: true,
   }
 }
@@ -174,7 +174,8 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
   }
   for (const image of photos) {
     const labeledExample = image.sample && !image.quality?.length
-    const evidence = source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : ''), { url: image.url })
+    const file = image.file ? { file: image.file } : {}
+    const evidence = source('photo', image.name + (image.confirmedSlots?.length ? ' · Consultant confirmed' : ''), { url: image.url, ...file })
     const matching = labeledExample && !image.confirmedSlots?.length
       ? fields.filter(field => field.type === 'Image' && (field.title === guide[image.role]?.field || image.slotTitles?.includes(field.title))).map(field => field.id)
       : reviewedPhotoSlots(image)
@@ -186,11 +187,11 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     // nothing else supports asks for a human instead of looking certain.
     const findings = !image.sample && image.review?.status !== 'retake' ? image.review?.findings : null
     if (findings) {
-      const reading = source('photo', image.name + ' · AI photo reading', { url: image.url, ai: true })
+      const reading = source('photo', image.name + ' · AI photo reading', { url: image.url, ai: true, ...file })
       const certainty = Math.min(.85, Math.max(.3, Number(findings.confidence) || .6))
       for (const [key, value] of Object.entries(findings.facts || {})) if (value) add(key, candidate([value], reading, certainty))
       if (!matching.length) {
-        const suggested = source('photo', image.name + ' · suggested slot, please confirm', { url: image.url, ai: true })
+        const suggested = source('photo', image.name + ' · suggested slot, please confirm', { url: image.url, ai: true, ...file })
         for (const id of findings.suggested || []) if (byId.get(id)?.type === 'Image') add(id, candidate([image.name], suggested, .5, { suggested: true }))
       }
     }
@@ -319,7 +320,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       const evidence = [stated?.evidence, person && transcriptSource(person, personIndex)].filter(Boolean)
       if (stated || person) result = {
         status: 'needs human', values: stated ? stated.values : [], evidence, confidence: stated ? stated.confidence : null,
-        note: person ? 'The electricity contract is in another person’s name. The grid operator needs the account holder’s date of birth.' : 'Personal data: confirm with the customer before it is submitted.',
+        note: person ? 'The electricity contract is not in the name of the person who was first asked. Check that this is the account holder’s date of birth.' : 'Personal data: confirm with the customer before it is submitted.',
       }
     }
     if (field.type === 'Checkbox' && /photo quality check/i.test(field.title) && photos.length && !result.values.length) {
@@ -497,14 +498,14 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
 // one entry per item with value, status, confidence, evidence and note, plus the flags.
 export function exportChecklist(result, meta = {}) {
   const evidence = item => item.evidence.filter(source => !source.superseded).map(source =>
-    source.kind === 'photo' ? { type: 'photo', file: source.label.replace(/ · .*$/, ''), ...(source.ai ? { read_by: 'vision model' } : {}), ...(/ · rule: /.test(source.label) ? { rule: source.label.split(' · rule: ')[1] } : {}) }
+    source.kind === 'photo' ? { type: 'photo', file: source.file || (source.url?.startsWith('data:') ? source.label.replace(/ · .*$/, '') : source.url), shows: source.label.replace(/ · .*$/, ''), ...(source.ai ? { read_by: 'vision model' } : {}), ...(/ · rule: /.test(source.label) ? { rule: source.label.split(' · rule: ')[1] } : {}) }
       : source.kind === 'transcript' ? { type: 'transcript', segment: source.index, quote: source.quote, speaker: source.label }
         : source.kind === 'manual' ? { type: 'correction', by: 'consultant' } : { type: source.kind, text: source.label })
   return {
     visit: meta.name || null, generated_at: meta.time || new Date().toISOString(),
     items: Object.fromEntries(result.items.map(item => [item.id, {
       title: item.title, section: item.block + ' · ' + item.section, type: item.type,
-      value: item.type === 'Signature' ? null : ['Checkbox','Image'].includes(item.type) ? item.values : item.values[0] ?? null,
+      value: item.type === 'Signature' ? null : item.type === 'Image' ? [...new Set(evidence(item).filter(source => source.type === 'photo').map(source => source.file))] : item.type === 'Checkbox' ? item.values : item.values[0] ?? null,
       status: item.status,
       ...(item.confidence != null && item.type !== 'Image' ? { confidence: Math.round(item.confidence * 100) / 100 } : {}),
       ...(item.evidence.length ? { evidence: evidence(item) } : {}),

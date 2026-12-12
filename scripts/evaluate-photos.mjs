@@ -2,6 +2,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import AdmZip from 'adm-zip'
+import { photoLabels } from '../public/photo-labels.mjs'
+import { parseNumber } from '../public/numbers.mjs'
 
 const { values } = parseArgs({ options: { url: { type: 'string', default: 'http://localhost:4173' }, ids: { type: 'string' } } })
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -29,7 +31,16 @@ for (let start = 0; start < ids.length; start += 6) {
       if (!response.ok) throw new Error(review.error || 'HTTP ' + response.status)
       const expected = expectedRoles.get(id) || (shouldHold.has(id) ? 'hold' : null)
       const correct = expected === 'hold' ? !review.slots.length : expected ? review.role === expected && review.status === 'accepted' : null
-      return { id, status: review.status, role: review.role, assigned: review.slots.length, reason: review.quality[0]?.en, expected, correct }
+      // The reading step against our hand-written labels: every labelled fact is one check.
+      const read = review.findings?.facts || {}
+      const facts = Object.entries(photoLabels[id]?.facts || {}).map(([key, value]) => ({
+        key, expected: value, read: read[key] ?? null,
+        correct: key === 'meterReading' ? Math.floor(parseNumber(read[key], 'en') ?? -1) === Math.floor(parseNumber(value, 'en')) : String(read[key] ?? '').toLowerCase() === String(value).toLowerCase(),
+      }))
+      // A fact the model reports that the label does not have. Not wrong by itself, but worth a look.
+      const extra = Object.keys(read).filter(key => !(key in (photoLabels[id]?.facts || {})))
+      return { id, status: review.status, role: review.role, assigned: review.slots.length, reason: review.quality[0]?.en, expected, correct,
+        caption: review.findings?.caption, suggested: review.findings?.suggested?.length || 0, facts, extra }
     } catch (error) {
       return { id, status: 'error', error: error.message }
     }
@@ -42,5 +53,7 @@ for (let start = 0; start < ids.length; start += 6) {
 console.log(JSON.stringify({ total: results.length, byStatus: results.reduce((counts, item) => {
   counts[item.status] = (counts[item.status] || 0) + 1
   return counts
-}, {}), labeled: results.filter(item => item.expected).length, matching: results.filter(item => item.correct).length }))
+}, {}), labeled: results.filter(item => item.expected).length, matching: results.filter(item => item.correct).length,
+  reading: { labelledFacts: results.flatMap(item => item.facts || []).length, matching: results.flatMap(item => item.facts || []).filter(fact => fact.correct).length,
+    misses: results.flatMap(item => (item.facts || []).filter(fact => !fact.correct).map(fact => item.id + ' ' + fact.key + ': expected ' + fact.expected + ', read ' + fact.read)) } }))
 if (results.some(item => item.status === 'error')) process.exitCode = 1
