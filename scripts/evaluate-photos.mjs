@@ -9,6 +9,8 @@ const zip = new AdmZip(join(root, '2026_12_11_munich_csse_Hackathon', 'Hackathon
 const images = zip.getEntries().filter(entry => entry.entryName.startsWith('Hackathon Images/') && entry.name.endsWith('.jpeg'))
 const ids = values.ids ? values.ids.split(',').map(Number) : images.map((_, index) => index)
 const endpoint = new URL('/api/analyze-photo', values.url)
+// Groups this run's photo reviews into one Langfuse session when the server traces.
+const session = 'photo-evaluation-' + Date.now()
 
 // Manually inspected examples. The rest are an exploratory pass without a presumed label.
 const expectedRoles = new Map([[0,'tile'], [7,'tile'], [15,'roof'], [17,'tile'], [19,'cabinet'], [23,'roof'], [34,'cabinet'], [41,'tile']])
@@ -21,7 +23,7 @@ for (let start = 0; start < ids.length; start += 6) {
     try {
       const image = 'data:image/jpeg;base64,' + zip.readFile(entry).toString('base64')
       const response = await fetch(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Visit-Id': session },
         body: JSON.stringify({ image, expected: null }),
         signal: AbortSignal.timeout(240_000),
       })
