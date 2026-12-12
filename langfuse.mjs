@@ -26,7 +26,8 @@ export async function traceGeneration({ name, model, input, output, error, start
   const traceId = randomUUID()
   const now = new Date().toISOString()
   const batch = [
-    { id: randomUUID(), type: 'trace-create', timestamp: now, body: { id: traceId, name, metadata, tags: ['site-visit-copilot'] } },
+    // One Langfuse session per site visit, so the photo and transcript steps of a visit read as one story.
+    { id: randomUUID(), type: 'trace-create', timestamp: now, body: { id: traceId, name, metadata, sessionId: metadata?.visit, tags: ['site-visit-copilot', 'step:' + name] } },
     { id: randomUUID(), type: 'generation-create', timestamp: now, body: {
       id: randomUUID(), traceId, name, model,
       input: slim(input), output: output ?? null, metadata,

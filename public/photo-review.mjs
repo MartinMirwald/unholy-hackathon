@@ -22,6 +22,69 @@ const qualityQuestions = {
 
 export const photoQualityCodes = Object.keys(qualityQuestions)
 
+// Pipeline step 1b: what the photo step reads from a photo. The model answers with fixed codes only
+// (no free-form conclusions); this table turns the codes into the facts the cross-check works with.
+export const findingCodes = {
+  fuses: ['screw_in', 'circuit_breakers', 'mixed', 'not_visible'],
+  meter_board: ['wooden', 'modern', 'not_visible'],
+  meter: ['ferraris', 'digital', 'not_visible'],
+  register: ['1.8.0', '2.8.0', 'not_visible'],
+  roof_covering: ['beaver_tail', 'flat_tile', 'pantile', 'frankfurt_pan', 'corrugated_sheets', 'other', 'not_visible'],
+  roof_features: ['chimney', 'skylight', 'dormer', 'satellite_dish', 'solar_thermal_collectors', 'pv_modules', 'tree_shading'],
+  building: ['half_timbered', 'other', 'not_visible'],
+  heating: ['gas', 'oil', 'heat_pump', 'other', 'not_visible'],
+  hot_water: ['storage_tank', 'instantaneous_heater', 'not_visible'],
+  issues: ['blur', 'dark', 'glare', 'finger', 'cropped'],
+}
+const findingFacts = {
+  fuses: { screw_in: ['fuseType', 'Screw-in fuses'], circuit_breakers: ['fuseType', 'Circuit breakers'], mixed: ['fuseType', 'Screw-in fuses and circuit breakers'] },
+  meter_board: { wooden: ['board', 'Wooden board'], modern: ['board', 'Plastic or metal'] },
+  meter: { ferraris: ['meterType', 'Ferraris (rotating disc)'], digital: ['meterType', 'Digital'] },
+  roof_covering: { beaver_tail: ['tile', 'Beaver tail'], flat_tile: ['tile', 'Flat tile'], pantile: ['tile', 'Pantile'], frankfurt_pan: ['tile', 'Frankfurt pan tile'], other: ['tile', 'Other'], corrugated_sheets: ['tile', 'Other'] },
+  building: { half_timbered: ['halfTimbered', 'Yes'] },
+  heating: { gas: ['heating', 'Gas'], oil: ['heating', 'Oil'], heat_pump: ['heating', 'Heat pump'] },
+  hot_water: { storage_tank: ['hotWater', 'Hot water storage tank'], instantaneous_heater: ['hotWater', 'Instantaneous water heater'] },
+}
+const findingIssues = {
+  ...qualityQuestions,
+  finger: message('A finger or another object covers part of the photo. Can you retake it with a clear lens?', 'Ein Finger oder Gegenstand verdeckt einen Teil des Fotos. Können Sie es mit freier Linse wiederholen?'),
+}
+
+/**
+ * Turn the model's coded photo reading into facts, a suggested image slot and quality problems.
+ * `slots` is the list the model chose from: [{ code, ids }] where ids are the checklist image items
+ * that share that slot title. Anything unreadable stays out: a missing value is a gap, not a guess.
+ */
+export function photoFindings(raw, slots = []) {
+  if (!raw || typeof raw !== 'object') return null
+  const facts = {}
+  for (const [name, table] of Object.entries(findingFacts)) {
+    const hit = table[raw[name]]
+    if (hit) facts[hit[0]] = hit[1]
+  }
+  if (raw.roof_covering === 'corrugated_sheets') facts.roofRisk = 'Possible fibre cement'
+  const features = Array.isArray(raw.roof_features) ? raw.roof_features.filter(code => findingCodes.roof_features.includes(code)) : []
+  if (features.includes('solar_thermal_collectors')) facts.solarThermal = 'Yes'
+  if (features.includes('pv_modules')) facts.existingPV = 'Yes'
+  const obstacles = features.filter(code => !['solar_thermal_collectors', 'pv_modules'].includes(code)).map(code => code.replace(/_/g, ' '))
+  if (obstacles.length) facts.obstacles = obstacles.join(', ')
+  if (raw.wallbox === true) facts.wallboxPresent = 'Yes'
+  const reading = String(raw.reading ?? '').replace(/[^\d.,]/g, '')
+  if (raw.register === '1.8.0' && /\d{3}/.test(reading)) facts.meterReading = reading
+  if (raw.register === '2.8.0' && /\d/.test(reading)) facts.meterReading28 = reading
+  const serial = String(raw.serial ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (serial.length >= 8 && /\d{4}/.test(serial)) facts.meterNumber = serial
+  const rating = String(raw.fuse_rating ?? '').match(/(?:(\d)\s*[x×]\s*)?(\d{2,3})\s*A\b/i)
+  if (rating) facts.fuseRating = (rating[1] ? rating[1] + ' × ' : '') + rating[2] + ' A'
+  const slot = slots.find(item => item.code === raw.slot)
+  const issues = (Array.isArray(raw.issues) ? raw.issues : []).filter(code => Object.hasOwn(findingIssues, code))
+  return {
+    caption: String(raw.caption ?? '').slice(0, 80).trim(),
+    confidence: Math.min(1, Math.max(0, Number(raw.confidence) || 0)),
+    facts, suggested: slot ? slot.ids : [], issues: issues.map(code => findingIssues[code]),
+  }
+}
+
 const missingQuestions = {
   cabinet: message('Can you take a straight-on photo showing the full cabinet, the installed meter and the breaker layout? Leave sealed covers in place.', 'Können Sie den gesamten Zählerschrank mit eingebautem Zähler und Sicherungsanordnung frontal fotografieren? Versiegelte Abdeckungen geschlossen lassen.'),
   fuse: message('Is this the service connection box? Confirm it from a visible label or documentation. Leave covers in place.', 'Ist das der Hausanschlusskasten? Prüfen Sie die Bezeichnung am Kasten oder in den Unterlagen. Abdeckungen geschlossen lassen.'),

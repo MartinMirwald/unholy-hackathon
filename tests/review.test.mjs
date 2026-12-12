@@ -49,11 +49,13 @@ test('transcript 1: tank downstairs and attic heater are both ticked, no tank fl
   assert.ok(!ids(result).includes('hot-water-tank'))
 })
 
-test('transcript 1: homeowner guess and consultant correction stay visible as a conflict', () => {
+test('transcript 1: the consultant corrects the homeowner\'s tile guess, and the guess stays visible as superseded', () => {
   const tile = item(review(fields, t1), 'Tile type')
   assert.equal(tile.values[0], 'Frankfurt pan tile')
-  assert.equal(tile.status, 'conflict')
+  assert.equal(tile.status, 'filled')
   assert.equal(tile.evidence[0].kind, 'photo')
+  assert.ok(tile.evidence.some(source => source.superseded && /beaver tails/.test(source.quote)))
+  assert.match(tile.note, /superseded/)
 })
 
 test('"no hot water tank" plus a tank photo is a conflict, not a merge', () => {
@@ -92,7 +94,7 @@ test('real-case suite runs offline and keeps model-only fields honest', async ()
   const report = await runSuite(fields, undefined, undefined, undefined, [t1])
   const real = report.suites[0]
   assert.ok(real.real)
-  assert.equal(real.fields, 18)
+  assert.equal(real.fields, 27)
   for (const title of ['Meter cabinet replacement', 'Tile type', 'How is hot water supplied?', 'flag meter-mismatch', 'no flag heritage']) {
     assert.ok(!real.misses.some(miss => miss.field === title), title)
   }

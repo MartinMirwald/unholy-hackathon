@@ -1,4 +1,4 @@
-import { parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
+import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, retakes, review, visitQuestions } from './visit.mjs'
 import { realtimeVoice } from './realtime.mjs'
 import { photoReviewReason, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
@@ -20,6 +20,7 @@ let boot, state, result, evaluation, modelEvaluation
 let view = tabs.some(tab => tab[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'visit'
 let filter = 'all'
 let role = ''
+let targetSlot = ''
 let language = 'en'
 let busy = ''
 let recording = false
@@ -32,13 +33,21 @@ const audioUrls = new Map()
 const askedQuestions = new Set()
 let toastTimer
 let database
+// Pipeline progress shown on the visit page while photos and the transcript are processed.
+let pipeline = null
+// Checklist items whose answer or status changed with the last photo, transcript or correction.
+let changed = new Set()
+let lastSignature = null
+// The checklist this visit fills: its own imported one, or the example checklist from the challenge.
+const activeFields = () => state?.checklist ? flattenChecklist(state.checklist) : boot.fields
+const visitContext = () => ({ visit: state.id, ...(state.checklist ? { checklist: state.checklist } : {}) })
 
 function blank(sample = false) {
   return {
     id: uuid(), sample, name: sample ? boot.demo.name : 'New site visit',
     place: sample ? boot.demo.place : 'Add visit details', hero: sample ? boot.demo.hero : '',
     segments: sample ? boot.demo.segments : [], photos: sample ? boot.demo.photos : [],
-    edits: {}, confirmed: [], extracted: null, recordings: [],
+    edits: {}, confirmed: [], extracted: null, recordings: [], checklist: null,
   }
 }
 
@@ -105,8 +114,22 @@ function top() {
     (recording ? recordingStatus + liveStatus : action('new', 'New visit', 'plus', 'top-new')) + '</div>'
 }
 
+function signatures() {
+  const map = new Map(result.items.map(item => [item.id, item.status + '|' + item.values.join('|')]))
+  map.visit = state.id
+  return map
+}
+
 function render() {
-  result = review(boot.fields, state)
+  result = review(activeFields(), state)
+  // Compare the checklist before and after each input, so the user sees what a new photo,
+  // transcript or correction changed.
+  const now = signatures()
+  if (lastSignature?.visit === state.id) {
+    const moved = [...now].filter(([id, signature]) => lastSignature.has(id) && lastSignature.get(id) !== signature).map(([id]) => id)
+    if (moved.length) changed = pipeline?.running ? new Set([...changed, ...moved]) : new Set(moved)
+  } else changed = new Set()
+  lastSignature = now
   top()
   main.innerHTML = ({ visit: overview, checklist, photos, handover, evaluation: evaluationPage })[view]()
   main.setAttribute('aria-busy', 'false')
@@ -146,9 +169,10 @@ function overview() {
     (state.hero ? '<img class="hero-photo" src="' + escape(state.hero) + '" alt="Exterior of the example home">' : '') +
     '<div class="hero-content"><div class="hero-status"><i></i>' + (recording ? 'Recording in progress' : state.sample ? 'Example visit' : 'In progress') + '</div>' +
     '<h1>' + escape(state.name) + '</h1><p>' + icon('map-pin') + escape(state.place) + '</p>' +
-    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Add photo', 'camera', 'hero-secondary') + '</div></div></section>' +
+    '<div class="hero-actions">' + action(recording ? 'stop' : 'record', recording ? 'Stop recording' : 'Start recording', recording ? 'square' : 'mic', 'bright', busy ? 'disabled' : '') + action('photo', 'Take photo', 'camera', 'hero-secondary') + action('import-photos', 'Import photos', 'images', 'hero-secondary') + '</div></div></section>' +
     (recording ? voiceControls() : '') +
-    (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
+    pipelinePanel() + changeBanner() +
+    (busy && !pipeline?.running ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
     (!recording && !busy && latest?.status === 'ready' ? '<div class="recording-ready">' + icon('circle-check') + '<strong>Recording transcribed</strong>' +
       action('recording-transcript', 'Read transcript', 'file-text', 'outline', 'data-id="' + latest.id + '"') + '</div>' : '') +
     '<section class="stats" aria-label="Visit progress">' + stats.map(([glyph,value,label,target]) => '<a class="stat" href="#' + target + '">' + icon(glyph) + '<div><b>' + value + '</b><small>' + label + '</small></div>' + icon('arrow-up-right','stat-arrow') + '</a>').join('') + '</section>' +
@@ -164,6 +188,33 @@ function overview() {
     state.recordings.map(recordingCard).join('') +
     action('transcript', 'Open transcript', 'file-text', 'outline full') +
     action('import-audio', 'Import recording', 'upload', 'outline full', busy || recording ? 'disabled' : '') + '</section></div></div>'
+}
+
+// The four pipeline steps, shown while a visit is processed and kept as a summary afterwards.
+function pipelinePanel() {
+  if (!pipeline) return ''
+  const reading = state.photos.filter(image => image.review?.findings || image.labelled).length
+  const facts = state.extracted ? (state.extracted.facts || []).length : null
+  const open = result.items.filter(item => item.status === 'conflict' || item.status === 'needs human').filter(item => item.type !== 'Signature').length
+  const filled = result.items.filter(item => item.status === 'filled').length
+  const steps = [
+    ['camera', 'Sort and read photos', pipeline.photos.total ? pipeline.photos.done + ' of ' + pipeline.photos.total + ' photos' + (reading ? ' · ' + reading + ' read' : '') : 'No photos yet', pipeline.photos.total ? pipeline.photos.done >= pipeline.photos.total : null],
+    ['quote', 'Extract facts from the conversation', pipeline.transcript === 'working' ? 'Reading ' + state.segments.length + ' transcript segments…' : state.segments.length ? (facts != null ? facts + ' facts from the model' : 'Local rules') + ' · ' + state.segments.length + ' segments' : 'No transcript yet', pipeline.transcript === 'working' ? false : state.segments.length ? true : null],
+    ['git-compare', 'Cross-check photos and conversation', open + ' answer' + (open === 1 ? '' : 's') + ' need a person', pipeline.running ? false : true],
+    ['list-checks', 'Fill the checklist', filled + ' filled · ' + result.actions.length + ' flags', pipeline.running ? false : true],
+  ]
+  return '<section class="panel pipeline" aria-label="Pipeline progress"><div class="pipeline-head"><h2>' + (pipeline.running ? 'Filling the checklist…' : 'Checklist filled from this visit') + '</h2>' +
+    (pipeline.running ? '' : '<div class="pipeline-actions"><a class="btn primary" href="#checklist">' + icon('list-checks') + '<span>Review checklist</span></a>' + action('dismiss-pipeline', 'Hide', 'x', 'outline') + '</div>') + '</div>' +
+    '<ol>' + steps.map(([glyph, title, detail, done], index) => '<li class="' + (done === true ? 'done' : done === false ? 'working' : 'idle') + '"><span class="step-mark">' + icon(done === true ? 'check' : glyph) + '</span><div><b>' + (index + 1) + '. ' + title + '</b><small>' + escape(detail) + '</small></div></li>').join('') + '</ol></section>'
+}
+
+function changeBanner() {
+  if (!changed.size || pipeline?.running) return ''
+  const titles = [...new Set(result.items.filter(item => changed.has(item.id)).map(item => item.title))]
+  if (!titles.length) return ''
+  return '<div class="change-banner" role="status">' + icon('refresh-cw') + '<span><b>' + titles.length + ' checklist field' + (titles.length === 1 ? '' : 's') + ' updated</b> ' +
+    escape(titles.slice(0, 3).join(' · ') + (titles.length > 3 ? ' and ' + (titles.length - 3) + ' more' : '')) + '</span>' +
+    (view === 'checklist' ? '' : '<a href="#checklist">Show</a>') + action('dismiss-changes', 'Dismiss', null, 'link') + '</div>'
 }
 
 function recordingCard(capture) {
@@ -243,33 +294,67 @@ function realtimeControls(live) {
 
 function evidence(item) {
   if (!item) return ''
-  return '<div class="evidence">' + icon(item.kind === 'photo' ? 'image' : item.kind === 'manual' ? 'pencil' : 'quote') +
-    '<div><b>' + escape(item.label) + '</b>' + (item.quote ? '<p>“' + escape(item.quote) + '”</p>' : '') +
+  return '<div class="evidence' + (item.superseded ? ' superseded' : '') + '">' + icon(item.kind === 'photo' ? 'image' : item.kind === 'manual' ? 'pencil' : item.kind === 'rule' ? 'scan-search' : 'quote') +
+    '<div><b>' + escape(item.label) + (item.superseded ? ' · superseded' : '') + '</b>' + (item.quote ? '<p>“' + escape(item.quote) + '”</p>' : '') +
     (item.url ? '<img src="' + escape(item.url) + '" alt="' + escape(item.label) + '">' : '') + '</div></div>'
 }
 
 function checklist() {
-  const status = { filled: 'green', missing: 'neutral', conflict: 'amber', 'needs human': 'amber' }
+  const status = { filled: 'green', missing: 'neutral', conflict: 'red', 'needs human': 'amber' }
+  const fillable = result.items.filter(item => item.type !== 'Signature')
+  const count = name => fillable.filter(item => item.status === name).length
+  const filters = [['all', 'All', fillable.length], ['review', 'Needs review', count('conflict') + count('needs human')], ['missing', 'Missing', count('missing')], ['filled', 'Filled', count('filled')]]
   const sections = new Map()
   for (const item of result.items) {
-    if (filter === 'review' && (item.status === 'filled' || item.type === 'Signature')) continue
+    if (filter === 'review' && !['conflict', 'needs human'].includes(item.status) || filter !== 'all' && item.type === 'Signature') continue
+    if (filter === 'missing' && item.status !== 'missing' || filter === 'filled' && item.status !== 'filled') continue
     const name = item.block + ' · ' + item.section
     sections.set(name, [...(sections.get(name) || []), item])
   }
-  return pageHead('Checklist','Review answers, evidence, and items to confirm.') +
-    '<div class="segmented" aria-label="Checklist filter">' + action('filter-all','All fields',null,filter === 'all' ? 'selected' : '') +
-    action('filter-review','Needs review',null,filter === 'review' ? 'selected' : '') + '</div>' +
-    '<div class="checklist">' + [...sections].map(([name,items]) => '<section class="panel"><div class="check-heading"><h2>' + escape(name) + '</h2><span>' + items.length + ' fields</span></div>' +
-    items.map(item => '<details class="check-item"><summary><span><b>' + escape(item.title) + '</b><small>' + escape(item.values.join(', ') || (item.type === 'Signature' ? 'Awaiting signature' : 'No answer yet')) + '</small></span><span class="pill ' + status[item.status] + '">' + item.status + '</span>' + icon('chevron-down') + '</summary>' +
-      '<div class="check-body">' + item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' ? '<p class="muted">Confidence: ' + Math.round(item.confidence * 100) + '%</p>' : '') +
-      (['Image','Signature'].includes(item.type) ? '' : action('edit', 'Correct answer', 'pencil', 'outline', 'data-id="' + item.id + '"')) + '</div></details>').join('') + '</section>').join('') + '</div>'
+  const answer = item => item.values.join(', ') || (item.type === 'Signature' ? 'Left empty: a person signs' : item.mentioned ? 'Photo mentioned, not uploaded' : 'No answer yet')
+  const body = item => {
+    const openConflict = item.status === 'conflict' && item.options?.length > 1
+    return '<div class="check-body">' +
+      (item.note ? '<p class="note">' + icon(item.status === 'conflict' ? 'triangle-alert' : 'info') + '<span>' + escape(item.note) + '</span></p>' : '') +
+      (openConflict ? '<div class="resolve"><b>Which one is right?</b>' + item.options.map((option, index) => '<button type="button" class="btn outline" data-action="resolve" data-id="' + item.id + '" data-option="' + index + '">' + icon('check') + '<span>' + escape(option.values.join(', ')) + '<small>' + escape(option.evidence.label) + '</small></span></button>').join('') + '</div>' : '') +
+      (item.suggestion ? '<div class="resolve"><b>The evidence says “' + escape(item.suggestion.values.join(', ')) + '”</b><small>' + escape(item.suggestion.evidence?.label || '') + '. Your correction stays until you change it.</small>' +
+        action('reset-edit', 'Use the evidence', 'rotate-ccw', 'outline', 'data-id="' + item.id + '"') + '</div>' : '') +
+      item.evidence.map(evidence).join('') + (item.confidence != null && item.type !== 'Image' ? '<p class="muted">Confidence: ' + Math.round(item.confidence * 100) + '%</p>' : '') +
+      (item.type === 'Signature' ? '' : item.type === 'Image' ? action('photo', 'Add photo', 'camera', 'outline', 'data-slot="' + item.id + '"') + action('import-photos', 'Import from library', 'images', 'outline', 'data-slot="' + item.id + '"')
+        : '<div class="dialog-actions">' + action('edit', 'Correct answer', 'pencil', 'outline', 'data-id="' + item.id + '"') +
+          (item.status === 'needs human' && item.values.length && !state.edits[item.id] ? action('accept', 'Confirm answer', 'check', 'primary', 'data-id="' + item.id + '"') : '') + '</div>') + '</div>'
+  }
+  return pageHead('Checklist', escape(state.checklist?.name || 'Example checklist') + ' · every answer shows its evidence. Correct a field or add a photo and the checklist updates.',
+    '<div class="head-actions">' + action('export-json', 'Export JSON', 'download', 'outline') + action('import-checklist', 'Other checklist', 'file-json', 'outline') + '</div>') +
+    changeBanner() +
+    '<div class="segmented" aria-label="Checklist filter">' + filters.map(([id, label, total]) => action('filter-' + id, label + ' <i>' + total + '</i>', null, filter === id ? 'selected' : '')).join('') + '</div>' +
+    '<div class="checklist">' + ([...sections].map(([name,items]) => '<section class="panel"><div class="check-heading"><h2>' + escape(name) + '</h2><span>' + items.length + ' field' + (items.length === 1 ? '' : 's') + '</span></div>' +
+    items.map(item => '<details class="check-item' + (changed.has(item.id) ? ' changed' : '') + '"' + (item.status === 'conflict' ? ' open' : '') + '><summary><span><b>' + escape(item.title) + '</b><small>' + escape(answer(item)) + '</small></span>' +
+      (changed.has(item.id) ? '<span class="pill blue">updated</span>' : '') + '<span class="pill ' + status[item.status] + '">' + item.status + '</span>' + icon('chevron-down') + '</summary>' + body(item) + '</details>').join('') + '</section>').join('') ||
+      '<p class="empty">No fields in this view.</p>') + '</div>'
+}
+
+// Photos sorted into the checklist's upload slots: what is in each slot, what is only suggested, what is missing.
+function slotBoard() {
+  const slots = new Map()
+  for (const item of result.items.filter(item => item.type === 'Image')) if (!slots.has(item.title)) slots.set(item.title, item)
+  const thumbs = item => state.photos.filter(image => item.evidence.some(source => source.url === image.url)).slice(0, 3)
+  return '<section class="panel slot-board">' + cardHead('Upload slots', 'Where each photo landed. A suggested slot needs one confirmation.', '<span class="pill dark">' + [...slots.values()].filter(item => item.status === 'filled').length + ' of ' + slots.size + ' filled</span>') +
+    '<div class="slot-grid">' + [...slots.values()].map(item => '<div class="slot ' + (item.status === 'filled' ? 'filled' : item.status === 'needs human' ? 'suggested' : 'empty') + '"><div class="slot-thumbs">' +
+      (thumbs(item).map(image => '<button type="button" data-action="photo-detail" data-id="' + escape(image.id) + '" aria-label="Open ' + escape(image.name) + '"><img src="' + escape(image.url) + '" alt=""></button>').join('') || icon(item.mentioned ? 'image-off' : 'image-plus')) + '</div>' +
+      '<b>' + escape(item.title) + '</b><small>' + (item.status === 'filled' ? item.evidence.length + ' photo' + (item.evidence.length === 1 ? '' : 's') : item.status === 'needs human' ? 'Suggested: confirm' : item.mentioned ? 'Taken on site, not uploaded' : 'Missing') + '</small>' +
+      (item.status === 'filled' ? '' : action('photo', 'Add', 'camera', 'outline', 'data-slot="' + item.id + '"')) + '</div>').join('') + '</div></section>'
 }
 
 function photos() {
-  return pageHead('Photos', boot.visionAvailable ? 'Photo review uses API credit and asks for confirmation when evidence is unclear.' : 'Add photos and confirm the checklist slots they support.', action('photo','Add photo','camera','primary')) +
+  const chips = image => Object.values(image.review?.findings?.facts || (image.labelled ? image.facts : {}) || {}).slice(0, 4)
+  return pageHead('Photos', boot.visionAvailable ? 'Each photo is sorted into its slot, read for details and checked for quality. Unclear ones ask for one confirmation.' : 'Add photos and confirm the checklist slots they support.',
+    '<div class="head-actions">' + action('import-photos','Import photos','images','outline') + action('photo','Take photo','camera','primary') + '</div>') +
     (busy ? '<div class="inline-status" role="status">' + escape(busy) + '</div>' : '') +
+    slotBoard() +
     '<section class="photo-grid">' + (state.photos.length ? state.photos.map(image => '<article class="panel photo-card"><img src="' + escape(image.url) + '" alt="' + escape(image.name) + '"><div><h2>' + escape(image.name) + '</h2>' +
       '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
+      (chips(image).length ? '<p class="chips">' + chips(image).map(value => '<span class="pill neutral">' + escape(value) + '</span>').join('') + '</p>' : '') +
       (photoReviewReason(image) ? '<p class="muted">' + escape(photoReviewReason(image).en) + '</p>' : '') +
       action('photo-detail', photoReviewReason(image) && !image.confirmedSlots?.length ? 'Review photo' : 'Photo details', 'arrow-up-right', 'outline', 'data-id="' + escape(image.id) + '"') + '</div></article>').join('') : '<p class="empty">Add your first site photo to start the evidence library.</p>') +
     '</section><section class="panel guide-panel">' + cardHead('Capture examples','Choose a subject to see a reference photo.') + '<div class="guide-grid">' +
@@ -287,12 +372,14 @@ function photoReviewLabel(image) {
 function showPhotoDetail(id) {
   const image = state.photos.find(photo => photo.id === id)
   if (!image) return
-  const slots = boot.fields.filter(field => field.type === 'Image')
-  const suggestions = reviewedPhotoSlots(image)
+  const slots = activeFields().filter(field => field.type === 'Image')
+  const suggestions = reviewedPhotoSlots(image).length ? reviewedPhotoSlots(image) : image.review?.findings?.suggested || []
+  const read = Object.values(image.review?.findings?.facts || {})
   const reason = photoReviewReason(image)
   modal(escape(image.name), '<img class="guide-example" src="' + escape(image.url) + '" alt="' + escape(image.name) + '">' +
     '<p><strong>' + photoReviewLabel(image) + '</strong></p>' +
     (reason ? '<p class="muted">' + escape(reason.en) + '</p>' : '') +
+    (read.length ? '<p class="chips"><b>Read from the photo:</b> ' + read.map(value => '<span class="pill neutral">' + escape(value) + '</span>').join('') + '</p>' : '') +
     '<form id="photo-form" data-id="' + escape(id) + '"><label class="field">Checklist slot<select name="slot" required><option value="">Choose a slot</option>' +
     slots.map(field => '<option value="' + field.id + '"' + (field.id === (suggestions[0] || image.slots?.[0]) ? ' selected' : '') + '>' + escape(field.title + ' · ' + field.section) + '</option>').join('') + '</select></label>' +
     '<label class="field inline"><input type="checkbox" name="confirmed" required>I can see the requested subject and read the details required by this slot.</label>' +
@@ -362,11 +449,12 @@ function evaluationPage() {
     (!report ? '<p class="empty">Loading the visit suite…</p>' : '<div class="handover-grid">' +
     report.suites.map(suite => '<section class="panel handover-card"><h2>' + escape(suite.label) + '</h2><p class="metric">' +
       Math.round(100 * suite.correct / suite.fields) + '%</p><p class="muted">' + suite.correct + ' / ' + suite.fields + (suite.real ? ' answer and flag checks' : ' field checks') + ' across ' + suite.visits + ' visit' + (suite.visits === 1 ? '' : 's') + '</p>' +
-      (suite.real && !modelEvaluation ? '<p class="muted">Local rules only. Answers stated only in conversation need the model: run the model evaluation.</p>' : '') + '<h3>Confidence calibration</h3>' +
+      (suite.real && !modelEvaluation ? '<p class="muted">Local rules only. These rules were written while reading the three transcripts, so this number shows coverage, not how well they generalise. Run the model evaluation for the model’s result.</p>' : '') +
+      (suite.real ? '<p class="muted">The answer keys include the traps in each conversation: a changed timeline, a guessed distance that is measured later, a forgotten meter, the account holder’s date of birth.</p>' : '') + '<h3>Confidence calibration</h3>' +
       '<div class="chart-key"><i></i> Predicted <i></i> Observed</div>' +
       suite.calibration.map(bin => '<div class="chart-row"><span>' + Math.round(bin.min * 100) + '–' + Math.round(bin.max * 100) + '% · n=' + bin.count + '</span><div><div class="bar predicted" style="--width:' + (bin.predicted * 100) + '%">' + Math.round(bin.predicted * 100) + '%</div><div class="bar observed" style="--width:' + (bin.observed * 100) + '%">' + Math.round(bin.observed * 100) + '%</div></div></div>').join('') +
       (suite.misses.length ? '<details><summary>' + suite.misses.length + ' missed field' + (suite.misses.length === 1 ? '' : 's') + '</summary><ul>' +
-        suite.misses.map(miss => '<li>' + escape(miss.visit + ' · ' + miss.field + ' · expected ' + (miss.expected ?? 'no answer') + ', got ' + (miss.actual ?? 'no answer')) + '</li>').join('') + '</ul></details>' : '') +
+        suite.misses.map(miss => '<li>' + escape(miss.visit + ' · ' + miss.field + ' · expected ' + (miss.expected ?? 'no answer') + ', got ' + (miss.actual ?? 'no answer')) + (miss.why ? '<small class="muted"> (' + escape(miss.why) + ')</small>' : '') + '</li>').join('') + '</ul></details>' : '') +
       '</section>').join('') + '</div><p class="evaluation-note">These fixtures use pre-labelled sample images. The chart measures scored answers on this suite. It does not validate image recognition or establish production calibration.</p>' +
       '<section class="panel handover-card"><h2>Example simulated transcript</h2>' + report.sample.map(segment => '<p><b>' + escape(segment.speaker) + '</b> ' + escape(segment.text) + '</p>').join('') + '</section>')
 }
@@ -374,6 +462,32 @@ function evaluationPage() {
 function modal(title, body) {
   dialog.innerHTML = '<div class="dialog-head"><h2>' + title + '</h2><button type="button" class="icon-button" aria-label="Close dialog" data-action="close">' + icon('x') + '</button></div>' + body
   if (!dialog.open) dialog.showModal()
+}
+
+function showExport() {
+  const output = exportChecklist(result, { name: state.name })
+  modal('Filled checklist (JSON)', '<p class="muted">One entry per checklist item with value, status, confidence and evidence, plus the flags. Signatures stay empty.</p>' +
+    '<pre id="export-json" class="export" tabindex="0">' + escape(JSON.stringify(output, null, 2)) + '</pre><div class="dialog-actions">' +
+    action('download-json', 'Download', 'download', 'primary') + action('copy-json', 'Copy', 'copy', 'outline') + '</div>')
+}
+
+function downloadExport() {
+  const blob = new Blob([JSON.stringify(exportChecklist(result, { name: state.name }), null, 2)], { type: 'application/json' })
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'reonic-checklist-' + state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.json' })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+function showChecklistPicker() {
+  modal('Fill another checklist', '<p class="muted">Every installer builds their own checklists from the same blocks. Load any Reonic checklist JSON and the same pipeline fills it, including blocks that only appear under a condition.</p><div class="dialog-actions">' +
+    action('upload-checklist', 'Import checklist JSON', 'upload', 'primary') + action('sample-checklist', 'Try: electrical pre-check', 'file-json', 'outline') +
+    (state.checklist ? action('default-checklist', 'Back to the example checklist', 'rotate-ccw', 'outline') : '') + '</div>')
+}
+
+// Stretch goal "more sources": an email or message from the homeowner fills what the visit did not cover.
+function showMessageForm() {
+  modal('Add an email or message', '<p class="muted">Paste what the homeowner wrote before or after the visit. It is read like the conversation, and answers show “Email” as their source.</p>' +
+    '<form id="message-form"><label class="field">From<input name="from" value="Homeowner" required></label><label class="field">Message<textarea name="message" rows="6" required placeholder="We have a balcony solar kit on the garage, and we would like the installation in 2-3 months."></textarea></label><button class="btn primary" type="submit">Add and analyze</button></form>')
 }
 
 function showGuide(id) {
@@ -387,16 +501,19 @@ function showGuide(id) {
 function showTranscript() {
   const options = '<div class="dialog-actions">' + action('upload-transcript','Import transcript','file-text','outline') +
     action('import-audio','Import recording','upload','outline', busy || recording ? 'disabled' : '') +
+    action('add-message','Add email or message','mail','outline') +
     [1,2,3].map(id => action('sample-transcript','Sample ' + id,null,'outline','data-id="' + id + '"')).join('') + '</div>'
-  const text = state.segments.map(segment => segment.speaker + ': ' + segment.text).join('\n')
+  const text = state.segments.filter(segment => !segment.reference).map(segment => segment.speaker + ': ' + segment.text).join('\n')
   modal('Conversation transcript', '<p class="muted">Import a Reonic transcript or paste notes with one speaker per line.</p>' + options +
     '<form id="transcript-form"><label class="field">Transcript<textarea name="transcript" rows="9" placeholder="Homeowner: We would like solar and a wallbox.">' + escape(text) + '</textarea></label><button class="btn primary" type="submit">Analyze transcript</button></form>')
 }
 
-function focusRole(nextRole) {
+// `slot` is set when the user adds a photo from a checklist item: the photo then goes to that slot.
+function focusRole(nextRole, slot, library = false) {
   role = nextRole || ''
+  targetSlot = slot || ''
   if (dialog.open) dialog.close()
-  $('#photo-input').click()
+  $(library ? '#photos-input' : '#photo-input').click()
 }
 
 async function analyzeTranscript(segments) {
@@ -406,17 +523,52 @@ async function analyzeTranscript(segments) {
   if (!boot.connected || !segments.length) return render()
   const visitId = state.id
   busy = 'Analyzing transcript…'
+  if (pipeline) pipeline.transcript = 'working'
   render()
   try {
-    const extraction = await request('/api/analyze-transcript', { segments })
+    const extraction = await request('/api/analyze-transcript', { segments, ...visitContext() })
     if (state.id === visitId && state.segments === segments) state.extracted = extraction
   } catch (error) {
     notify(error.message + ' Local transcript analysis is available.')
   } finally {
     busy = ''
+    if (pipeline) pipeline.transcript = 'done'
     save()
     render()
   }
+}
+
+// A complete test visit in one step: a real Reonic conversation, our photo picks for it, and the
+// answer key it is scored against. With a vision key the photos go through the live photo step;
+// without one they use our hand-written labels.
+async function loadCase(number) {
+  if (recording || busy) return notify('Finish the current capture first.')
+  let visit
+  try { visit = await request('/api/case/' + number) } catch (error) { return notify(error.message) }
+  clearAudio()
+  state = { ...blank(), name: 'Test visit ' + number, place: visit.name, caseId: visit.id }
+  pipeline = { running: true, photos: { done: 0, total: visit.photos.length }, transcript: null }
+  changed = new Set()
+  save()
+  dialog.close()
+  navigate('visit')
+  const visitId = state.id
+  const photoStep = (async () => {
+    if (!boot.visionAvailable) {
+      state.photos = visit.photos.map(photo => labelledPhoto(photo.index)).filter(Boolean)
+      pipeline.photos.done = visit.photos.length
+      return
+    }
+    const files = await Promise.all(visit.photos.map(async photo => new File([await (await fetch('/photo/' + photo.index)).blob()], photo.file, { type: 'image/jpeg' })))
+    if (state.id === visitId) await addPhotos(files, '', '', true)
+  })()
+  await Promise.all([photoStep, analyzeTranscript(visit.segments)])
+  if (state.id !== visitId) return
+  pipeline.running = false
+  changed = new Set()
+  lastSignature = null
+  save()
+  render()
 }
 
 function updateTimer() {
@@ -813,7 +965,7 @@ function handleLiveEvent(live, event) {
       if (event.transcript?.trim()) {
         live.lastText = event.transcript
         appendLiveLine('Unidentified speaker', event.transcript, live.starts.get(event.item_id) ?? (Date.now() - startedAt) / 1000)
-        result = review(boot.fields, state)
+        result = review(activeFields(), state)
         queueHandsFreeQuestion(live)
       }
       live.starts.delete(event.item_id)
@@ -881,14 +1033,13 @@ async function photoData(file) {
   }
 }
 
-async function addPhoto(file, expected) {
+async function addPhoto(file, expected, slot = '', quiet = false) {
   const visitId = state.id
-  busy = 'Checking photo…'
-  render()
+  if (!quiet) { busy = 'Checking photo…'; render() }
   try {
     const { url, quality } = await photoData(file)
     const image = {
-      url, id: uuid(), name: file.name, role: expected,
+      url, id: uuid(), name: file.name, file: file.name, role: expected,
       review: quality.length
         ? { status: 'retake', slots: [], quality }
         : { status: 'unavailable', slots: [], quality: [unavailablePhotoReview] },
@@ -897,26 +1048,59 @@ async function addPhoto(file, expected) {
     if (!boot.visionAvailable && label) {
       // Offline stand-in for the vision model: our hand-written labels for the Reonic challenge photos,
       // used only when the upload keeps its original file name. Treated like the demo's labelled examples.
-      Object.assign(image, { sample: true, labelled: true, role: label.role || expected, facts: label.facts, slotTitles: label.slots, quality: [...quality, ...label.quality] })
+      Object.assign(image, { sample: true, labelled: true, name: boot.guide[label.role]?.title || label.slots[0] || 'Site photo', role: label.role || expected, facts: label.facts, slotTitles: label.slots, quality: [...quality, ...label.quality] })
       delete image.review
     }
     if (boot.visionAvailable && !quality.length) {
       try {
-        image.review = await request('/api/analyze-photo', { image: url, expected: expected || null })
+        image.review = await request('/api/analyze-photo', { image: url, expected: expected || null, ...visitContext() })
         image.role = image.review.role || expected
-      } catch {}
+        if (image.review.findings?.caption) image.name = image.review.findings.caption
+      } catch (error) { console.warn('Photo analysis failed:', error.message) }
     }
+    // Added from a checklist item: the consultant chose the slot, unless the photo has to be retaken.
+    if (slot && !reviewedPhotoSlots(image).length && image.review?.status !== 'retake' && !(image.sample && image.quality?.length)) image.confirmedSlots = [slot]
     if (visitId !== state.id) return
     state.photos = [image, ...state.photos]
     save()
     const reason = photoReviewReason(image)
-    notify(reason?.en || 'Photo added as checklist evidence.')
+    if (!quiet) notify(reason?.en || 'Photo added as checklist evidence.')
   } catch {
-    notify('This image could not be opened. Try a JPEG, PNG or WebP file.')
+    notify('“' + file.name + '” could not be opened. Try a JPEG, PNG or WebP file.')
   } finally {
-    busy = ''
-    render()
+    if (!quiet) { busy = ''; render() }
   }
+}
+
+// Unsorted photos go in together. Three run at a time, and the pipeline panel shows the progress.
+async function addPhotos(files, expected = '', slot = '', partOfVisit = false) {
+  if (!files.length) return
+  if (files.length === 1 && !partOfVisit) return addPhoto(files[0], expected, slot)
+  const visitId = state.id
+  if (!partOfVisit) {
+    pipeline = { running: true, photos: { done: 0, total: files.length }, transcript: null }
+    changed = new Set()
+  }
+  busy = 'Checking ' + files.length + ' photos…'
+  render()
+  const queue = [...files]
+  const worker = async () => {
+    while (queue.length && state.id === visitId) {
+      await addPhoto(queue.shift(), expected, slot, true)
+      if (pipeline) pipeline.photos.done++
+      if (state.id === visitId) render()
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, worker))
+  if (state.id !== visitId) return
+  busy = ''
+  if (!partOfVisit) {
+    pipeline.running = false
+    const open = state.photos.filter(image => photoReviewReason(image) && !image.confirmedSlots?.length).length
+    notify(files.length + ' photos sorted. ' + (open ? open + ' need a retake or confirmation.' : 'All attached to their slots.'))
+  }
+  save()
+  render()
 }
 
 async function loadEvaluation(useModel = false) {
@@ -942,10 +1126,13 @@ document.addEventListener('click', async event => {
   if (kind === 'close') dialog.close()
   if (kind === 'new') {
     if (recording || busy) return notify('Finish the current capture first.')
-    modal('New site visit', '<form id="new-form"><p class="muted">This replaces the visit currently stored on this device.</p><label class="field">Visit name<input name="name" placeholder="e.g. Weber residence" required></label><label class="field">Location<input name="place" placeholder="e.g. Munich, Germany"></label><div class="dialog-actions"><button class="btn primary">Create visit</button>' + action('reset-demo','Load demo',null,'outline') + '</div></form>')
+    modal('New site visit', '<form id="new-form"><p class="muted">This replaces the visit currently stored on this device.</p><label class="field">Visit name<input name="name" placeholder="e.g. Weber residence" required></label><label class="field">Location<input name="place" placeholder="e.g. Munich, Germany"></label><div class="dialog-actions"><button class="btn primary">Create visit</button>' + action('reset-demo','Load demo',null,'outline') + '</div></form>' +
+      '<div class="test-visits"><h3>Run a complete test visit</h3><p class="muted">A real Reonic conversation with our photo picks. Photos and transcript go through the whole pipeline' + (boot.connected ? ' with the model.' : ' with the local rules and photo labels.') + '</p><div class="dialog-actions">' +
+      [['1','Heat pump and PV'],['2','PV, battery and heat pump'],['3','Oil heating to heat pump']].map(([number, label]) => action('load-case', 'Visit ' + number + ' · ' + label, 'play', 'outline', 'data-id="' + number + '"')).join('') + '</div></div>')
   }
   if (kind === 'reset-demo') {
     state = blank(true)
+    pipeline = null
     clearAudio()
     save()
     dialog.close()
@@ -1018,10 +1205,42 @@ document.addEventListener('click', async event => {
   }
   if (kind === 'retry-audio') await transcribeRecording(id)
   if (kind === 'recording-transcript') showRecordingTranscript(id)
-  if (kind === 'photo') {
+  if (kind === 'photo' || kind === 'import-photos') {
     if (busy) return notify('Finish the current analysis first.')
-    focusRole(photoRole)
+    focusRole(photoRole, button.dataset.slot, kind === 'import-photos')
   }
+  if (kind === 'load-case') await loadCase(id)
+  if (kind === 'dismiss-pipeline') { pipeline = null; render() }
+  if (kind === 'dismiss-changes') { changed = new Set(); render() }
+  if (kind === 'resolve') {
+    // Settle a conflict with one tap: the chosen answer becomes the consultant's decision.
+    const option = result.items.find(item => item.id === id)?.options?.[Number(button.dataset.option)]
+    if (option) { state.edits[id] = option.values; save(); render() }
+  }
+  if (kind === 'accept') {
+    const item = result.items.find(item => item.id === id)
+    if (item?.values.length) { state.edits[id] = item.values; save(); render() }
+  }
+  if (kind === 'export-json') showExport()
+  if (kind === 'download-json') downloadExport()
+  if (kind === 'copy-json') {
+    try { await navigator.clipboard.writeText($('#export-json').textContent); notify('Checklist JSON copied.') } catch { notify('Select the text and copy it with Ctrl/Cmd+C.') }
+  }
+  if (kind === 'import-checklist') showChecklistPicker()
+  if (kind === 'upload-checklist') $('#checklist-input').click()
+  if (kind === 'sample-checklist' || kind === 'default-checklist') {
+    try {
+      state.checklist = kind === 'default-checklist' ? null : await request('/api/checklist/electrical')
+      state.edits = {}
+      state.extracted = null
+      save()
+      dialog.close()
+      navigate('checklist')
+      notify(kind === 'default-checklist' ? 'Back to the example checklist.' : 'Electrical pre-check loaded. The same pipeline fills it.')
+      if (boot.connected && state.segments.length) await analyzeTranscript(state.segments)
+    } catch (error) { notify(error.message) }
+  }
+  if (kind === 'add-message') showMessageForm()
   if (kind === 'guide') showGuide(photoRole)
   if (kind === 'sample-retake') {
     const image = retakes[photoRole]
@@ -1063,8 +1282,8 @@ document.addEventListener('click', async event => {
       notify('Sample transcript loaded.')
     } catch (error) { notify(error.message) }
   }
-  if (kind === 'filter-all' || kind === 'filter-review') {
-    filter = kind === 'filter-all' ? 'all' : 'review'
+  if (kind.startsWith('filter-')) {
+    filter = kind.slice(7)
     render()
     document.querySelector('[data-action="' + kind + '"]')?.focus()
   }
@@ -1116,6 +1335,7 @@ document.addEventListener('submit', async event => {
   const data = new FormData(form)
   if (form.id === 'new-form') {
     state = { ...blank(), name: data.get('name').trim() || 'New site visit', place: data.get('place').trim() || 'Location pending' }
+    pipeline = null
     clearAudio()
     save()
     dialog.close()
@@ -1132,7 +1352,7 @@ document.addEventListener('submit', async event => {
   if (form.id === 'photo-form') {
     const image = state.photos.find(photo => photo.id === form.dataset.id)
     const slot = data.get('slot')
-    if (!image || !data.has('confirmed') || !boot.fields.some(field => field.id === slot && field.type === 'Image')) return
+    if (!image || !data.has('confirmed') || !activeFields().some(field => field.id === slot && field.type === 'Image')) return
     image.confirmedSlots = [slot]
     save()
     dialog.close()
@@ -1142,15 +1362,43 @@ document.addEventListener('submit', async event => {
     if (busy || recording) return notify('Finish the current capture first.')
     dialog.close()
     const raw = data.get('transcript')
-    const original = state.segments.map(segment => segment.speaker + ': ' + segment.text).join('\n')
-    await analyzeTranscript(raw === original ? state.segments : parseTranscript(raw))
+    const spoken = state.segments.filter(segment => !segment.reference)
+    const original = spoken.map(segment => segment.speaker + ': ' + segment.text).join('\n')
+    // Emails and quoted reference lines are kept; only the spoken transcript is edited here.
+    await analyzeTranscript(raw === original ? state.segments : [...parseTranscript(raw), ...state.segments.filter(segment => segment.reference)])
+  }
+  if (form.id === 'message-form') {
+    if (busy || recording) return notify('Finish the current capture first.')
+    dialog.close()
+    const lines = data.get('message').split(/(?<=[.!?])\s+|\r?\n/).map(text => text.trim()).filter(Boolean)
+    const from = data.get('from').trim() || 'Homeowner'
+    await analyzeTranscript([...state.segments, ...lines.map(text => ({ timeSeconds: null, speaker: from, text, reference: 'Email' }))])
+    notify('Message added as a source.')
   }
 })
 
-$('#photo-input').addEventListener('change', async event => {
+for (const id of ['#photo-input', '#photos-input']) $(id).addEventListener('change', async event => {
+  const files = [...event.target.files]
+  event.target.value = ''
+  await addPhotos(files, role, targetSlot)
+})
+
+$('#checklist-input').addEventListener('change', async event => {
   const file = event.target.files[0]
   event.target.value = ''
-  if (file) await addPhoto(file, role)
+  if (!file) return
+  try {
+    const checklist = JSON.parse(await file.text())
+    if (!flattenChecklist(checklist).some(field => ['Radio','Checkbox','Freetext','Image'].includes(field.type))) throw new Error('This file has no checklist blocks. Choose a Reonic checklist JSON.')
+    state.checklist = { ...checklist, name: checklist.name || file.name.replace(/\.json$/i, '') }
+    state.edits = {}
+    state.extracted = null
+    save()
+    dialog.close()
+    navigate('checklist')
+    notify('Checklist loaded: ' + flattenChecklist(checklist).length + ' items.')
+    if (boot.connected && state.segments.length) await analyzeTranscript(state.segments)
+  } catch (error) { notify(error instanceof SyntaxError ? 'This file is not valid JSON.' : error.message) }
 })
 
 $('#transcript-input').addEventListener('change', async event => {

@@ -1,0 +1,189 @@
+// Edge cases for the offline fact extractor and the cross-check. Most come straight from the traps
+// in the three Reonic conversations: guesses that are measured later, forgotten meters, changed plans.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import AdmZip from 'adm-zip'
+import { exportChecklist, flattenChecklist, labelledPhoto, review } from '../public/visit.mjs'
+import { consultantSpeakers, offlineTranscript, photoMentions, spokenSerial } from '../public/transcript-rules.mjs'
+import { photoFindings } from '../public/photo-review.mjs'
+
+const data = new AdmZip(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url).pathname)
+const archive = name => JSON.parse(data.readAsText('data_reonic_big_hack/' + name))
+const fields = flattenChecklist(archive('checklist.example.en.json'))
+const electrical = JSON.parse(readFileSync(new URL('../examples/checklist.electrical.en.json', import.meta.url)))
+const item = (result, title) => result.items.find(entry => entry.title === title && entry.values.length) || result.items.find(entry => entry.title === title)
+const ids = result => result.actions.map(action => action.id)
+const talk = (...lines) => lines.map(([speaker, text], index) => ({ timeSeconds: index * 10, speaker, text }))
+const C = 'Consultant', H = 'Homeowner'
+
+test('a meter number spelled out digit by digit becomes the printed number', () => {
+  assert.equal(spokenSerial('One E S Y, one one six one, two zero four nine three seven.'), '1ESY1161204937')
+  assert.equal(spokenSerial('The meter number is one, I, T, R, zero zero five seven, two one four eight, six nine. And the reading is forty-eight thousand.'), '1ITR0057214869')
+  assert.equal(spokenSerial('Ceilings, two forty-five or so?'), null)
+  assert.equal(spokenSerial('And the attic one.'), null)
+})
+
+test('anonymous speakers: the one who measures and photographs is the consultant', () => {
+  const segments = archive('transcript-2.json').segments
+  assert.deepEqual([...consultantSpeakers(segments)], ['Speaker 1'])
+  // Speaker 4 is a customer video the consultant plays. Its wishes are not this household's.
+  const wishes = offlineTranscript(segments).cues.filter(cue => cue.key === 'customer')
+  assert.ok(wishes.every(cue => segments[cue.index].speaker !== 'Speaker 4'))
+  // One unlabelled speaker (no diarisation) is nobody in particular.
+  assert.equal(consultantSpeakers(talk(['Unidentified speaker', 'Let me photograph the meter cabinet.'])).size, 0)
+})
+
+test('a later, more realistic timeline replaces "as soon as possible"', () => {
+  const result = review(fields, { segments: talk([H, 'As soon as possible, honestly.'], [C, 'Okay.'], [H, 'Let’s be realistic. Two, three months from now.'], [C, 'Then two to three months.']) })
+  const timeline = item(result, 'When should the project be carried out?')
+  assert.deepEqual(timeline.values, ['In 2-3 months'])
+  assert.equal(timeline.status, 'filled')
+  assert.match(timeline.note, /superseded: corrected later/)
+})
+
+test('two different timelines with no correction stay a conflict the user settles with one tap', () => {
+  const result = review(fields, { segments: talk([H, 'As soon as possible.'], [C, 'Fine.'], [H, 'In 4-6 months would also work.']) })
+  const timeline = item(result, 'When should the project be carried out?')
+  assert.equal(timeline.status, 'conflict')
+  assert.deepEqual(timeline.options.map(option => option.values[0]).sort(), ['As soon as possible', 'In 4-6 months'])
+  const settled = review(fields, { segments: talk([H, 'As soon as possible.'], [C, 'Fine.'], [H, 'In 4-6 months would also work.']), edits: { [timeline.id]: timeline.options[1].values } })
+  assert.equal(item(settled, 'When should the project be carried out?').status, 'filled')
+})
+
+test('the measured distance to the neighbours replaces the homeowner\'s guess', () => {
+  const result = review(fields, { segments: talk([C, 'How far is it to the neighbour’s?'], [H, 'Six metres at least, I’d say.'], [C, 'Let me measure.'], [C, 'Three sixty. To the neighbour’s kitchen window.']) })
+  const distance = item(result, "How far is the heat pump's location from neighbouring buildings?")
+  assert.deepEqual(distance.values, ['< 5 m'])
+  assert.match(distance.note, /measurement on site replaces an estimate/)
+  assert.ok(ids(result).includes('noise-distance'))
+})
+
+test('the roofer\'s invoice replaces the remembered roof pitch', () => {
+  const result = review(fields, { segments: talk([C, 'Do you know the pitch?'], [H, 'The roofer said forty degrees, I think. Roughly.'], [C, 'Okay.'], [H, 'I have the roofer’s invoice here somewhere.'], [H, 'Here. Thirty-five degrees. Not forty.']) })
+  assert.deepEqual(item(result, 'Roof pitch').values, ['35°'])
+  assert.equal(item(result, 'Roof pitch').status, 'filled')
+})
+
+test('a single estimate is prefilled and asks for a person', () => {
+  const result = review(fields, { segments: talk([C, 'What’s the roof pitch roughly? Over thirty?'], [H, 'More like forty. Forty on the main roof.']) })
+  assert.deepEqual(item(result, 'Roof pitch').values, ['40°'])
+  assert.equal(item(result, 'Roof pitch').status, 'needs human')
+})
+
+test('the forgotten balcony kit corrects "no, nothing"', () => {
+  const result = review(fields, { segments: talk([C, 'Do you have any PV at all at the moment? A balcony module, anything?'], ['Partner', 'No, nothing.'], [H, 'Well, Jonas has that plug-in thing on his balcony.']) })
+  assert.deepEqual(item(result, 'Existing PV system (incl. balcony solar)').values, ['Yes'])
+  assert.ok(ids(result).includes('existing-systems'))
+})
+
+test('"not sure" on site plus an old cabinet in the photo: answer prefilled, a person decides', () => {
+  const result = review(fields, { segments: talk([C, 'Whether it has to be replaced, I honestly can’t say. The electrician has to look.'], [H, 'Hmm.']), photos: [labelledPhoto(22)] })
+  const cabinet = item(result, 'Meter cabinet replacement')
+  assert.deepEqual(cabinet.values, ['Yes'])
+  assert.equal(cabinet.status, 'needs human')
+  assert.match(cabinet.note, /left as “Not sure”/)
+})
+
+test('photo and conversation that agree are more certain than either alone', () => {
+  const said = talk([C, 'These are concrete, Frankfurt pan tiles.'], [H, 'Okay.'])
+  const alone = item(review(fields, { segments: said }), 'Tile type').confidence
+  const both = item(review(fields, { segments: said, photos: [labelledPhoto(41)] }), 'Tile type').confidence
+  assert.ok(both > alone)
+})
+
+test('a photo the consultant mentions but did not upload is flagged as such', () => {
+  const segments = talk([C, 'So, this is the old boiler. Let me get a picture of the whole thing.'], [H, 'Sure.'], [C, 'I’ll photograph the meter cabinet open.'], [H, 'Go ahead.'])
+  assert.deepEqual(photoMentions(segments).map(mention => mention.title), ['Photos of the current heating system', 'Photos of the meter cabinet'])
+  const result = review(fields, { segments, photos: [labelledPhoto(19)] })
+  assert.equal(item(result, 'Photos of the meter cabinet').status, 'filled')
+  const heating = item(result, 'Photos of the current heating system')
+  assert.equal(heating.status, 'missing')
+  assert.ok(heating.mentioned)
+  assert.match(result.actions.find(action => action.id === 'missing-upload').description.en, /Photos of the current heating system/)
+})
+
+test('the checklist\'s own photo quality item is filled from the quality checks', () => {
+  const clean = item(review(fields, { photos: [labelledPhoto(19), labelledPhoto(41)] }), 'Photo quality check')
+  assert.equal(clean.status, 'filled')
+  assert.equal(clean.values.length, 3)
+  const spoiled = item(review(fields, { photos: [labelledPhoto(19), labelledPhoto(3)] }), 'Photo quality check')
+  assert.equal(spoiled.status, 'needs human')
+  assert.ok(!spoiled.values.includes('No fingers, shadows or other objects in the picture'))
+  assert.ok(!spoiled.values.includes('No distracting reflections'))
+})
+
+test('a correction stays in place, and evidence that disagrees is offered as a suggestion', () => {
+  const tileId = fields.find(field => field.title === 'Tile type').id
+  const result = review(fields, { photos: [labelledPhoto(41)], edits: { [tileId]: ['Beaver tail'] } })
+  const tile = item(result, 'Tile type')
+  assert.deepEqual(tile.values, ['Beaver tail'])
+  assert.deepEqual(tile.suggestion.values, ['Frankfurt pan tile'])
+  const confirmed = item(review(fields, { photos: [labelledPhoto(41)], edits: { [tileId]: ['Frankfurt pan tile'] } }), 'Tile type')
+  assert.equal(confirmed.suggestion, undefined)
+  assert.deepEqual(confirmed.evidence.map(source => source.kind), ['manual', 'photo'])
+})
+
+test('an email from the homeowner is a source like the conversation', () => {
+  const segments = [{ timeSeconds: null, speaker: 'Homeowner', text: 'We already have balcony solar on the garage.', reference: 'Email' }, { timeSeconds: null, speaker: 'Homeowner', text: 'In 2-3 months would suit us.', reference: 'Email' }]
+  const result = review(fields, { segments })
+  assert.deepEqual(item(result, 'When should the project be carried out?').values, ['In 2-3 months'])
+  assert.match(item(result, 'When should the project be carried out?').evidence[0].label, /^Email · Homeowner/)
+})
+
+test('any checklist: conditional items are filled only while they are shown', () => {
+  const list = flattenChecklist(electrical)
+  const merging = review(list, { segments: archive('transcript-1.json').segments, photos: [labelledPhoto(19)] })
+  assert.deepEqual(item(merging, 'Meters need merging?').values, ['Yes'])
+  assert.match(item(merging, 'If meters are merged: both meter numbers').values[0], /1ESY1161204937 \+ 1EMH0015882306/)
+  assert.ok(item(merging, 'Meter location'), 'shown because the cabinet is replaced')
+  const single = review(list, { segments: archive('transcript-3.json').segments })
+  assert.deepEqual(item(single, 'Meters need merging?').values, ['No'])
+  assert.equal(item(single, 'If meters are merged: both meter numbers'), undefined)
+  assert.equal(item(single, 'Meter location'), undefined, 'hidden: the cabinet question is not answered with Yes')
+})
+
+test('asbestos warning names the year of construction when it is known', () => {
+  const result = review(fields, { segments: talk([H, 'The house was built in 1964.']), photos: [labelledPhoto(25)] })
+  const flag = result.actions.find(action => action.id === 'roofRisk')
+  assert.equal(flag.level, 'high')
+  assert.match(flag.description.en, /Built 1964, before the 1993 asbestos ban/)
+})
+
+test('photo reading: codes become facts, unreadable details stay out', () => {
+  const slots = [{ code: 'S1', ids: ['roof-a', 'roof-b'] }]
+  const read = photoFindings({ slot: 'S1', caption: 'Corrugated garage roof', confidence: .7, fuses: 'not_visible', meter_board: 'not_visible', meter: 'digital', register: '1.8.0', reading: '48312,7', serial: '', fuse_rating: 'unreadable',
+    roof_covering: 'corrugated_sheets', roof_features: ['dormer', 'solar_thermal_collectors'], building: 'half_timbered', heating: 'not_visible', hot_water: 'instantaneous_heater', wallbox: true, issues: ['finger', 'nonsense'] }, slots)
+  assert.deepEqual(read.facts, { meterType: 'Digital', tile: 'Other', halfTimbered: 'Yes', hotWater: 'Instantaneous water heater', roofRisk: 'Possible fibre cement', solarThermal: 'Yes', obstacles: 'dormer', wallboxPresent: 'Yes', meterReading: '48312,7' })
+  assert.deepEqual(read.suggested, ['roof-a', 'roof-b'])
+  assert.equal(read.issues.length, 1)
+  assert.equal(photoFindings(null), null)
+})
+
+test('an uploaded photo read by the model raises the asbestos flag and suggests its slot', () => {
+  const roofSlot = fields.find(field => field.title === 'Photos of the roof surfaces').id
+  const photo = { id: 'u1', name: 'Corrugated garage roof', url: 'data:image/jpeg;base64,AAAA', role: '', review: { status: 'confirm', slots: [], quality: [{ en: 'Confirm the slot.', de: '' }],
+    findings: { caption: 'Corrugated garage roof', confidence: .7, facts: { roofRisk: 'Possible fibre cement', tile: 'Other' }, suggested: [roofSlot] } } }
+  const result = review(fields, { photos: [photo] })
+  assert.ok(ids(result).includes('roofRisk'))
+  assert.equal(item(result, 'Photos of the roof surfaces').status, 'needs human')
+  assert.deepEqual(item(result, 'Tile type').values, ['Other'])
+  const confirmed = review(fields, { photos: [{ ...photo, confirmedSlots: [roofSlot] }] })
+  assert.equal(item(confirmed, 'Photos of the roof surfaces').status, 'filled')
+})
+
+test('export follows the output format from the challenge brief', () => {
+  const visit = { segments: archive('transcript-1.json').segments, photos: [19, 41, 3].map(labelledPhoto) }
+  const output = exportChecklist(review(fields, visit), { name: 'Test', time: '2026-12-12T00:00:00.000Z' })
+  const cabinet = Object.values(output.items).find(entry => entry.title === 'Meter cabinet replacement')
+  assert.equal(cabinet.value, 'Yes')
+  assert.equal(cabinet.status, 'filled')
+  assert.ok(cabinet.confidence > .8)
+  assert.ok(cabinet.evidence.some(source => source.type === 'photo') && cabinet.evidence.some(source => source.type === 'transcript' && Number.isInteger(source.segment)))
+  const signature = Object.values(output.items).find(entry => entry.type === 'Signature')
+  assert.equal(signature.value, null)
+  assert.equal(signature.status, 'needs human')
+  const statuses = new Set(Object.values(output.items).map(entry => entry.status))
+  assert.ok([...statuses].every(status => ['filled', 'missing', 'conflict', 'needs human'].includes(status)))
+  assert.ok(output.flags.some(flag => flag.level === 'high' && /meter cabinet/i.test(flag.text) && flag.quoted_cost_eur === 3500))
+})

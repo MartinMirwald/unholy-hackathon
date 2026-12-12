@@ -1,0 +1,219 @@
+{
+  "name": "Electrical pre-check",
+  "type": "electricalRequest",
+  "blocks": [
+    {
+      "name": "Electrical",
+      "textColor": "#162c25",
+      "backgroundColor": "#eef3ed",
+      "segments": [
+        {
+          "name": "Meter cabinet",
+          "textColor": "#162c25",
+          "backgroundColor": "#ffffff",
+          "items": [
+            {
+              "id": "el-title-cabinet",
+              "type": "Title",
+              "title": "Meter cabinet"
+            },
+            {
+              "id": "el-cabinet-photo",
+              "type": "Image",
+              "title": "Photos of the meter cabinet",
+              "description": "Take photos of the open meter cabinet",
+              "parts": [
+                {
+                  "id": "el-cabinet-photo-open",
+                  "title": "Open meter cabinet",
+                  "description": "",
+                  "required": true,
+                  "maxAttachments": 5,
+                  "allowedAttachmentType": "image"
+                }
+              ]
+            },
+            {
+              "id": "el-cabinet-replace",
+              "type": "Radio",
+              "title": "Meter cabinet replacement",
+              "description": "Does the meter cabinet need replacing?",
+              "required": true,
+              "isDropdown": false,
+              "parts": [
+                {
+                  "id": "el-cabinet-yes",
+                  "text": "Yes"
+                },
+                {
+                  "id": "el-cabinet-no",
+                  "text": "No"
+                },
+                {
+                  "id": "el-cabinet-unsure",
+                  "text": "Not sure"
+                }
+              ]
+            },
+            {
+              "id": "el-cabinet-location",
+              "type": "Freetext",
+              "title": "Meter location",
+              "description": "Only asked when the cabinet is replaced: where is it today?",
+              "required": false,
+              "rows": 2,
+              "isSingleLine": false,
+              "conditionalAction": {
+                "action": "show",
+                "condition": {
+                  "type": "partFilled",
+                  "filled": true,
+                  "itemId": "el-cabinet-replace",
+                  "partId": "el-cabinet-yes"
+                }
+              }
+            },
+            {
+              "id": "el-fuse-photo",
+              "type": "Image",
+              "title": "Photo of the service connection box",
+              "description": "Photograph the closed service connection box.",
+              "parts": [
+                {
+                  "id": "el-fuse-photo-box",
+                  "title": "Service connection box",
+                  "description": "",
+                  "required": true,
+                  "maxAttachments": 3,
+                  "allowedAttachmentType": "image"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Meters",
+          "textColor": "#162c25",
+          "backgroundColor": "#ffffff",
+          "items": [
+            {
+              "id": "el-meter-number",
+              "type": "Freetext",
+              "title": "Meter number",
+              "description": "",
+              "required": true,
+              "rows": 1,
+              "isSingleLine": true
+            },
+            {
+              "id": "el-meter-merge",
+              "type": "Radio",
+              "title": "Meters need merging?",
+              "description": "",
+              "required": true,
+              "isDropdown": false,
+              "parts": [
+                {
+                  "id": "el-merge-yes",
+                  "text": "Yes"
+                },
+                {
+                  "id": "el-merge-no",
+                  "text": "No"
+                }
+              ]
+            },
+            {
+              "id": "el-meter-both",
+              "type": "Freetext",
+              "title": "If meters are merged: both meter numbers",
+              "description": "",
+              "required": false,
+              "rows": 1,
+              "isSingleLine": true,
+              "conditionalAction": {
+                "action": "show",
+                "condition": {
+                  "type": "partFilled",
+                  "filled": true,
+                  "itemId": "el-meter-merge",
+                  "partId": "el-merge-yes"
+                }
+              }
+            },
+            {
+              "id": "el-meter-change",
+              "type": "Radio",
+              "title": "Meter change needed?",
+              "description": "",
+              "required": false,
+              "isDropdown": false,
+              "parts": [
+                {
+                  "id": "el-change-yes",
+                  "text": "Yes"
+                },
+                {
+                  "id": "el-change-no",
+                  "text": "No"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Existing systems",
+          "textColor": "#162c25",
+          "backgroundColor": "#ffffff",
+          "items": [
+            {
+              "id": "el-existing-pv",
+              "type": "Radio",
+              "title": "Existing PV system (incl. balcony solar)",
+              "description": "",
+              "required": true,
+              "isDropdown": false,
+              "parts": [
+                {
+                  "id": "el-pv-yes",
+                  "text": "Yes"
+                },
+                {
+                  "id": "el-pv-no",
+                  "text": "No"
+                }
+              ]
+            },
+            {
+              "id": "el-existing-details",
+              "type": "Freetext",
+              "title": "Details of the existing system (kWp, inverter type, year installed)",
+              "description": "",
+              "required": false,
+              "rows": 2,
+              "isSingleLine": false,
+              "conditionalAction": {
+                "action": "show",
+                "condition": {
+                  "type": "partFilled",
+                  "filled": true,
+                  "itemId": "el-existing-pv",
+                  "partId": "el-pv-yes"
+                }
+              }
+            },
+            {
+              "id": "el-signature",
+              "type": "Signature",
+              "title": "Consultant's signature",
+              "description": "I hereby confirm that the information documented above is correct.",
+              "required": true,
+              "locksSegment": true,
+              "signingPersonType": "User"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
