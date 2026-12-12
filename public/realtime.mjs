@@ -1,5 +1,5 @@
 // The browser owns the WebRTC connection. The caller owns the microphone and recording.
-export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onSpeakerBlocked }) {
+export function realtimeVoice({ stream, language, visitId, extra = {}, onEvent, onClose, onSpeakerBlocked }) {
   const peer = new RTCPeerConnection()
   const data = peer.createDataChannel('oai-events')
   const abort = new AbortController()
@@ -76,7 +76,7 @@ export function realtimeVoice({ stream, language, visitId, onEvent, onClose, onS
       await peer.setLocalDescription(offer)
       const response = await fetch('/api/realtime/session', {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(visitId ? { 'X-Visit-Id': visitId } : {}) },
-        body: JSON.stringify({ sdp: peer.localDescription.sdp, language }), signal: abort.signal,
+        body: JSON.stringify({ sdp: peer.localDescription.sdp, language, ...extra }), signal: abort.signal,
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Live voice could not connect.')

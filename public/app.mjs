@@ -120,6 +120,7 @@ const ctx = {
   get embedded() { return Boolean(embeddedVisit) },
   save: () => save(), render: () => render(), navigate: target => navigate(target), notify: message => notify(message),
   request: (path, data) => request(path, data), addPhoto: (...args) => addPhoto(...args), photoReason: image => photoReviewReason(image),
+  realtime: () => Boolean(boot?.realtime?.available),
   blank: sample => blank(sample), modal: (title, body) => modal(title, body), closeDialog: () => dialog.close(), action, icon, escape,
 }
 bindCustomer(ctx)

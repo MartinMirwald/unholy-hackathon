@@ -459,3 +459,10 @@ body.customer-mode #main { padding: 0; max-width: none; }
 .customer-done { display: flex; gap: 12px; align-items: flex-start; }
 .customer-done .icon { width: 28px; height: 28px; color: var(--green); flex: none; }
 .customer-done p { margin: 2px 0 0; color: var(--muted); }
+
+.customer-live { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border-radius: 12px; background: #edf2ff; color: #1d4fd0; font-weight: 700; }
+.customer-live .icon { width: 22px; height: 22px; animation: pulse 1.1s ease-in-out infinite; }
+.customer-call, .customer-hangup { min-height: 44px; }
+.customer-hangup { color: #ae4735; border-color: #e9b9ae; }
+/* The three steps already carry these numbers: the tiles below them only repeat them. */
+.steps ~ .stats { display: none; }

@@ -8,6 +8,8 @@
 // one reply and to word the next sentence, through POST /api/customer-turn. Without a model key the
 // local fallback below does both with simple rules.
 
+import { realtimeVoice } from './realtime.mjs'
+
 const EXPERT = /photo quality|14a|control box|merg|apply for|cabinet|meter change|scaffold|passage|fuse|date of birth|meter number|both meter|module|details of|pitch|more information|anything else noticeable/i
 // The photos a homeowner can take safely, in a sensible order, each in words they understand.
 const PHOTO_PLAN = [
@@ -161,9 +163,108 @@ async function photo(ctx, file) {
   const image = ctx.state().photos.length > before ? ctx.state().photos[0] : null
   const problem = image && (image.review?.status === 'retake' ? (ctx.photoReason(image)?.en || 'it is hard to read') : null)
   customer.messages.push({ from: 'you', text: 'Photo taken', photo: image?.url })
-  if (!image) say(ctx, 'That file could not be opened. Please try again with the camera.')
-  else if (problem && !customer.retried) { customer.retried = true; say(ctx, 'Thank you. One thing: ' + problem.replace(/\.$/, '') + '. Could you take it once more? If it is not possible, tap “Skip”.') }
-  else { customer.retried = false; customer.answered.push(slot); const next = advance(ctx); say(ctx, 'Perfect, thank you. ' + ask(next)) }
+  const live = call && customer.calling === 'live'
+  if (!image) live ? tellCall('The photo file could not be opened. Ask them to try again with the camera.') : say(ctx, 'That file could not be opened. Please try again with the camera.')
+  else if (problem && !customer.retried) {
+    customer.retried = true
+    live ? tellCall('The photo arrived but has a problem: ' + problem + ' Ask them kindly to take it once more, or to say so if that is not possible.') : say(ctx, 'Thank you. One thing: ' + problem.replace(/\.$/, '') + '. Could you take it once more? If it is not possible, tap “Skip”.')
+  } else {
+    customer.retried = false; customer.answered.push(slot)
+    const next = advance(ctx)
+    live ? tellCall('The photo arrived and is fine. ' + (next ? 'Continue with the next item: ' + JSON.stringify(brief(next)) : 'Nothing is open any more: thank them, tell them to tap “Send to my installer”, and call finish.')) : say(ctx, 'Perfect, thank you. ' + ask(next))
+  }
+  ctx.save(); ctx.render()
+}
+
+// ---- The voice call: OpenAI's live voice model leads the conversation and files answers through tools. ----
+let call
+const brief = item => item && ({ item_id: item.id, kind: item.kind, title: item.title, ...(item.options?.length ? { options: item.options } : {}), ...(item.words ? { how_to_ask: item.words } : {}) })
+// A note from the app to the assistant, followed by its spoken reaction.
+function tellCall(text) {
+  call?.voice.send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '[App, not the homeowner] ' + text }] } })
+  call?.voice.send({ type: 'response.create' })
+}
+
+async function startCall(ctx) {
+  const state = ctx.state()
+  const customer = state.customer
+  if (call) return
+  let stream
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }) }
+  catch { return ctx.notify('The call needs your microphone. Allow it in the browser and try again.') }
+  window.speechSynthesis?.cancel(); customer.voice = false
+  customer.calling = 'connecting'; ctx.render()
+  const list = open(state, agenda(ctx.result()))
+  call = { stream, used: -1 }
+  call.voice = realtimeVoice({
+    stream, language: 'en', visitId: state.id, extra: { mode: 'customer', customer: state.name, agenda: list.map(item => ({ id: item.id, kind: item.kind, title: item.title, type: item.type, options: item.options, words: item.words })) },
+    onEvent: event => callEvent(ctx, event),
+    onClose: reason => { for (const track of stream.getTracks()) track.stop(); call = null; const current = ctx.state().customer; if (current) { current.calling = null; if (reason && !current.finished && !current.callDone) ctx.notify(reason + ' You can continue by typing.') } ctx.save(); ctx.render() },
+    onSpeakerBlocked: () => ctx.notify('Tap the screen once so the assistant can be heard.'),
+  })
+  await call.voice.connect()
+}
+
+function heard(ctx, text) {
+  const state = ctx.state()
+  const customer = state.customer
+  // If an answer was filed before its transcript arrived, the placeholder takes the real words.
+  const placeholder = customer.messages.findLast?.(message => message.from === 'you' && message.pending)
+  if (placeholder) { placeholder.text = text; delete placeholder.pending; state.segments[placeholder.segment].text = text; state.segments = [...state.segments]; return }
+  state.segments = [...state.segments, { timeSeconds: null, speaker: 'Homeowner', text, reference: 'Customer self-check' }]
+  customer.messages.push({ from: 'you', text, segment: state.segments.length - 1 })
+}
+
+function callEvent(ctx, event) {
+  const state = ctx.state()
+  const customer = state.customer
+  if (!customer || !call) return
+  if (event.type === 'session.created') { customer.calling = 'live'; call.voice.send({ type: 'response.create' }); ctx.render() }
+  else if (event.type === 'conversation.item.input_audio_transcription.completed') { const text = String(event.transcript || '').trim(); if (text) { heard(ctx, text); ctx.save(); ctx.render() } }
+  else if (event.type === 'response.output_audio_transcript.done') {
+    const text = String(event.transcript || '').trim()
+    if (text) { customer.messages.push({ from: 'copilot', text }); state.segments = [...state.segments, { timeSeconds: null, speaker: 'Copilot', text }]; ctx.save(); ctx.render() }
+  } else if (event.type === 'response.function_call_arguments.done') tool(ctx, event)
+  else if (event.type === 'error') console.warn('Live voice:', event.error?.message || event.error?.code || 'error')
+}
+
+function tool(ctx, event) {
+  const state = ctx.state()
+  const customer = state.customer
+  const list = agenda(ctx.result())
+  let input = {}
+  try { input = JSON.parse(event.arguments || '{}') } catch {}
+  const item = list.find(entry => entry.id === input.item_id)
+  let output
+  if (event.name === 'finish') { customer.callDone = true; output = { ok: true }; setTimeout(() => call?.voice.close(), 9000) }
+  else if (!item) output = { ok: false, error: 'Unknown item_id. Use an item_id from the agenda.', next: brief(open(state, list)[0] || null) }
+  else if (event.name === 'request_photo') {
+    customer.focus = item.id; customer.pendingPhoto = item.kind === 'photo' ? item.id : null
+    output = item.kind === 'photo' ? { ok: true, note: 'The camera button is on the screen. Wait until the app tells you about the photo.' } : { ok: false, error: 'This item is a question, not a photo.' }
+  } else if (event.name === 'skip_item') {
+    if (!customer.skipped.includes(item.id) && !customer.answered.includes(item.id)) customer.skipped.push(item.id)
+    output = { ok: true, next: brief(advance(ctx)), open: open(state, list).length }
+  } else if (event.name === 'record_answer') {
+    let values = (Array.isArray(input.values) ? input.values : []).map(String).filter(Boolean)
+    if (item.options.length) values = item.options.filter(option => values.some(value => same(value, option)))
+    if (item.kind !== 'question' || !values.length) output = { ok: false, error: item.options.length ? 'values must be exact option texts. Ask the homeowner again if unsure.' : 'An answer in the homeowner\'s words is required.', options: item.options }
+    else {
+      // The evidence is the homeowner's sentence. Its transcript may still be on the way: a placeholder holds its place.
+      let segment = state.segments.findLastIndex?.((entry, index) => entry.speaker === 'Homeowner' && index > call.used) ?? -1
+      if (segment < 0) {
+        state.segments = [...state.segments, { timeSeconds: null, speaker: 'Homeowner', text: String(input.quote || values.join(', ')), reference: 'Customer self-check' }]
+        segment = state.segments.length - 1
+        customer.messages.push({ from: 'you', text: state.segments[segment].text, segment, pending: true })
+      }
+      call.used = segment
+      state.extracted = { ...state.extracted, facts: [...state.extracted.facts.filter(fact => fact.id !== item.id), { id: item.id, values, segment, confidence: .85, basis: 'stated' }] }
+      customer.skipped = customer.skipped.filter(id => id !== item.id)
+      if (!customer.answered.includes(item.id)) customer.answered.push(item.id)
+      output = { ok: true, next: brief(advance(ctx)), open: open(state, list).length }
+    }
+  } else output = { ok: false, error: 'Unknown tool.' }
+  call.voice.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: JSON.stringify(output) } })
+  call.voice.send({ type: 'response.create' })
   ctx.save(); ctx.render()
 }
 
@@ -196,12 +297,15 @@ export function customerPage(ctx) {
   const controls = customer.finished
     ? '<div class="customer-done">' + icon('circle-check') + '<div><b>Sent. Thank you!</b><p>Your installer has your answers and photos. ' + (customer.skipped.length ? customer.skipped.length + ' open point' + (customer.skipped.length === 1 ? '' : 's') + ' will be checked on site.' : 'Nothing is open.') + '</p></div></div>' + ctx.action('customer-open', 'Installer view: open the checklist', 'list-checks', 'outline')
     : !focus ? ctx.action('customer-finish', 'Send to my installer', 'send', 'primary customer-send')
+      : customer.calling && !customer.pendingPhoto ? '<div class="customer-live">' + icon('audio-lines') + '<span>' + (customer.calling === 'live' ? 'On a call. Just talk, I am listening.' : 'Connecting the call…') + '</span></div>'
       : focus.kind === 'photo'
         ? '<div class="customer-photo"><label class="btn primary">' + icon('camera') + 'Take photo<input type="file" accept="image/*" capture="environment" id="customer-photo-input" hidden></label>' + ctx.action('customer-skip', 'Skip', 'skip-forward', 'outline') + '</div>'
         : chips + '<form id="customer-form" class="customer-input"><input name="message" autocomplete="off" placeholder="Type your answer" aria-label="Your answer">' +
           '<button type="button" class="btn outline customer-mic ' + (customer.listening ? 'on' : '') + '" data-action="customer-mic" aria-label="Speak your answer">' + icon('mic') + '</button><button class="btn primary" aria-label="Send">' + icon('send') + '</button></form>'
   return '<section class="customer"><header class="customer-head"><div><b>' + escape(state.name) + '</b><small>Preparing your installer’s visit</small></div>' +
-    '<button type="button" class="btn outline customer-voice ' + (customer.voice ? 'on' : '') + '" data-action="customer-voice">' + icon(customer.voice ? 'volume-2' : 'volume-x') + (customer.voice ? 'Voice on' : 'Voice off') + '</button></header>' +
+    (customer.finished ? '' : customer.calling ? '<button type="button" class="btn outline customer-hangup" data-action="customer-hangup">' + icon('phone-off') + 'End call</button>'
+      : ctx.realtime() ? '<button type="button" class="btn primary customer-call" data-action="customer-call">' + icon('phone') + 'Talk instead</button>'
+        : '<button type="button" class="btn outline customer-voice ' + (customer.voice ? 'on' : '') + '" data-action="customer-voice">' + icon(customer.voice ? 'volume-2' : 'volume-x') + (customer.voice ? 'Voice on' : 'Voice off') + '</button>') + '</header>' +
     '<div class="customer-progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + list.length + '" aria-valuenow="' + done + '"><i style="width:' + Math.round(100 * done / Math.max(1, list.length)) + '%"></i></div><small class="customer-count">' + done + ' of ' + list.length + ' done</small>' +
     '<div class="customer-chat" id="customer-chat">' + customer.messages.map(bubble).join('') + (customer.thinking ? '<div class="bubble them typing"><p>…</p></div>' : '') + '</div>' +
     '<div class="customer-controls">' + controls + '</div></section>'
@@ -220,6 +324,8 @@ export async function customerAction(kind, button, ctx) {
   const customer = state.customer
   if (kind === 'customer-chip') await reply(ctx, button.dataset.value)
   if (kind === 'customer-mic') listen(ctx)
+  if (kind === 'customer-call') await startCall(ctx)
+  if (kind === 'customer-hangup') call?.voice.close()
   if (kind === 'customer-voice') {
     customer.voice = !customer.voice
     if (!customer.voice) { window.speechSynthesis?.cancel(); try { recognition?.abort() } catch {} }
@@ -230,9 +336,11 @@ export async function customerAction(kind, button, ctx) {
     if (customer.focus) customer.skipped.push(customer.focus)
     customer.retried = false
     const next = advance(ctx)
-    say(ctx, 'No problem, your consultant will take care of it. ' + ask(next)); ctx.save(); ctx.render()
+    if (call && customer.calling === 'live') tellCall('The homeowner skipped this photo. ' + (next ? 'Continue with: ' + JSON.stringify(brief(next)) : 'Nothing is open any more: thank them, tell them to tap “Send to my installer”, and call finish.'))
+    else say(ctx, 'No problem, your consultant will take care of it. ' + ask(next))
+    ctx.save(); ctx.render()
   }
-  if (kind === 'customer-finish') { customer.finished = true; state.done = true; window.speechSynthesis?.cancel(); ctx.save(); ctx.render() }
+  if (kind === 'customer-finish') { customer.finished = true; state.done = true; window.speechSynthesis?.cancel(); call?.voice.close(); ctx.save(); ctx.render() }
   if (kind === 'customer-open') ctx.navigate('checklist')
   return true
 }
