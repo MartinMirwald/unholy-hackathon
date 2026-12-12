@@ -226,7 +226,7 @@ test('online customer records open in a fresh browser without a local data store
   await context.setOffline(false)
   await expect(page.getByRole('dialog', { name: 'Connection required' })).toBeHidden()
 
-  const name = 'Fictional customer from another device'
+  const name = 'Fictional customer from another device ' + Date.now()
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill(name)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
