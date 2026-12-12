@@ -64,12 +64,6 @@ export function surveyRoutes({ store, ai, visionAvailable, passphrase, productio
           send(response, { stored: true }); return true
         }
       }
-      if (path === '/api/survey/ask-image' && request.method === 'POST') {
-        if (!visionAvailable) throw error('Configure a vision API key before asking about an image.', 503)
-        const data = await body(request, 4_000_000)
-        if (!image(data.image) || typeof data.question !== 'string' || !data.question.trim() || data.question.length > 1000) throw error('Choose one image and a question up to 1000 characters.')
-        send(response, await ai.ask(data.image, data.question)); return true
-      }
       if (path === '/api/survey/inspect' && request.method === 'POST') {
         if (!visionAvailable) throw error('Configure a vision API key on the server. Photos remain saved and pending.', 503)
         const data = await body(request, 4_000_000)

@@ -1,6 +1,6 @@
 # What this branch changes
 
-Branch `integration-2`. Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, and `yujie/field-atlas` (PR #4) with its seven conflicts resolved. 103 unit tests and 14 browser tests pass.
+Base: `main` at `661b15b`. Merged in: `yujie/checklist-pipeline`, `claude/add-ci`, `claude/add-browser-test`, `yujie/field-atlas` (PR #4) with its seven conflicts resolved, and `deyan/site-visit-copilot` at `89cdb12` (Field Atlas without the screen-help feature). 103 unit tests and 14 browser tests pass.
 
 ## Merge order for the team
 
@@ -72,7 +72,7 @@ Two fresh reviewers checked the fixes with their own inputs and walked the video
 | A correction reached only one copy for date of birth and photo quality | Every same-title item takes it |
 | The geocoder answered with another house number; an ensemble prefilled "Yes"; the flag said "permit needed" | Another number is "unknown"; an ensemble is a flag only; the flag says "clarify the permit" |
 | The home's own garage counted as the neighbour on the map | Outlines under 40 m² are ignored |
-| Signatures counted as "needs human" rows; screen help panel on every page; small tap targets on phones | Signature pill, panel only on the overview, 44 px targets |
+| Signatures counted as "needs human" rows; screen help panel on every page; small tap targets on phones | Signature pill, the screen help was removed by Deyan in his merge, 44 px targets |
 | The address check had no place in the video | 10 seconds at 1:35 in `docs/DEMO.md` |
 
 Open after round 2: the app opens on an example visit instead of an empty one, the pipeline panel counts are not refreshed after a later photo import, German handover values, the calibration chart, a pitch deck, business numbers.

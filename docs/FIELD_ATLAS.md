@@ -77,9 +77,7 @@ Use the example visit, create a blank visit, or import a Reonic JSON transcript 
 - **Handover** provides planner and homeowner output, including English and German views. Source transcript quotes retain their original language.
 - **Evaluation** runs the example checklist evaluation.
 
-When opened from Field Atlas, the embedded conversation workspace shares the survey id and stores its conversation, completed recordings and visual notes inside the survey document for sync and export. Recording can continue while switching between spatial navigation and handover. The standalone `/` workspace retains its own active visit; existing standalone visits are not migrated automatically.
-
-**Visual copilot** previews a selected screen locally. Sending a frame or selecting a screenshot sends one still image and your question to the configured vision model; it does not stream the screen to AI. Leaving the live session releases screen capture. Browser support for window capture varies; use screenshot upload when capture is unavailable.
+When opened from Field Atlas, the embedded conversation workspace shares the survey id and stores its conversation and completed recordings inside the survey document for sync and export. Recording can continue while switching between spatial navigation and handover. The standalone `/` workspace retains its own active visit; existing standalone visits are not migrated automatically.
 
 ## Configuration
 
@@ -239,7 +237,7 @@ Node.js mediates AI analysis and storage access. The conversation live voice con
 | `survey-ai.mjs` | Structured plan proposals and two-pass photo review |
 | `survey-store.mjs` | Local snapshots and Supabase versioned persistence |
 | `public/app.mjs`, `public/visit.mjs` | Conversation UI, checklist state and rules |
-| `public/realtime.mjs`, `public/screen-share.mjs` | Browser live voice and explicit still-image questions |
+| `public/realtime.mjs` | Browser live voice |
 | `public/photo-review.mjs`, `public/numbers.mjs` | Photo decisions and German/English number parsing |
 | `langfuse.mjs` | Optional tracing, usage reporting and redaction |
 | `tests/`, `e2e/` | Node.js and Playwright tests |
@@ -256,7 +254,6 @@ Spatial endpoints use JSON. Protected endpoints require the workspace session co
 | `GET` | `/api/survey/config` | Public feature, access and storage configuration |
 | `POST` | `/api/survey/access` | Unlock the workspace and set a session cookie |
 | `POST` | `/api/survey/plan` | Propose rooms from `{ "image": "data:image/...;base64,..." }` |
-| `POST` | `/api/survey/ask-image` | Answer a question about `{ "image": "data:image/...;base64,...", "question": "What needs a retake?" }` |
 | `POST` | `/api/survey/inspect` | Review `{ "image": "data:image/...;base64,...", "kind": "meter" }`; kind may also be `cabinet` |
 | `GET` | `/api/survey/visits/:id` | Load a saved survey envelope |
 | `PUT` | `/api/survey/visits/:id` | Save `{ "document": ..., "expectedVersion": 0, "saveId": "unique-save-id" }` |

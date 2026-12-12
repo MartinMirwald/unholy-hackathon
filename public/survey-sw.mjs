@@ -1,5 +1,5 @@
-const CACHE = 'field-atlas-v6'
-const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/screen-share.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs']
+const CACHE = 'field-atlas-v7'
+const SHELL = ['/survey', '/survey.mjs', '/survey-model.mjs', '/survey-scene.mjs', '/survey.css', '/manifest.webmanifest', '/survey-icon.svg', '/survey-icon-192.png', '/survey-icon-512.png', '/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js', '/', '/app.mjs', '/visit.mjs', '/style.css', '/realtime.mjs', '/photo-review.mjs', '/photo-labels.mjs', '/numbers.mjs']
 SHELL.push('/survey-assets.mjs')
 // The conversation workspace imports its offline fact extractor; without it the embedded visit cannot start offline.
 SHELL.push('/transcript-rules.mjs')

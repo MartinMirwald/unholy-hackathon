@@ -78,7 +78,7 @@ There is no hidden test set, so we built our own.
 Automated checks:
 
 - `npm test`: 103 tests. Rules and edge cases (`tests/rules.test.mjs`, `tests/review.test.mjs`), numbers in German and English, photo review decisions, and `tests/pipeline.test.mjs`, which runs the real server against a local stand-in for the OpenAI API. The stand-in also validates every request: each JSON schema must be valid for strict structured output.
-- `npm run test:e2e`: 14 browser tests in headless Chromium, offline (4 for the checklist flow below, 10 for voice, screen help and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
+- `npm run test:e2e`: browser tests in headless Chromium, offline (4 for the checklist flow below, the rest for voice and the spatial workspace). The demo story (visit in, checklist filled, conflict flagged and fixed, export), batch import with the asbestos roof, another checklist with conditional items, the photo step with a stubbed model, and the live voice flow.
 - `npm run check`, and CI on every push.
 
 ## Known limitations

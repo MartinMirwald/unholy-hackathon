@@ -552,7 +552,6 @@ const staticFiles = {
   '/app.mjs': ['public/app.mjs','text/javascript; charset=utf-8'],
   '/visit.mjs': ['public/visit.mjs','text/javascript; charset=utf-8'],
   '/realtime.mjs': ['public/realtime.mjs','text/javascript; charset=utf-8'],
-  '/screen-share.mjs': ['public/screen-share.mjs','text/javascript; charset=utf-8'],
   '/survey-assets.mjs': ['public/survey-assets.mjs','text/javascript; charset=utf-8'],
   '/photo-review.mjs': ['public/photo-review.mjs','text/javascript; charset=utf-8'],
   '/style.css': ['public/style.css','text/css; charset=utf-8'],

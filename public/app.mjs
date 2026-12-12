@@ -2,7 +2,6 @@ import { exportChecklist, flattenChecklist, labelledPhoto, parseTranscript, reta
 import { realtimeVoice } from './realtime.mjs'
 import { confirmedPhotoReadings, photoReadingChoices, photoReadingSuggestions, photoReviewReason, readingValue, reviewedPhotoSlots, unavailablePhotoReview } from './photo-review.mjs'
 import { labelByFile } from './photo-labels.mjs'
-import { screenShare } from './screen-share.mjs'
 
 const $ = selector => document.querySelector(selector)
 const uuid = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('')
@@ -43,7 +42,6 @@ let lastSignature = null
 const activeFields = () => state?.checklist ? flattenChecklist(state.checklist) : boot.fields
 const visitContext = () => ({ visit: state.id, ...(state.checklist ? { checklist: state.checklist } : {}) })
 let recoveredRecording
-const screen = screenShare($('#visual-copilot'), { request: (...args) => request(...args), saved: note => { state.visualNotes ||= []; state.visualNotes.push(note); save() } })
 const embeddedVisit = new URL(location.href).searchParams.has('embedded') ? new URL(location.href).searchParams.get('visit') : null
 const audioData = new WeakMap()
 let bridgeRevision = 0
@@ -176,8 +174,6 @@ function navigate(target) {
 
 function showView(target) {
   view = target
-  // Screen help belongs to the visit overview. On the other pages it only adds noise.
-  const help = $('#visual-copilot'); if (help) help.hidden = target !== 'visit'
   render()
   window.scrollTo(0,0)
   main.focus({ preventScroll: true })
@@ -999,7 +995,6 @@ function startLiveVoice() {
       language: voiceMonitor.language,
       onEvent: event => handleLiveEvent(live, event),
       onClose: reason => {
-        screen.close()
         if (liveVoice !== live) return
         clearTimeout(live.timer)
         clearTimeout(live.turnTimer)

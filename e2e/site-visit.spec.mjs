@@ -108,36 +108,13 @@ test('a queued question is dropped when the homeowner answers before playback', 
   await page.getByRole('button', { name: 'Stop recording', exact: true }).click()
 })
 
-test('screen preview sends one frame only on request; leaving releases capture; screenshot works', async ({ page }) => {
-  await page.addInitScript(() => {
-    navigator.mediaDevices.getDisplayMedia = async () => {
-      const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360
-      const c = canvas.getContext('2d'); c.fillStyle = '#2864f5'; c.fillRect(0,0,640,360)
-      window.__display = canvas.captureStream(5)
-      return window.__display
-    }
-  })
-  const images = []
-  await page.route('**/api/survey/ask-image', route => {
-    images.push(route.request().postDataJSON())
-    return route.fulfill({ json: { answer: 'Glare hides the meter reading. Move slightly left and retake.' } })
-  })
+test('the visit workspace keeps photo capture and excludes display capture', async ({ page, request }) => {
   await page.goto('/')
-  const visual = page.getByRole('complementary', { name: 'Visual copilot' })
-  await visual.locator('summary').click()
-  await visual.getByRole('button', { name: 'Select window', exact: true }).click()
-  await expect(visual.locator('video')).toBeVisible()
-  expect(images).toHaveLength(0)
-  await visual.getByRole('button', { name: 'Send frame and ask', exact: true }).click()
-  await expect(visual.getByRole('status')).toContainText('Move slightly left')
-  expect(images).toHaveLength(1)
-  expect(images[0].image).toMatch(/^data:image\/jpeg;base64,/)
-  await visual.getByRole('button', { name: 'Leave screen share' }).click()
-  expect(await page.evaluate(() => window.__display.getTracks().every(track => track.readyState === 'ended'))).toBe(true)
   await page.setViewportSize({ width: 390, height: 844 })
-  await visual.getByLabel('Send screenshot').setInputFiles(new URL('../public/survey-icon-192.png', import.meta.url).pathname)
-  await expect.poll(() => images.length).toBe(2)
-  await expect(visual.getByRole('status')).toContainText('Move slightly left')
+  await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Visual copilot' })).toHaveCount(0)
+  expect((await request.get('/screen-share.mjs')).status()).toBe(404)
+  expect((await request.post('/api/survey/ask-image', { data: {} })).status()).toBe(404)
 })
 
 test('site visit: start, ask, answer, cancel and hang up with live voice', async ({ page }) => {

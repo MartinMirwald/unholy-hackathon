@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
 
-const image = new URL('../public/survey-icon-192.png', import.meta.url).pathname
+const image = fileURLToPath(new URL('../public/survey-icon-192.png', import.meta.url))
 const storageRecord = page => page.evaluate(() => new Promise((resolve, reject) => {
   const open = indexedDB.open('reonic-field-atlas', 1)
   open.onerror = () => reject(open.error)

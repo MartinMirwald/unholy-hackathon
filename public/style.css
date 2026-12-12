@@ -14,7 +14,6 @@
 body.embedded-visit { --ink: #191c24; --green: #2864f5; --muted: #727884; --line: #e7e9ef; --lime: #edf2ff; color: #191c24; background: #f7f8fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 body.embedded-visit .hero { background: #2864f5; }
 body.embedded-visit h1, body.embedded-visit h2, body.embedded-visit h3 { font-family: inherit; }
-#visual-copilot { padding: 16px 24px 90px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }

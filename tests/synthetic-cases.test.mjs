@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import AdmZip from 'adm-zip'
 import { caseVisit, labelledPhoto, reonicCases, review, runSuite } from '../public/visit.mjs'
 import { syntheticCases, syntheticVisits, withSyntheticSuite } from '../public/synthetic-cases.mjs'
 
-const data = new AdmZip(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url).pathname)
+const data = new AdmZip(fileURLToPath(new URL('../2026_12_11_munich_csse_Hackathon/data_reonic_.zip', import.meta.url)))
 const archive = name => JSON.parse(data.readAsText('data_reonic_big_hack/' + name))
 const checklist = archive('checklist.example.en.json')
 const fields = checklist.blocks.flatMap(block => block.segments.flatMap(segment => segment.items.map(item => ({ ...item, section: segment.name, block: block.name }))))

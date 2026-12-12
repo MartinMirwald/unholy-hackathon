@@ -8,7 +8,7 @@ Walking is a manually controlled room sequence, not indoor positioning or naviga
 
 ## Module shape
 
-The spatial workflow has a dedicated page and one versioned document. Conversation and Handover embed the existing conversation UI using same-origin messages tied to the survey id. The parent owns the spatial document and persists the embedded conversation, completed audio as data URLs and visual notes under `document.conversation`. The iframe stays mounted across spatial navigation so recording can continue. Standalone `/` visits keep their own state and are not migrated automatically.
+The spatial workflow has a dedicated page and one versioned document. Conversation and Handover embed the existing conversation UI using same-origin messages tied to the survey id. The parent owns the spatial document and persists the embedded conversation and completed audio as data URLs under `document.conversation`. The iframe stays mounted across spatial navigation so recording can continue. Standalone `/` visits keep their own state and are not migrated automatically.
 
 - `public/survey-model.mjs`: pure document validation, room/device states and departure gate.
 - `public/survey.mjs`: UI and local persistence; one current document and a dirty revision counter.
