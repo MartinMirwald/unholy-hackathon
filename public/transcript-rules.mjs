@@ -171,7 +171,9 @@ export function offlineTranscript(segments) {
 
     // "There is no hot water tank" makes the heater the complete answer, so a tank photo becomes a conflict.
     const noTank = /\b(?:no|without(?: a)?) (?:hot water )?(?:storage )?tank\b/.test(t)
-    if (/instantaneous (?:water )?heater|on-demand water heater/.test(t)) add('hotWater', 'Instantaneous water heater', .85, noTank ? { exclusive: true } : {})
+    // "We just have a small heater under the sink" is also the whole story.
+    const onlyHeater = /\b(?:just|only)\b[^.]*\bheater\b/.test(t)
+    if (/instantaneous (?:water )?heater|on-demand water heater|\bheater under the (?:sink|basin)\b/.test(t)) add('hotWater', 'Instantaneous water heater', .85, noTank || onlyHeater ? { exclusive: true } : {})
     if ((/\bhot water (?:storage )?tank\b/.test(t) || /\bhot water\b[^.?]*\b(?:from|in) (?:this|the|a) tank\b/.test(t)) && !/\b(?:no|without|need|new|get)\b[^.]*hot water (?:storage )?tank/.test(t) && !/\bgoes into\b/.test(t)) add('hotWater', 'Hot water storage tank')
     else if (!consultant && /\b(?:solar )?tank\b/.test(t) && !noTank && within(index, 1, /\bhot water\b.*\?/, isConsultant)) add('hotWater', 'Hot water storage tank', .8)
 

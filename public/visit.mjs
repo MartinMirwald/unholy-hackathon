@@ -167,7 +167,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       else if (parsed) { certainty = .5; checked = 'Spelled out in the conversation as ' + parsed + '. Check the number.' }
     }
     const observation = candidate(values, transcriptSource(segment, index), certainty, {
-      exclusive, basis: basisRank[basis] ? basis : undefined, revises: revises === true || undefined, checked, combine,
+      exclusive: exclusive === true || undefined, basis: basisRank[basis] ? basis : undefined, revises: revises === true || undefined, checked, combine,
     })
     add(key, observation)
     if (field && titleToKey[field.title]) add(titleToKey[field.title], observation)
@@ -185,7 +185,7 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
     if (labeledExample) for (const [key, value] of Object.entries(image.facts || {})) add(key, candidate([value], evidence, .9))
     // What the photo step read from an uploaded photo. Its confidence is capped, so a reading that
     // nothing else supports asks for a human instead of looking certain.
-    const findings = !image.sample && image.review?.status !== 'retake' ? image.review?.findings : null
+    const findings = !image.sample ? image.review?.findings : null
     if (findings) {
       const reading = source('photo', image.name + ' · AI photo reading', { url: image.url, ai: true, ...file })
       const certainty = Math.min(.85, Math.max(.3, Number(findings.confidence) || .6))

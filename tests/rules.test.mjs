@@ -213,3 +213,19 @@ test('open data: the monument register prefills the heritage question as a hint 
   const disputed = review(fields, { openData: found, segments: talk([C, 'Is the house listed?'], [H, 'No, no. Not listed.']) })
   assert.equal(item(disputed, 'Is the building listed (heritage protection)?').status, 'conflict')
 })
+
+test('the example from the brief: "a small heater under the sink" against a photo of a tank is a conflict', () => {
+  const result = review(fields, { segments: talk([C, 'How do you heat your hot water?'], [H, 'We just have a small heater under the sink.']), photos: [labelledPhoto(39)] })
+  const hotWater = item(result, 'How is hot water supplied?')
+  assert.equal(hotWater.status, 'conflict')
+  assert.match(hotWater.note, /Sources disagree/)
+  assert.ok(hotWater.evidence.some(source => source.kind === 'photo') && hotWater.evidence.some(source => /heater under the sink/.test(source.quote || '')))
+})
+
+test('a sharp but incomplete photo still counts as evidence: the meter display without its serial number', () => {
+  const photo = { id: 'm1', name: 'Meter display', url: 'data:image/jpeg;base64,AAAA', role: 'meter', review: { status: 'retake', role: 'meter', slots: [], quality: [{ en: 'Show the serial number too.', de: '' }],
+    findings: { caption: 'Meter display', confidence: .8, facts: { meterType: 'Digital', meterReading: '48312.7' }, suggested: [] } } }
+  const result = review(fields, { photos: [photo], segments: talk([C, 'Display says one point eight point zero, thirty-seven thousand nine hundred six.']) })
+  assert.ok(ids(result).includes('meter-mismatch'))
+  assert.equal(item(result, 'Photo of meter 1.8.0 (readable meter number and reading)').status, 'missing')
+})
