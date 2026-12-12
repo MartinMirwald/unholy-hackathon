@@ -195,16 +195,26 @@ export const ownCheckIn = () => shown().find(record => record.mode === 'customer
 export const recordCount = () => shown().length
 
 /** Home: who are you (signed out), or the one thing each role starts here (signed in). */
+/** The part of the day: "morning", "afternoon" or "evening" (her greeting). */
+const dayPart = () => { const hour = new Date().getHours(); return hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening' }
+const clock = time => new Date(time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+const sameDay = time => new Date(time).toDateString() === new Date().toDateString()
+/** The signed-in user's newest records, for the sidebar's Recent list. */
+export const recentRecords = () => shown().slice(0, 3)
+export const recentRow = (record, escape) => '<a class="recent-row" href="#customers" data-action="open-record" data-id="' + escape(record.id) + '"><span class="ring initial" aria-hidden="true">' +
+  escape((String(record.name || '?').trim()[0] || '?').toUpperCase()) + '</span><span><b>' + escape(record.name) + '</b><small>' + kind(record) + '</small></span></a>'
+
 export function homePage(ctx) {
   const { icon, escape } = ctx
   const user = ctx.user()
   const [questions, photos] = ctx.checkInSize()
-  const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '>' + icon(glyph) + '<span><b>' + title + '</b><small>' + text + '</small></span>' + icon('chevron-right') + '</button>'
-  // Home is only the choice: no hero text, no step strip, no demo button, no "how we tested" link (that is in the menu).
-  if (!user) return '<section class="home"><div class="home-sheet">' + '<h1 class="home-ask">' + t('home.ask') + '</h1><div class="home-actions">' +
+  // Her "opt" card: an icon tile, a title, a quiet line.
+  const start = (action, glyph, title, text, primary = false, attrs = '') => '<button type="button" class="home-start' + (primary ? ' primary' : '') + '" data-action="' + action + '" ' + attrs + '><span class="ib">' + icon(glyph) + '</span><span><b>' + title + '</b><small>' + text + '</small></span></button>'
+  if (!user) return '<section class="home"><div class="home-sheet"><h1 class="home-ask">' + t('home.ask') + '</h1><div class="home-actions">' +
     start('signin-role', 'briefcase', t('home.consultant'), t('home.consultantSub'), true, 'data-role="consultant"') +
     start('signin-role', 'house', t('home.homeowner'), t('home.homeownerSub', { q: questions, p: photos }), false, 'data-role="homeowner"') + '</div></div></section>'
-  const hello = '<h1 class="home-ask">' + t('home.hello', { name: escape(user.name) }) + '</h1>'
+  const name = escape(String(user.name || '').split(' ')[0])
+  const hello = '<h1 class="home-ask">' + t('home.greet.' + dayPart(), { name }) + '</h1>'
   if (user.role === 'homeowner') {
     const own = ownCheckIn()
     const sent = own && finished(own)
@@ -212,8 +222,23 @@ export function homePage(ctx) {
       (own && !sent ? start('resume-checkin', 'message-circle', t('home.checkinContinue'), t('home.checkinContinueSub'), true, 'data-id="' + escape(own.id) + '"')
         : start('customer-new', 'house', sent ? t('home.checkinNew') : t('home.checkin'), t('home.homeownerSub', { q: questions, p: photos }), !sent)) + '</div></div></section>'
   }
-  return '<section class="home"><div class="home-sheet">' + hello + '<div class="home-actions">' +
-    start('new-customer', 'briefcase', t('home.startVisit'), t('home.startVisitSub'), true) + '</div></div></section>'
+  // The consultant's day (her Home): the visit that comes next, a slide to start it, then the others.
+  const visits = shown().filter(record => record.mode !== 'customer')
+  const next = visits.find(record => !finished(record))
+  const others = shown().filter(record => record !== next).slice(0, 3)
+  const today = shown().filter(record => sameDay(record.updated || record.created)).length
+  const unknown = record => [Number(record.total) ? t('home.answeredOf', { filled: Number(record.filled) || 0, total: Number(record.total) }) : '', Number(record.review) ? t('home.toCheck', { n: Number(record.review) }) : ''].filter(Boolean)
+  const bars = Array.from({ length: 30 }, (_, index) => '<b style="--i:' + index + ';--h:' + Math.round(8 + 24 * Math.abs(Math.sin(index * .62)) * (.5 + .5 * Math.abs(Math.cos(index * .23)))) + '"></b>').join('')
+  const slide = (action, id) => '<div class="slide" data-slide-action="' + action + '"' + (id ? ' data-id="' + escape(id) + '"' : '') + '><div class="sw" aria-hidden="true">' + bars + '</div><span class="lbl2">' + t('home.slide') + '</span><button type="button" class="knob" aria-label="' + t('home.slide') + '">' + icon('mic') + '</button></div>'
+  const card = next
+    ? '<div class="next-visit"><div class="tm"><span class="pill ac">' + t('home.continue') + ' · ' + clock(next.updated || next.created) + '</span><span class="muted">' + kind(next) + '</span></div><h2>' + escape(next.name) + '</h2><p class="muted">' + escape(addressOf(next) || t('home.noAddress')) + '</p>' +
+      (unknown(next).length ? '<div class="unk">' + unknown(next).map(text => '<span class="pill">' + escape(text) + '</span>').join('') + '</div>' : '') + slide('open-record', next.id) + '</div>'
+    : '<div class="next-visit"><div class="tm"><span class="pill ac">' + t('home.next') + '</span><span class="muted">' + t('kind.visit') + '</span></div><h2>' + t('home.noVisit') + '</h2><p class="muted">' + t('home.noVisitSub') + '</p>' + slide('new-customer', '') + '</div>'
+  const later = others.length ? '<div class="sec">' + t('home.later') + '</div><div class="later-list">' + others.map(record => '<button type="button" class="later-row" data-action="open-record" data-id="' + escape(record.id) + '"><b class="tt">' + clock(record.updated || record.created) + '</b><span><b>' + escape(record.name) + '</b><small>' +
+    escape(addressOf(record) || kind(record)) + ' · ' + (record.mode === 'customer' ? (finished(record) ? t('home.checkinReceived') : t('home.checkinProgress', { filled: Number(record.filled) || 0, total: Number(record.total) || 0 })) : status(record)[1]) + '</small></span>' + icon('chevron-right') + '</button>').join('') + '</div>' : ''
+  return '<section class="home day"><div class="home-sheet"><p class="muted day-line">' + new Date().toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' }) + ' · ' + t('home.visitsToday', { n: today }) + '</p>' + hello +
+    '<div class="day-grid"><div>' + card + '</div><div>' + later + '<div class="day-buttons"><button type="button" class="btn outline" data-action="new-customer">' + icon('plus') + t('home.newVisit') + '</button>' +
+    '<button type="button" class="btn outline" data-action="copy-checkin-link">' + icon('link') + t('home.sendLink') + '</button></div></div></div></div></section>'
 }
 
 /** A sent check-in whose homeowner left points open: "Needs on-site check: N items" and their names, highest cost first. */
@@ -293,6 +318,11 @@ const form = (id, mode, intro, button, demo = false, name = '') => '<form id="' 
 /** Handles the buttons of these pages. Returns true when the click was one of ours. */
 export async function homeAction(kind, button, ctx) {
   fictionalNote = cloudOn(ctx)
+  if (kind === 'copy-checkin-link') {
+    try { await navigator.clipboard.writeText(location.origin + '/#checkin') } catch {}
+    ctx.notify(t('home.linkCopied'))
+    return true
+  }
   if (kind === 'retry-customer-save') {
     await Promise.all(retryCustomerSaves(ctx))
     ctx.render()

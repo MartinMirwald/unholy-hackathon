@@ -1015,7 +1015,7 @@ function introPage(ctx, L, list) {
   return '<section class="customer customer-intro" lang="' + lang + '"><header class="customer-head"><button type="button" class="btn outline customer-back" data-action="customer-back" aria-label="' + L.back + '">' + icon('chevron-left') + '</button>' +
     '<div><b>' + escape(state.name) + '</b><small>' + L.saved + '</small></div>' +
     '<div class="customer-lang" role="group" aria-label="' + L.languageLabel + '">' + choice('en', 'English') + choice('de', 'Deutsch') + '</div></header>' +
-    '<div class="customer-intro-body"><h1>' + L.introTitle + '</h1>' +
+    '<div class="customer-intro-body"><span class="customer-mark">' + icon('house') + '</span><h1>' + L.introTitle + '</h1>' +
     // One line: what the homeowner answers, how long it takes, and what the consultant covers (real counts).
     (shareLine(ctx.result(), 'share.homeowner', lang) || '<p class="muted">' + L.introLead(list.filter(item => item.kind === 'question').length, list.filter(item => item.kind === 'photo').length) + '</p>') +
     '<ol class="customer-howto">' + L.steps.map(([name, title, text], index) => '<li style="--i:' + index + '"><span class="customer-howto-mark">' + icon(name) + '</span><div><b>' + (index + 1) + '. ' + title + '</b><small>' + text + '</small></div></li>').join('') + '</ol>' +

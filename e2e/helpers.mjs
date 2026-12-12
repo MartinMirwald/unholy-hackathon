@@ -34,11 +34,11 @@ export async function signOut(page) {
   await expect(page.locator('.account-button')).toHaveCount(0)
 }
 
-/** Consultant: Home, "Start a site visit", the start form open. Signs in with the demo account first if needed. */
+/** Consultant: Home, "New visit", the start form open. Signs in with the demo account first if needed. */
 export async function startVisit(page) {
   if (!await signedInAs(page, 'consultant')) await signIn(page, 'consultant')
   if (!page.url().endsWith('#home')) await page.goto('/#home')
-  await page.getByRole('button', { name: /Start a site visit/ }).click()
+  await page.getByRole('button', { name: /New visit/ }).click()
 }
 
 /** Homeowner: their own check-in, with its start form open. */

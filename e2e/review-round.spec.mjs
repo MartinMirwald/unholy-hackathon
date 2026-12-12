@@ -59,7 +59,7 @@ test('browser Back walks the guided steps, and a finished visit never reopens it
 test('a dialog closes when the page changes, starts on its close button and gives focus back', async ({ page }) => {
   await page.goto('/')
   await signIn(page)
-  const demo = page.getByRole('button', { name: /Start a site visit/ })
+  const demo = page.getByRole('button', { name: /New visit/ })
   await demo.focus()
   await page.keyboard.press('Enter')
   await expect(page.locator('#dialog')).toBeVisible()

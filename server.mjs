@@ -774,6 +774,7 @@ const staticFiles = {
   '/talk.mjs': ['public/talk.mjs','text/javascript; charset=utf-8'],
   '/camera.mjs': ['public/camera.mjs','text/javascript; charset=utf-8'],
   '/motion.mjs': ['public/motion.mjs','text/javascript; charset=utf-8'],
+  '/slide.mjs': ['public/slide.mjs','text/javascript; charset=utf-8'],
   '/customer.mjs': ['public/customer.mjs','text/javascript; charset=utf-8'],
   '/visit.mjs': ['public/visit.mjs','text/javascript; charset=utf-8'],
   '/realtime.mjs': ['public/realtime.mjs','text/javascript; charset=utf-8'],

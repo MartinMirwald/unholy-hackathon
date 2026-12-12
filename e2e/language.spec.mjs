@@ -24,11 +24,11 @@ test('the switch is on every screen and German leaves no English chrome', async 
   expect(await leaks(page)).toEqual([])
   // 2. Home, signed in
   await page.getByRole('button', { name: 'Demokonto verwenden' }).click()
-  await expect(page.getByText('Hallo, Demo Consultant')).toBeVisible()
-  await expect(page.getByRole('button', { name: /Vor-Ort-Termin starten/ })).toBeVisible()
+  await expect(page.getByText(/Guten (Morgen|Tag|Abend), Demo/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Neuer Termin/ })).toBeVisible()
   expect(await leaks(page)).toEqual([])
   // 3. Guided visit
-  await page.getByRole('button', { name: /Vor-Ort-Termin starten/ }).click()
+  await page.getByRole('button', { name: /Neuer Termin/ }).click()
   await expect(page.getByRole('heading', { name: 'Neuer Vor-Ort-Termin' })).toBeVisible()
   await page.locator('#customer-new-form input[name=name]').fill('Weber')
   await page.getByRole('button', { name: 'Weiter', exact: true }).click()

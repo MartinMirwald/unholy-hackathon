@@ -61,7 +61,7 @@ test('a heating overview is kept before analysis, and stays available in planner
   await expect(page.locator('#toast')).toContainText('Context note saved.')
   await page.reload()
   await page.goto('/#customers')
-  await page.locator('[data-action="open-record"]').filter({ hasText: customerName }).click()
+  await page.locator('#main [data-action="open-record"]').filter({ hasText: customerName }).click()
   await page.locator('.record-tabs a[href="#handover"]').click()
   const context = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Visit photo context' }) })
   await expect(context.getByText('Heating room layout for the planner.')).toBeVisible()

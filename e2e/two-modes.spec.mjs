@@ -13,7 +13,7 @@ test('home asks who you are; the consultant is guided through talk, photos and r
   await page.getByRole('button', { name: /I’m the consultant/ }).click()
   await expect(page.getByRole('heading', { name: 'Sign in as consultant' })).toBeVisible()
   await page.getByRole('button', { name: 'Use demo account' }).click()
-  await page.getByRole('button', { name: /Start a site visit/ }).click()
+  await page.getByRole('button', { name: /New visit/ }).click()
   await page.locator('#customer-new-form input[name=name]').fill('Weber guided visit')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Visit with Weber guided visit' })).toBeVisible()
@@ -270,7 +270,7 @@ test('online customer records open in a fresh browser without a local data store
   }))
   expect(await page.evaluate(async () => (await indexedDB.databases()).map(row => row.name))).not.toContain('reonic-site-visit')
   await page.goto('/#customers')
-  await page.getByText(name, { exact: true }).click()
+  await page.locator('#main').getByText(name, { exact: true }).click()
   await expect(page.locator('.record-who')).toContainText(name)
   // Opened from the server, then kept on this device again under the same owner.
   const local = await page.evaluate(key => new Promise(resolve => {

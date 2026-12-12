@@ -5,7 +5,7 @@ import { confirmedPhotoReadings, factDe, imageMeasures, issueText, labelObservat
 import { labelByFile } from './photo-labels.mjs'
 import { offlineTranscript } from './transcript-rules.mjs'
 import { OPTION_DE, agenda as checkInAgenda } from './customer-agenda.mjs'
-import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, showLaunch, isDemo, photoCount, recordBar, recordLanguage, refreshRecords, retryCustomerSaves, hasPendingCustomerSave, saveRecord, showActiveTab, toCheckItems } from './home.mjs'
+import { addressOf, counts, customersPage, homeAction, homePage, homeSubmit, showLaunch, isDemo, photoCount, recordBar, recordLanguage, recentRecords, recentRow, refreshRecords, retryCustomerSaves, hasPendingCustomerSave, saveRecord, showActiveTab, toCheckItems } from './home.mjs'
 import { continueCard, guideAction, guidePage, NOT_TRANSCRIBED } from './guide.mjs'
 import { talkPause, talkSpeech, talkSubmit } from './talk.mjs'
 import { closeCamera } from './camera.mjs'
@@ -13,6 +13,7 @@ import { revealTitle, rollNumbers } from './motion.mjs'
 import { bindCustomer, customerAction, customerLeave, customerPage, customerShown, customerSubmit, onSiteCard, reaskOpenQuestion, shareLine } from './customer.mjs'
 import { fieldTitle, getLanguage, guideEntry, labelText, locale, noteText, onLanguageChange, optionLabel, registerFields, sectionLabel, setLanguage, t } from './i18n.mjs'
 import { browserStore, createAuth } from './auth.mjs'
+import { wireSlides } from './slide.mjs'
 import { accountAction, accountSubmit, initials, signinPage } from './account.mjs'
 // Every import above has loaded: index.html stops waiting for a module that never arrives.
 window.reonicStarted = true
@@ -440,7 +441,7 @@ function top() {
     ? '<button type="button" class="side-profile" data-action="account-menu" aria-label="' + t('account.menu') + '"><span class="avatar">' + escape(initials(user.name)) + '</span><div><b>' + escape(user.name) + '</b><small>' + t('role.' + user.role) + (boot.connected ? ' · ' + t('account.openai') : '') + '</small></div></button>' +
       action('sign-out', t('account.signOut'), 'log-out', 'outline side-signout')
     : '<a class="side-profile" href="#signin/consultant"><span class="avatar">' + icon('user') + '</span><div><b>' + t('account.guest') + '</b><small>' + t('account.signIn') + (isDemo(state) ? ' · ' + t('account.demo') : '') + '</small></div></a>'
-  $('.sidebar').innerHTML = brand + '<nav aria-label="' + t('nav.label') + '">' + items(false) + '</nav><div class="side-bottom">' + profile + '</div>'
+  $('.sidebar').innerHTML = brand + '<nav aria-label="' + t('nav.label') + '">' + items(false) + '</nav>' + (user?.role === 'consultant' && !embeddedVisit && recentRecords().length ? '<div class="side-recent"><div class="sec">' + t('home.recent') + '</div>' + recentRecords().map(record => recentRow(record, escape)).join('') + '</div>' : '') + '<div class="side-bottom">' + profile + '</div>'
   $('.mobile-nav').innerHTML = items(true)
   $('.mobile-nav').classList.toggle('single', shown.length < 2)
   $('.mobile-nav').style.gridTemplateColumns = embeddedVisit ? '' : 'repeat(' + shown.length + ',minmax(0,1fr))'
@@ -506,6 +507,7 @@ function render() {
   const inRecord = recordTabs.some(tab => tab[0] === view)
   main.innerHTML = (inRecord ? recordBar(ctx, recordTabs) : '') + (inRecord && flashLine ? '<p class="flash-line" role="status">' + icon('circle-check') + escape(flashLine) + '</p>' : '') + page
   if (inRecord) showActiveTab(main)
+  wireSlides(main)
   revealTitle(main, view + ':' + viewArg)
   rollNumbers(main, view)
   // One language switch per screen: the top bar's. The check-in intro's own English/Deutsch pair is taken out.
@@ -2713,6 +2715,7 @@ window.addEventListener('hashchange', () => {
     return
   }
   if (target === 'demo') return void openDemoLink()
+  if (target === 'checkin') { history.replaceState(null, '', '#home'); return void showView('signin/homeowner') }
   if (!target || knownView(target.split('/')[0])) showView(target)
 })
 

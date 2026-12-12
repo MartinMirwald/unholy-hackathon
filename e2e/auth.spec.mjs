@@ -22,7 +22,7 @@ test('sign up, sign out, sign in again; wrong password and a taken email are ref
   await expect(page.locator('.auth-error')).toHaveText('Use at least 8 characters for the password.')
   await page.locator('#auth-form input[name=password]').fill('sonne-2026')
   await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByText('Hello, Eva Weber')).toBeVisible()
+  await expect(page.getByText(/Good (morning|afternoon|evening), Eva/)).toBeVisible()
   // The password is stored only as a PBKDF2 hash with its salt.
   const row = await page.evaluate(() => new Promise(resolve => {
     const open = indexedDB.open('reonic-auth', 1)
@@ -48,9 +48,9 @@ test('sign up, sign out, sign in again; wrong password and a taken email are ref
   await expect(page.locator('.auth-error')).toHaveText('Email or password is not right.')
   await page.locator('#auth-form input[name=password]').fill('sonne-2026')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByText('Hello, Eva Weber')).toBeVisible()
+  await expect(page.getByText(/Good (morning|afternoon|evening), Eva/)).toBeVisible()
   await page.reload()
-  await expect(page.getByText('Hello, Eva Weber')).toBeVisible()
+  await expect(page.getByText(/Good (morning|afternoon|evening), Eva/)).toBeVisible()
 })
 
 test('the demo accounts get a judge in with one tap; the demo stays public', async ({ page }) => {
@@ -58,7 +58,7 @@ test('the demo accounts get a judge in with one tap; the demo stays public', asy
   await expect(page.locator('.auth-hint')).toContainText('demo@homeowner.test')
   await expect(page.locator('.auth-hint')).toContainText('reonic-demo')
   await page.getByRole('button', { name: 'Use demo account' }).click()
-  await expect(page.getByText('Hello, Demo Homeowner')).toBeVisible()
+  await expect(page.getByText(/Good (morning|afternoon|evening), Demo/)).toBeVisible()
   await expect(page.getByRole('button', { name: /Start your self check-in/ })).toBeVisible()
   await signOut(page)
   // Signed out, "See a demo" still works and saves nothing.
@@ -96,7 +96,7 @@ test('records belong to the signed-in user: two consultants on one device see on
   await page.goto('/#home')
   await signOut(page)
   await create(page, 'consultant', { name: 'Max Bauer', email: 'max@solar.test', password: 'bauer-2026' })
-  await expect(page.getByText('Hello, Max Bauer')).toBeVisible()
+  await expect(page.getByText(/Good (morning|afternoon|evening), Max/)).toBeVisible()
   await page.goto('/#customers')
   await expect(page.getByText('No customers yet')).toBeVisible()
   // The open visit of the other consultant is not shown either.
