@@ -233,18 +233,23 @@ export function review(fields, { segments = [], photos = [], edits = {}, extract
       const said = valid.filter(item => item.evidence?.kind === 'transcript')
       if (new Set(said.map(key)).size > 1) {
         const strength = item => basisRank[item.basis] || 2
+        const position = item => item.evidence.index ?? -1
         const top = Math.max(...said.map(strength))
-        let winners = said.filter(item => strength(item) === top)
-        if (new Set(winners.map(key)).size > 1) {
-          const position = item => item.evidence.index ?? -1
-          const reviser = winners.filter(item => item.revises).sort((a, b) => position(b) - position(a))[0]
-          if (reviser && !winners.some(item => key(item) !== key(reviser) && position(item) > position(reviser))) winners = winners.filter(item => key(item) === key(reviser))
+        const dropped = new Map()
+        // A measurement or a document replaces weaker statements that say something else.
+        for (const item of said) {
+          const stronger = said.find(other => strength(other) === top && strength(item) < top && key(other) !== key(item))
+          if (stronger) dropped.set(item, basisReason[stronger.basis] || basisReason.stated)
         }
-        if (new Set(winners.map(key)).size === 1) {
-          superseded = said.filter(item => key(item) !== key(winners[0]))
-          live = valid.filter(item => !superseded.includes(item))
-          const strongest = winners.find(item => item.basis === 'measured' || item.basis === 'document') || winners[0]
-          note = 'Earlier answer “' + superseded[0].values.join(', ') + '” (' + superseded[0].evidence.label + ') is superseded: ' + (strength(strongest) > strength(superseded[0]) ? basisReason[strongest.basis] || basisReason.stated : basisReason.later) + '.'
+        // An explicit correction replaces every different answer given before it.
+        for (const item of said) {
+          if (dropped.has(item)) continue
+          if (said.some(other => !dropped.has(other) && other.revises && position(other) > position(item) && key(other) !== key(item))) dropped.set(item, basisReason.later)
+        }
+        if (dropped.size) {
+          superseded = [...dropped.keys()]
+          live = valid.filter(item => !dropped.has(item))
+          note = 'Earlier answer “' + superseded[0].values.join(', ') + '” (' + superseded[0].evidence.label + ') is superseded: ' + dropped.get(superseded[0]) + '.'
         }
       }
       // "Not sure" never contradicts a definite answer. It keeps a person in the loop instead.

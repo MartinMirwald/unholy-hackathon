@@ -118,11 +118,12 @@ export function offlineTranscript(segments) {
   // A voice with only a couple of lines among several speakers is a played video or a phone call,
   // not a participant. What it says is not about this house.
   const lines = new Map()
-  for (const segment of segments) lines.set(segment.speaker, (lines.get(segment.speaker) || 0) + 1)
+  for (const segment of segments) if (!segment.reference) lines.set(segment.speaker, (lines.get(segment.speaker) || 0) + 1)
   const bystanders = new Set(lines.size > 2 ? [...lines].filter(([, count]) => count <= 3 && count / segments.length < .02).map(([speaker]) => speaker) : [])
 
   for (const [index, segment] of segments.entries()) {
-    if (segment.speaker === 'Copilot' || bystanders.has(segment.speaker)) continue
+    // An email or message (segment.reference) is always a source of its own, however short.
+    if (segment.speaker === 'Copilot' || bystanders.has(segment.speaker) && !segment.reference) continue
     const t = normalized(segment.text)
     const consultant = isConsultant(segment)
     const question = /\?$/.test(t)
